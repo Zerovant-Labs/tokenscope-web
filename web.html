@@ -1230,7 +1230,7 @@
             </svg>
           </div>
           <div>
-            <div class="cover-lines">PASTE ANY<br/>SOLANA ID<br/>BREAK FAST</div>
+            <div class="cover-lines">PASTE ANY<br/>SOLANA ID<br/>CATCH BUGS</div>
             <div class="cover-cta"><span>ANCHOR 0.30+ &amp; PINOCCHIO</span><span>SCANNER -&gt;</span></div>
           </div>
         </div>
@@ -1778,7 +1778,15 @@
       tabText.textContent = plainLines.join('\n');
 
       const fCount = (out.findings || []).length;
-      const statusBadge = fCount === 0 && out.steps.every(s => s.status === 'ok')
+      const revertCount = (out.steps || []).filter(s => s.status !== 'ok').length;
+      const batchScore = (fCount === 0 && revertCount === 0)
+        ? 100
+        : Math.max(0, 100 - fCount * 25 - revertCount * 15);
+      const scoreColor = batchScore >= 90 ? 'var(--green)' : batchScore >= 70 ? 'var(--accent)' : 'var(--red)';
+      const scoreSub = fCount > 0
+        ? `Safety Score / 100 · ${fCount} finding(s)`
+        : (revertCount > 0 ? `Safety Score / 100 · ${revertCount} revert(s)` : 'Safety Score / 100');
+      const statusBadge = fCount === 0 && revertCount === 0
         ? pill('PASSED', 'green')
         : pill(fCount > 0 ? `${fCount} FINDING(S)` : 'STEP REVERTED', 'red');
 
@@ -1795,8 +1803,8 @@
           </div>
         </div>
         <div class="score-box">
-          <div class="score-num" style="color:${fCount === 0 ? 'var(--green)' : 'var(--red)'}">${fCount}</div>
-          <div class="score-label">Violations Caught</div>
+          <div class="score-num" style="color:${scoreColor}">${batchScore}</div>
+          <div class="score-label">${scoreSub}</div>
         </div>
       `;
 
