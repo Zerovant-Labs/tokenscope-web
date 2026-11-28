@@ -1,0 +1,2097 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>TokenScope Scanner — SVM Security Studio</title>
+  <meta name="description" content="TokenScope executes un-mocked Solana SBF programs in Mollusk SVM to catch Token-2022 transfer-fee and policy vulnerabilities before deploy." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Cpath fill='%23ff8f5a' d='M23 0C24.6 13.8 32.2 21.4 46 23C32.2 24.6 24.6 32.2 23 46C21.4 32.2 13.8 24.6 0 23C13.8 21.4 21.4 13.8 23 0Z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@200;400;500;600;700&family=Oswald:wght@500;600;700&display=swap" />
+
+  <script>
+    /* TokenScope ASCII Robot Camera-Eye Loader (fast, unclipped, once per session) */
+    (function () {
+      const cfg = Object.assign({
+        speed: 1,
+        once: true,
+        bg: '#0c0907',
+        accent: '#f2804a',
+        cream: '#f3ead8'
+      }, window.EyeLoaderConfig || {});
+
+      const root = document.documentElement;
+      const done = () => {
+        root.classList.add('eye-loaded', 'eye-static');
+        document.dispatchEvent(new CustomEvent('eyeloader:done'));
+      };
+
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        done();
+        return;
+      }
+
+      let hasPreloadInput = false;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        hasPreloadInput = params.has('input');
+        const forceSplash = params.get('splash') === '1';
+        if (params.get('nosplash') === '1' || (!forceSplash && hasPreloadInput)) {
+          done();
+          return;
+        }
+        if (!forceSplash && cfg.once && sessionStorage.getItem('tokenscope-eyeloader-seen') === '1') {
+          done();
+          return;
+        }
+      } catch (_) {}
+
+      const coverStyle = document.createElement('style');
+      coverStyle.textContent = 'html::after{content:"";position:fixed;inset:0;background:' + cfg.bg + ';z-index:2147483646;pointer-events:none;}';
+      document.head.appendChild(coverStyle);
+
+      const savedOverflow = root.style.overflow;
+      root.style.overflow = 'hidden';
+
+      const RAMP = " .`-':,_^=;><+!rc*/z?sLTv)J7(|Fi{C}fI31tlu[neoZ5Yxjya]2ESwqkP6h9d4VpOGbUAKXHm8RD#$Bg0MNWQ%&@";
+      const CELL_W = 8;
+      const CELL_H = 12;
+
+      function hexToRgb(h) {
+        const n = parseInt(h.replace('#', ''), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+      function mixRgb(a, b, t) {
+        return [
+          Math.round(a[0] + (b[0] - a[0]) * t),
+          Math.round(a[1] + (b[1] - a[1]) * t),
+          Math.round(a[2] + (b[2] - a[2]) * t)
+        ];
+      }
+      function rgbCss(c) { return 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')'; }
+      function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+      function easeInOutCubic(t) {
+        t = clamp(t, 0, 1);
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      }
+
+      const bgRgb = hexToRgb(cfg.bg);
+      const accRgb = hexToRgb(cfg.accent);
+      const creamRgb = hexToRgb(cfg.cream);
+      const deepRgb = mixRgb(accRgb, bgRgb, 0.80);
+      const whiteRgb = [255, 255, 255];
+
+      function buildRamp(stops) {
+        const out = [];
+        for (let i = 0; i < 16; i++) {
+          const p = (i / 15) * (stops.length - 1);
+          const lo = Math.floor(p);
+          const hi = Math.min(stops.length - 1, lo + 1);
+          out.push(rgbCss(mixRgb(stops[lo], stops[hi], p - lo)));
+        }
+        return out;
+      }
+
+      const orangeRamp = buildRamp([
+        deepRgb,
+        mixRgb(accRgb, [0, 0, 0], 0.38),
+        accRgb,
+        mixRgb(accRgb, whiteRgb, 0.5),
+        whiteRgb
+      ]);
+      const creamRamp = buildRamp([
+        deepRgb,
+        mixRgb(creamRgb, bgRgb, 0.62),
+        creamRgb,
+        whiteRgb
+      ]);
+
+      function buildAtlas(atlasDpr) {
+        const atlas = document.createElement('canvas');
+        atlas.width = 92 * CELL_W * atlasDpr;
+        atlas.height = 32 * CELL_H * atlasDpr;
+        const ax = atlas.getContext('2d');
+        ax.scale(atlasDpr, atlasDpr);
+        ax.font = '600 11px ui-monospace, Menlo, Consolas, monospace';
+        ax.textAlign = 'center';
+        ax.textBaseline = 'middle';
+        for (let r = 0; r < 32; r++) {
+          ax.fillStyle = r < 16 ? orangeRamp[r] : creamRamp[r - 16];
+          const y = r * CELL_H + CELL_H * 0.54;
+          for (let c = 1; c < 92; c++) {
+            ax.fillText(RAMP[c], c * CELL_W + CELL_W * 0.5, y);
+          }
+        }
+        return atlas;
+      }
+
+      function angleNoise(ang, nCells, seed) {
+        const s = ((ang / (Math.PI * 2)) % 1 + 1) % 1 * nCells;
+        const i0 = Math.floor(s) % nCells;
+        const i1 = (i0 + 1) % nCells;
+        const f = s - Math.floor(s);
+        const u = f * f * (3 - 2 * f);
+        const h = (k) => {
+          const x = Math.sin(k * 127.1 + seed * 311.7) * 43758.5453123;
+          return x - Math.floor(x);
+        };
+        return h(i0) * (1 - u) + h(i1) * u;
+      }
+
+      const GAZE_KEYS = [
+        [0.00, 0.00, 0.00],
+        [0.22, -0.38, 0.02],
+        [0.44, -0.38, 0.02],
+        [0.64, 0.36, -0.04],
+        [0.82, 0.36, -0.04],
+        [1.00, 0.00, 0.00]
+      ];
+      function sampleGaze(f) {
+        for (let i = 0; i < GAZE_KEYS.length - 1; i++) {
+          const a = GAZE_KEYS[i], b = GAZE_KEYS[i + 1];
+          if (f <= b[0]) {
+            const t = easeInOutCubic((f - a[0]) / Math.max(1e-5, b[0] - a[0]));
+            return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+          }
+        }
+        return [0, 0];
+      }
+
+      let activeState = null;
+
+      function startLoader() {
+        if (activeState) activeState.cleanup();
+        root.classList.remove('eye-loaded', 'eye-static');
+        root.style.overflow = 'hidden';
+
+        const canvas = document.createElement('canvas');
+        canvas.setAttribute('aria-hidden', 'true');
+        canvas.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:block;pointer-events:auto;background:transparent;';
+        root.appendChild(canvas);
+
+        const frame = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const fctx = frame.getContext('2d');
+
+        let vw = 0, vh = 0, dpr = 1, atlasDpr = 1, cols = 0, rows = 0;
+        let atlas = null;
+        let cellAppear = new Float32Array(0);
+        let cellDust = new Float32Array(0);
+        let cellJitter = new Float32Array(0);
+        let lastJitterTick = -1;
+
+        const MORPH_START = 1.15;
+        const FADE_START = 1.75;
+        let fadeDur = 0.48;
+        let fading = false;
+        let eyeLoadedTriggered = false;
+        let tClock = 0;
+        let lastTs = 0;
+        let rafId = 0;
+        let firstDrawn = false;
+
+        function initGrid() {
+          dpr = Math.min(window.devicePixelRatio || 1, 2);
+          atlasDpr = Math.max(1, Math.min(2, Math.round(dpr)));
+          vw = window.innerWidth;
+          vh = window.innerHeight;
+          for (const c of [canvas, frame]) {
+            c.width = Math.max(1, Math.round(vw * dpr));
+            c.height = Math.max(1, Math.round(vh * dpr));
+            c.style.width = vw + 'px';
+            c.style.height = vh + 'px';
+          }
+          cols = Math.ceil(vw / CELL_W);
+          rows = Math.ceil(vh / CELL_H);
+          const n = cols * rows;
+          cellAppear = new Float32Array(n);
+          cellDust = new Float32Array(n);
+          cellJitter = new Float32Array(n);
+          for (let r = 0; r < rows; r++) {
+            const rf = r / Math.max(1, rows);
+            for (let c = 0; c < cols; c++) {
+              const i = r * cols + c;
+              cellAppear[i] = Math.random() * 0.14 + rf * 0.06;
+              cellDust[i] = Math.random() < 0.35 ? (0.02 + Math.random() * 0.06) : 0;
+              cellJitter[i] = (Math.random() - 0.5) * 0.14;
+            }
+          }
+          atlas = buildAtlas(atlasDpr);
+        }
+
+        const onResize = () => {
+          initGrid();
+        };
+        const triggerSkip = () => {
+          if (!fading) {
+            fading = true;
+            fadeDur = 0.28;
+            tClock = Math.max(tClock, FADE_START);
+          }
+        };
+
+        window.addEventListener('resize', onResize);
+        window.addEventListener('pointerdown', triggerSkip, { capture: true });
+        window.addEventListener('keydown', triggerSkip, { capture: true });
+
+        function renderEyeFrame(t) {
+          fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          fctx.fillStyle = cfg.bg;
+          fctx.fillRect(0, 0, vw, vh);
+
+          const jitterTick = Math.floor(t * 14);
+          if (jitterTick !== lastJitterTick) {
+            lastJitterTick = jitterTick;
+            for (let i = 0; i < cellJitter.length; i++) {
+              cellJitter[i] = (Math.random() - 0.5) * 0.14;
+            }
+          }
+
+          let openness = 0.08;
+          let gazeX = 0, gazeY = 0;
+          if (t < 0.42) {
+            openness = 0.08 + 0.92 * easeInOutCubic(t / 0.42);
+          } else {
+            openness = 1.0;
+          }
+          if (t >= 0.42 && t < MORPH_START) {
+            const f = (t - 0.42) / (MORPH_START - 0.42);
+            const g = sampleGaze(f);
+            gazeX = g[0]; gazeY = g[1];
+            const bt = t - 0.78;
+            if (bt >= 0 && bt <= 0.16) {
+              openness *= (1 - 0.96 * Math.sin(Math.PI * (bt / 0.16)));
+            }
+          }
+          const lift = gazeY < 0 ? 0.06 * (-gazeY) : 0;
+          const topEdge = -(0.5 + lift) * openness;
+          const botEdge = 0.5 * openness;
+
+          const morph = t >= MORPH_START ? easeInOutCubic(clamp((t - MORPH_START) / (FADE_START - MORPH_START), 0, 1)) : 0;
+          const fadeOutP = t >= FADE_START ? easeInOutCubic(clamp((t - FADE_START) / fadeDur, 0, 1)) : 0;
+          const zoom = 1 + 0.15 * morph + 0.08 * fadeOutP;
+
+          // Keep full outer camera housing strictly inside viewport width/height (above bottom bar)
+          const safeBase = Math.max(84, Math.min((vw - 40) / 2.35, (vh - 104) / 1.88));
+          const eyeUnit = safeBase * zoom;
+          const cx = vw * 0.5;
+          const cy = Math.max(eyeUnit * 0.82, Math.min(vh * 0.47, (vh - 56) * 0.5));
+          const ix = gazeX * 0.5;
+          const iy = gazeY * 0.5;
+          const R_iris = morph > 0
+            ? 0.47 * (1 - 0.04 * morph)
+            : 0.47;
+          const pPow = 2 - 1.5 * morph;
+          const shellFade = 1 - morph;
+          const bgDustMul = 1 - 0.7 * morph;
+
+          const aw = CELL_W * atlasDpr, ah = CELL_H * atlasDpr;
+
+          for (let r = 0; r < rows; r++) {
+            const py = r * CELL_H + CELL_H * 0.5;
+            const y = (py - cy) / eyeUnit;
+            const scanline = (r & 1) ? 0.86 : 1.0;
+
+            for (let c = 0; c < cols; c++) {
+              const idx = r * cols + c;
+              const fade = clamp((t - cellAppear[idx]) / 0.12, 0, 1);
+              if (fade <= 0) continue;
+
+              const px = c * CELL_W + CELL_W * 0.5;
+              const x = (px - cx) / eyeUnit;
+
+              let ramp = 1; // 0 orange, 1 cream
+              let pos = 0.05;
+              let bri = cellDust[idx] * bgDustMul;
+
+              const q = Math.pow(Math.abs(x), 4) + Math.pow(Math.abs(y) / 0.74, 4);
+              const rad = Math.hypot(x, y);
+
+              if (q < 1 && shellFade > 0.01 && rad >= 0.67) {
+                const dome = 1 - 0.32 * q * q;
+                const light = 1 - 0.12 * y;
+                const seam = Math.abs(Math.abs(x) - 0.74) < 0.012 ? 0.45 : 1;
+                const outline = q > 0.92 ? 0.55 : 1;
+                ramp = 1;
+                pos = 0.6 + 0.2 * dome;
+                bri = 0.95 * dome * light * seam * outline * shellFade;
+                for (const bx of [-0.82, 0.82]) {
+                  for (const by of [-0.47, 0.47]) {
+                    const bd = Math.hypot(x - bx, y - by);
+                    if (bd < 0.055) {
+                      ramp = 1;
+                      if (bd < 0.025) {
+                        pos = 0.9; bri = 0.85 * shellFade;
+                      } else {
+                        pos = 0.25; bri = 0.20 * shellFade;
+                      }
+                    }
+                  }
+                }
+              }
+
+              if (rad >= 0.6 && rad < 0.67 && shellFade > 0.01) {
+                ramp = 0;
+                pos = 0.08;
+                bri = 0.22 * shellFade;
+              }
+
+              if (rad < 0.6) {
+                if (shellFade > 0.01) {
+                  const rimGlow = Math.exp(-Math.pow((rad - 0.6) / 0.03, 2));
+                  const topShade = 1 - 0.5 * Math.exp(-Math.max(0, y - topEdge) / 0.1);
+                  ramp = 0;
+                  pos = 0.12 + 0.30 * rimGlow;
+                  bri = (0.13 + 0.45 * rimGlow) * topShade * shellFade;
+                } else {
+                  bri = cellDust[idx] * bgDustMul;
+                }
+              }
+
+              const dx = x - ix;
+              const dy = y - iy;
+              const starDist = Math.pow(Math.pow(Math.abs(dx), pPow) + Math.pow(Math.abs(dy), pPow), 1 / pPow);
+              const coveredByShutter = shellFade > 0.02 && rad < 0.6 && (y < topEdge || y > botEdge);
+
+              if (starDist < R_iris && !coveredByShutter && (rad < 0.6 || morph > 0)) {
+                const rn = clamp(starDist / R_iris, 0, 1);
+                if (morph > 0.001) {
+                  const sBri = 0.72 + 0.32 * (1 - rn);
+                  const sPos = 0.58 + 0.26 * (1 - rn);
+                  const rings = 0.5 + 0.5 * Math.cos(rn * 9 * Math.PI);
+                  const ang = Math.atan2(dy, dx);
+                  const fibres = 0.5 * angleNoise(ang, 24, 1) + 0.3 * angleNoise(ang, 48, 2) + 0.2 * angleNoise(ang, 96, 3);
+                  const irisBri = (0.74 + 0.22 * rings + 0.12 * fibres) * (rn > 0.9 ? 0.55 : 1);
+                  ramp = 0;
+                  pos = clamp((0.58 + 0.2 * (1 - rn)) * (1 - morph) + sPos * morph, 0, 1);
+                  bri = irisBri * (1 - morph) + sBri * morph;
+                } else {
+                  const rings = 0.5 + 0.5 * Math.cos(rn * 9 * Math.PI);
+                  const ang = Math.atan2(dy, dx);
+                  const fibres = 0.5 * angleNoise(ang, 24, 1) + 0.3 * angleNoise(ang, 48, 2) + 0.2 * angleNoise(ang, 96, 3);
+                  const collarette = 0.25 * Math.exp(-Math.pow((rn - 0.6) / 0.06, 2));
+                  const limbal = rn > 0.9 ? 0.55 : 1.0;
+                  const nearPupil = rn < 0.5 ? 0.9 : 1.0;
+                  const light = 1 + 0.15 * (dy / R_iris);
+                  const topShadow = y > topEdge ? 0.55 * Math.exp(-(y - topEdge) / 0.12) : 0.55;
+                  ramp = 0;
+                  pos = clamp(0.58 + 0.2 * (1 - rn) + 0.08 * rings, 0, 1);
+                  bri = (0.74 + 0.22 * rings + 0.12 * fibres + collarette) * limbal * nearPupil * light * (1 - topShadow);
+
+                  const pR = 0.39 * (1 + 0.04 * Math.sin(t * 4));
+                  if (rn < pR) {
+                    bri = 0.02;
+                    pos = 0.05;
+                  }
+
+                  const wx = dx / R_iris + 0.36;
+                  const wy = dy / R_iris + 0.36;
+                  if (Math.abs(wx) < 0.14 && Math.abs(wy) < 0.14 && Math.abs(wx) > 0.022 && Math.abs(wy) > 0.022) {
+                    ramp = 1; pos = 1.0; bri = 1.0;
+                  }
+                  const dot = Math.hypot(dx / R_iris - 0.3, dy / R_iris - 0.28);
+                  if (dot < 0.06) {
+                    ramp = 1; pos = 1.0; bri = 1.0;
+                  }
+                }
+              }
+
+              if (shellFade > 0.01) {
+                const topPlate = (rad < 0.6 && y < topEdge) || (Math.abs(x) < 0.64 && y < topEdge && y > topEdge - 0.17);
+                const botPlate = (rad < 0.6 && y > botEdge) || (Math.abs(x) < 0.64 && y > botEdge && y < botEdge + 0.17);
+                if (topPlate || botPlate) {
+                  const dEdge = topPlate ? (topEdge - y) : (y - botEdge);
+                  const groove = Math.floor(Math.abs(y) / 0.042) % 2 === 0 ? 0.95 : 0.70;
+                  const lip = dEdge < 0.025 ? 0.25 : 0;
+                  const lipPos = dEdge < 0.025 ? 0.15 : 0;
+                  const edgeDark = 1 - 0.3 * Math.pow(clamp(Math.abs(x) / 0.64, 0, 1), 4);
+                  ramp = 0;
+                  pos = clamp(0.56 + lipPos, 0, 1);
+                  bri = clamp((0.88 * groove + lip) * edgeDark, 0, 1) * shellFade;
+                }
+              }
+
+              if (bri <= 0.015) continue;
+              const jBri = clamp(bri * scanline + cellJitter[idx] * (bri > 0.15 ? 1 : 0.2), 0, 1);
+              const chIdx = Math.round(jBri * 91);
+              if (chIdx <= 0) continue;
+
+              const colorIdx = Math.round(clamp(pos, 0, 1) * 15) + (ramp * 16);
+              fctx.globalAlpha = fade * (0.3 + 0.7 * jBri);
+              fctx.drawImage(
+                atlas,
+                chIdx * aw, colorIdx * ah, aw, ah,
+                c * CELL_W, r * CELL_H, CELL_W, CELL_H
+              );
+            }
+          }
+
+          fctx.globalAlpha = 1;
+
+          // Bottom progress bar + clear skip affordance
+          const p = easeInOutCubic(clamp(t / FADE_START, 0, 1));
+          const bw = Math.min(260, vw - 56);
+          const bx = 28, by = vh - 30;
+          fctx.save();
+          fctx.globalAlpha = 1 - fadeOutP;
+          fctx.textAlign = 'left';
+          fctx.textBaseline = 'alphabetic';
+          fctx.fillStyle = rgbCss(deepRgb);
+          fctx.fillRect(bx, by, bw, 3);
+          fctx.fillStyle = cfg.accent;
+          fctx.fillRect(bx, by, bw * p, 3);
+          fctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+          fctx.fillStyle = cfg.cream;
+          fctx.fillText('INIT MOLLUSK SVM // ' + Math.round(p * 100) + '%', bx, by - 9);
+          if (vw >= 560) {
+            fctx.textAlign = 'right';
+            fctx.fillStyle = 'rgba(243, 234, 216, 0.55)';
+            fctx.fillText('CLICK OR PRESS ANY KEY TO SKIP', vw - 28, by - 9);
+          }
+          fctx.restore();
+        }
+
+        function tick(ts) {
+          if (!lastTs) lastTs = ts;
+          const rawDt = Math.min(0.06, (ts - lastTs) / 1000);
+          lastTs = ts;
+          tClock += rawDt * cfg.speed;
+
+          if (tClock >= FADE_START) {
+            if (!fading) fading = true;
+            if (!eyeLoadedTriggered) {
+              eyeLoadedTriggered = true;
+              root.classList.add('eye-loaded');
+            }
+            const fadeP = easeInOutCubic(clamp((tClock - FADE_START) / fadeDur, 0, 1));
+            canvas.style.opacity = String(1 - fadeP);
+            canvas.style.pointerEvents = 'none';
+
+            if (fadeP >= 1) {
+              cleanup();
+              try { sessionStorage.setItem('tokenscope-eyeloader-seen', '1'); } catch (_) {}
+              document.dispatchEvent(new CustomEvent('eyeloader:done'));
+              return;
+            }
+          }
+
+          renderEyeFrame(tClock);
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(frame, 0, 0);
+
+          if (!firstDrawn) {
+            firstDrawn = true;
+            if (coverStyle.parentNode) coverStyle.parentNode.removeChild(coverStyle);
+          }
+
+          rafId = requestAnimationFrame(tick);
+        }
+
+        function cleanup() {
+          cancelAnimationFrame(rafId);
+          window.removeEventListener('resize', onResize);
+          window.removeEventListener('pointerdown', triggerSkip, { capture: true });
+          window.removeEventListener('keydown', triggerSkip, { capture: true });
+          if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+          if (coverStyle.parentNode) coverStyle.parentNode.removeChild(coverStyle);
+          root.style.overflow = savedOverflow;
+          activeState = null;
+        }
+
+        activeState = { cleanup, skip: triggerSkip };
+
+        Promise.race([
+          (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve(),
+          new Promise(r => setTimeout(r, 200))
+        ]).then(() => {
+          initGrid();
+          rafId = requestAnimationFrame(tick);
+        });
+      }
+
+      window.EyeLoader = {
+        replay: () => startLoader(),
+        skip: () => { if (activeState) activeState.skip(); }
+      };
+
+      startLoader();
+    })();
+  </script>
+
+  <style>
+    :root {
+      --bg: #0c0907;
+      --head: rgba(12, 9, 7, 0.9);
+      --surface: rgba(20, 15, 11, 0.9);
+      --surface-solid: #140f0b;
+      --border: rgba(243, 234, 216, 0.13);
+      --border-hot: rgba(255, 143, 90, 0.48);
+      --accent: #ff8f5a;
+      --ink: #f3ead8;
+      --muted: #b3a492;
+      --green: #14f195;
+      --purple: #9945ff;
+      --red: #f87171;
+      --amber: #fbbf24;
+      --blue: #38bdf8;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+    ul { list-style: none; }
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+
+    html, body {
+      background:
+        radial-gradient(960px 440px at 50% -120px, rgba(255, 143, 90, 0.08), transparent 70%),
+        var(--bg);
+      color: var(--ink);
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      line-height: 1.5;
+    }
+
+    /* Fixed Top Bar */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      background: var(--head);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(243, 234, 216, 0.08);
+      padding: 12px clamp(16px, 3vw, 40px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      opacity: 0;
+      transform: translateY(-16px);
+      transition: opacity 0.6s ease 0.15s, transform 0.6s cubic-bezier(.16,1,.3,1) 0.15s;
+    }
+    html.eye-loaded .topbar { opacity: 1; transform: translateY(0); }
+    html.eye-static .topbar { transition: none !important; }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--accent);
+      font-family: Inter, sans-serif;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      font-size: clamp(13px, 1.2vw, 15px);
+      white-space: nowrap;
+    }
+    .logo svg {
+      width: 26px;
+      height: 26px;
+      flex: none;
+      filter: drop-shadow(0 0 10px rgba(255, 143, 90, 0.35));
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: clamp(14px, 2.2vw, 28px);
+      font-size: clamp(13px, 1.1vw, 15px);
+      font-weight: 500;
+      letter-spacing: -0.01em;
+    }
+    .nav a {
+      color: var(--ink);
+      padding-bottom: 2px;
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.2s, color 0.2s;
+      white-space: nowrap;
+    }
+    .nav a:hover, .nav a[aria-current="page"] {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* Section 1: Compact Hero (UNIT/0 inspired editorial typography + 3 dossier cards) */
+    .hero {
+      position: relative;
+      z-index: 2;
+      min-height: 100svh;
+      width: 100%;
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: clamp(68px, 8.5svh, 96px) clamp(16px, 3vw, 40px) clamp(24px, 3.5svh, 42px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .hero-sub {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: clamp(10px, 0.95vw, 12px);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      text-align: center;
+      margin-bottom: clamp(8px, 1.2svh, 16px);
+      opacity: 0;
+      transition: opacity 0.6s ease 0.25s;
+    }
+    html.eye-loaded .hero-sub { opacity: 1; }
+    .dot-live {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+      box-shadow: 0 0 10px var(--green); display: inline-block; flex: none;
+    }
+
+    .word {
+      width: 100%;
+      text-align: center;
+      font-family: Anton, Oswald, Impact, sans-serif;
+      font-weight: 400;
+      text-transform: uppercase;
+      line-height: 0.94;
+      letter-spacing: 0.015em;
+      font-size: clamp(40px, min(11.8vw, 18.5svh), 156px);
+      color: var(--accent);
+      z-index: 1;
+      pointer-events: none;
+      white-space: nowrap;
+      text-shadow: 0 0 42px rgba(255, 143, 90, 0.14);
+      user-select: none;
+    }
+    .word span {
+      display: inline-block;
+      clip-path: inset(-5% 100% -5% 0);
+      transition: clip-path 0.45s cubic-bezier(.65, 0, .35, 1);
+    }
+    .word span:nth-child(1) { transition-delay: 0.00s; }
+    .word span:nth-child(2) { transition-delay: 0.04s; }
+    .word span:nth-child(3) { transition-delay: 0.08s; }
+    .word span:nth-child(4) { transition-delay: 0.12s; }
+    .word span:nth-child(5) { transition-delay: 0.16s; }
+    .word span:nth-child(6) { transition-delay: 0.20s; }
+    .word span:nth-child(7) { transition-delay: 0.24s; }
+    .word span:nth-child(8) { transition-delay: 0.28s; }
+    .word span:nth-child(9) { transition-delay: 0.32s; }
+    .word span:nth-child(10) { transition-delay: 0.36s; }
+    html.eye-loaded .word span { clip-path: inset(-5% -2% -5% 0); }
+    html.eye-static .word span { transition: none !important; clip-path: inset(-5% -2% -5% 0); }
+
+    /* Three Compact Tilted Crypto Editorial Covers overlapping bottom edge of TOKENSCOPE */
+    .covers {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      margin-top: clamp(-24px, -2.5svh, -8px);
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      gap: clamp(14px, 2.2vw, 34px);
+    }
+    .cover {
+      cursor: pointer;
+      position: relative;
+      flex: 0 0 auto;
+      width: clamp(190px, min(22.5vw, 33svh), 280px);
+      aspect-ratio: 872 / 1060;
+      transform-origin: 50% 50%;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      --drop: 42vh;
+      transform: translateY(var(--drop)) rotate(var(--tilt, 0deg));
+      opacity: 0;
+      transition: transform 0.85s cubic-bezier(.16, 1, .3, 1) var(--delay, 0.35s), opacity 0.6s ease var(--delay, 0.35s), filter 0.25s ease, box-shadow 0.25s ease;
+    }
+    .cover:hover {
+      filter: brightness(1.06);
+      box-shadow: 0 22px 54px rgba(255, 143, 90, 0.22);
+    }
+    html.eye-loaded .cover { --drop: 0px; opacity: 1; }
+    html.eye-static .cover { transition: none !important; --drop: 0px; opacity: 1; }
+
+    .cover.c-exploit {
+      --tilt: -5.5deg;
+      --delay: 0.36s;
+      z-index: 1;
+      background: linear-gradient(155deg, #f3ead8 0%, #dcd0ba 100%);
+      color: #0c0907;
+    }
+    .cover.c-scan {
+      --tilt: -1.5deg;
+      --delay: 0.46s;
+      z-index: 3;
+      transform: translateY(calc(var(--drop) - 10px)) rotate(var(--tilt));
+      background: linear-gradient(155deg, #ff7e42 0%, #df5017 100%);
+      color: #fff6ed;
+    }
+    .cover.c-audit {
+      --tilt: 5deg;
+      --delay: 0.56s;
+      z-index: 2;
+      background: radial-gradient(circle at 75% 28%, rgba(255, 143, 90, 0.32), transparent 55%), linear-gradient(160deg, #271a13 0%, #100b08 100%);
+      color: #f3ead8;
+    }
+
+    .cover-inner {
+      height: 100%;
+      width: 100%;
+      padding: clamp(12px, 1.4vw, 18px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+    }
+    .cover-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: clamp(9px, 0.78vw, 11px);
+      font-weight: 700;
+      opacity: 0.86;
+    }
+    .cover-title {
+      font-family: Anton, Oswald, sans-serif;
+      font-size: clamp(28px, min(3.4vw, 4.8svh), 48px);
+      line-height: 0.9;
+      letter-spacing: -0.02em;
+      text-transform: uppercase;
+      margin-top: 4px;
+    }
+    .cover.c-exploit .cover-title {
+      background: linear-gradient(180deg, #1b1714 0%, #5a4c42 52%, #0c0907 100%);
+      -webkit-background-clip: text;
+      color: transparent;
+    }
+    .cover.c-scan .cover-title, .cover.c-audit .cover-title {
+      background: linear-gradient(180deg, #ffffff 0%, #ffd5be 60%, #ff8f5a 100%);
+      -webkit-background-clip: text;
+      color: transparent;
+    }
+    .cover-art {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+    }
+    .cover-art svg {
+      width: 64%;
+      max-height: 100%;
+      height: auto;
+      opacity: 0.92;
+    }
+    .cover-lines {
+      font-family: Oswald, sans-serif;
+      font-weight: 700;
+      font-size: clamp(13px, min(1.3vw, 2svh), 18px);
+      line-height: 1;
+      text-transform: uppercase;
+      position: relative;
+      z-index: 2;
+    }
+    .cover-cta {
+      margin-top: 6px;
+      font-family: var(--mono);
+      font-size: clamp(8.5px, 0.72vw, 10px);
+      opacity: 0.85;
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      border-top: 1px solid currentColor;
+      padding-top: 6px;
+    }
+    .cover-cta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cover-cta span:last-child { white-space: nowrap; }
+
+    @media (max-width: 767px) {
+      .topbar { padding: 10px 14px; }
+      .logo span { font-size: 12px; letter-spacing: 0.08em; }
+      .nav { gap: 12px; font-size: 12px; }
+      .hero {
+        min-height: auto;
+        padding-top: 72px;
+        padding-bottom: 32px;
+        justify-content: flex-start;
+      }
+      .hero-sub { font-size: 9.5px; letter-spacing: 0.04em; margin-bottom: 10px; }
+      .word { font-size: clamp(32px, 12vw, 56px); margin-bottom: 16px; }
+      .covers {
+        margin-top: 0;
+        flex-wrap: wrap;
+        gap: 14px;
+      }
+      .cover {
+        width: min(74vw, 240px);
+        transform: translateY(var(--drop)) rotate(0deg) !important;
+      }
+      .cover.c-scan { transform: translateY(var(--drop)) !important; }
+      .cover-title { font-size: 32px; }
+      .cover-lines { font-size: 14px; }
+    }
+
+    /* Section Styling + UI Glow */
+    section.stage {
+      position: relative;
+      z-index: 2;
+      padding: clamp(3.5rem, 6vw, 5rem) 0;
+    }
+    .container {
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+    }
+
+    .text-outline {
+      color: transparent;
+      -webkit-text-stroke: 1.5px var(--ink);
+    }
+
+    /* Glow Scanner Shell */
+    .scanner-header {
+      max-width: 780px;
+      margin-bottom: 1.75rem;
+    }
+    .scanner-header h2 {
+      font-family: Oswald, sans-serif;
+      font-weight: 600;
+      font-size: clamp(34px, 4.4vw, 62px);
+      line-height: 1;
+      text-transform: uppercase;
+      margin-bottom: 0.75rem;
+    }
+    .scanner-header p {
+      font-weight: 300;
+      color: #e4d9c8;
+      font-size: clamp(0.96rem, 1.3vw, 1.15rem);
+      line-height: 1.45;
+    }
+    .scanner-header p strong { font-weight: 600; color: #ffffff; }
+
+    .glow-panel {
+      position: relative;
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.6),
+        0 0 60px -24px rgba(255, 143, 90, 0.24),
+        inset 0 1px 0 rgba(243, 234, 216, 0.08);
+    }
+    .glow-panel::before {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border-radius: 19px;
+      padding: 1px;
+      background: linear-gradient(120deg, rgba(255, 143, 90, 0.5), rgba(20, 241, 149, 0.22), rgba(153, 69, 255, 0.3));
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+      opacity: 0.55;
+    }
+
+    .search-row { display: flex; flex-wrap: wrap; gap: 10px; }
+    input[type="text"], select {
+      background: rgba(8, 6, 4, 0.9);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 16px;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    input[type="text"] { flex: 1 1 360px; font-family: var(--mono); }
+    input[type="text"]:focus, select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(255, 143, 90, 0.16);
+    }
+    button.primary {
+      background: linear-gradient(135deg, var(--accent), #ff6224);
+      color: #0c0907;
+      border-radius: 10px;
+      padding: 13px 26px;
+      font-family: Oswald, sans-serif;
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      box-shadow: 0 0 26px rgba(255, 143, 90, 0.32);
+      transition: transform 0.15s, box-shadow 0.2s, opacity 0.2s;
+    }
+    button.primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 0 38px rgba(255, 143, 90, 0.52);
+    }
+    button.primary:disabled { opacity: 0.5; }
+
+    .controls-row {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; margin-top: 14px;
+    }
+    .samples { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .samples span { font-size: 0.82rem; color: var(--muted); font-family: var(--mono); }
+    button.chip {
+      background: rgba(243, 234, 216, 0.04);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      font-family: var(--mono);
+      transition: border-color 0.2s, color 0.2s, background 0.2s;
+    }
+    button.chip:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: rgba(255, 143, 90, 0.08);
+    }
+    label.check {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 0.84rem; color: var(--muted); font-family: var(--mono);
+      cursor: pointer;
+    }
+
+    .loading {
+      display: none; align-items: center; gap: 14px;
+      padding: 18px 20px; margin-top: 18px;
+      background: rgba(255, 143, 90, 0.06);
+      border: 1px solid var(--border-hot);
+      border-radius: 12px;
+    }
+    .loading.show { display: flex; }
+    .spinner {
+      width: 22px; height: 22px; border: 2px solid var(--border); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .results-wrap { margin-top: 20px; }
+    .hidden { display: none !important; }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+      border: 1px solid var(--border); background: rgba(12, 9, 7, 0.7); color: var(--muted);
+      font-family: var(--mono);
+    }
+    .pill.green { border-color: rgba(20,241,149,0.45); color: var(--green); background: rgba(20,241,149,0.08); }
+    .pill.red { border-color: rgba(248,113,113,0.45); color: var(--red); background: rgba(248,113,113,0.1); }
+    .pill.amber { border-color: rgba(255,143,90,0.5); color: var(--accent); background: rgba(255,143,90,0.12); }
+    .pill.blue { border-color: rgba(56,189,248,0.45); color: var(--blue); background: rgba(56,189,248,0.1); }
+    .pill.purple { border-color: rgba(153,69,255,0.45); color: #d8b4fe; background: rgba(153,69,255,0.12); }
+
+    .banner {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+      background: rgba(10, 7, 5, 0.85); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px 20px; margin-bottom: 14px;
+    }
+    .score-box {
+      text-align: right; min-width: 130px; padding: 10px 16px;
+      background: rgba(12, 9, 7, 0.9); border: 1px solid var(--border); border-radius: 12px;
+      box-shadow: 0 0 24px rgba(255, 143, 90, 0.12);
+    }
+    .score-num { font-size: 2rem; font-weight: 700; font-family: Oswald, sans-serif; line-height: 1.05; }
+    .score-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-family: var(--mono); }
+
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tab-btn {
+      cursor: pointer;
+      background: rgba(12, 9, 7, 0.75); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 14px; font-size: 0.84rem; font-weight: 600; font-family: var(--mono);
+    }
+    .tab-btn.active { color: var(--accent); border-color: var(--border-hot); background: rgba(255, 143, 90, 0.1); }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
+    .card {
+      background: rgba(10, 7, 5, 0.82); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card h3 {
+      margin: 0; font-family: Oswald, sans-serif; font-size: 1.15rem;
+      letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink);
+    }
+    .kv { display: grid; grid-template-columns: 142px 1fr; gap: 7px 12px; font-size: 0.85rem; }
+    .kv .k { color: var(--muted); font-family: var(--mono); }
+    .kv .v { font-family: var(--mono); word-break: break-all; }
+
+    .finding {
+      border: 1px solid var(--border); background: rgba(7, 5, 4, 0.9); border-radius: 10px;
+      padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .finding.error { border-left: 3px solid var(--red); box-shadow: inset 6px 0 18px -12px var(--red); }
+    .finding.warning { border-left: 3px solid var(--amber); }
+    .finding.note { border-left: 3px solid var(--blue); }
+    .finding-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .finding-title { font-weight: 600; font-size: 0.92rem; }
+    .finding-msg { font-size: 0.82rem; color: #cbbfb0; font-family: var(--mono); white-space: pre-wrap; }
+    .trace { display: flex; flex-wrap: wrap; gap: 6px; }
+    pre.raw {
+      background: rgba(8, 6, 4, 0.92); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; overflow: auto; font-family: var(--mono); font-size: 0.82rem;
+      max-height: 65vh; white-space: pre-wrap; word-break: break-word;
+    }
+    .mode-switch {
+      display: inline-flex; gap: 6px; padding: 4px; margin-bottom: 16px;
+      background: rgba(8, 6, 4, 0.8); border: 1px solid var(--border); border-radius: 10px;
+    }
+    .mode-btn {
+      background: transparent; color: var(--muted); border-radius: 7px;
+      padding: 6px 14px; font-size: 0.82rem; font-weight: 600; font-family: var(--mono);
+      transition: background 0.18s, color 0.18s;
+    }
+    .mode-btn.active {
+      background: rgba(255, 143, 90, 0.14); color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--border-hot);
+    }
+    textarea.code-box {
+      width: 100%; min-height: 180px; background: rgba(8, 6, 4, 0.92); color: var(--ink);
+      border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+      font-family: var(--mono); font-size: 0.8rem; line-height: 1.45; resize: vertical; outline: none;
+    }
+    textarea.code-box:focus {
+      border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 143, 90, 0.16);
+    }
+    .flow-table {
+      width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.79rem;
+    }
+    .flow-table th, .flow-table td {
+      text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(243, 234, 216, 0.08);
+    }
+    .flow-table th { color: var(--muted); font-weight: 600; }
+    .pos-num { color: var(--green); font-weight: 700; }
+    .neg-num { color: var(--amber); font-weight: 700; }
+    .muted { color: var(--muted); font-size: 0.86rem; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font-family: var(--mono); }
+
+    /* 4-Column Wipe Invariant Matrix + Extensions Grid */
+    .cols {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 2.2rem;
+      margin-top: 2.5rem;
+    }
+    @media (min-width: 768px) { .cols { grid-template-columns: repeat(2, 1fr); gap: 2.5rem 3.5rem; } }
+    @media (min-width: 1024px) { .cols { grid-template-columns: repeat(4, 1fr); } }
+
+    .col h3 {
+      font-family: Oswald, sans-serif;
+      font-weight: 600;
+      font-size: 1.65rem;
+      line-height: 1.15;
+      border-bottom: 1px solid var(--ink);
+      padding-bottom: 0.65rem;
+      margin-bottom: 0.8rem;
+      text-transform: uppercase;
+    }
+    .col li {
+      position: relative;
+      z-index: 5;
+      padding: 0.35rem 0;
+      font-size: 0.95rem;
+      color: var(--muted);
+    }
+    .col li::before {
+      content: "";
+      position: absolute;
+      left: -0.5rem;
+      right: -0.5rem;
+      bottom: 0.25rem;
+      top: 100%;
+      background: var(--ink);
+      transition: top 0.45s cubic-bezier(0, 0, .2, 1);
+      z-index: 0;
+    }
+    .col li:hover::before { top: 0.15rem; }
+    .col li div {
+      position: relative;
+      z-index: 2;
+      mix-blend-mode: difference;
+      color: var(--ink);
+    }
+
+    .ext-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 2.5rem;
+    }
+    .ext-item {
+      background: rgba(20, 15, 11, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .ext-item:hover {
+      border-color: var(--border-hot);
+      box-shadow: 0 0 24px -10px rgba(255, 143, 90, 0.28);
+    }
+    .ext-name {
+      font-family: Oswald, sans-serif;
+      font-size: 1.12rem;
+      text-transform: uppercase;
+      color: var(--ink);
+      letter-spacing: 0.02em;
+    }
+    .ext-desc {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    footer {
+      position: relative;
+      z-index: 2;
+      padding: 2.5rem 1.25rem 3.5rem;
+      text-align: center;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      border-top: 1px solid rgba(243, 234, 216, 0.08);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a href="#home" class="logo" aria-label="TokenScope Home">
+      <svg viewBox="0 0 46 46" aria-hidden="true">
+        <path fill="currentColor" d="M23 0C24.6 13.8 32.2 21.4 46 23C32.2 24.6 24.6 32.2 23 46C21.4 32.2 13.8 24.6 0 23C13.8 21.4 21.4 13.8 23 0Z"/>
+      </svg>
+      <span>TOKENSCOPE</span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="#home" aria-current="page">Home</a>
+      <a href="#scanner">Scanner</a>
+      <a href="#invariants">Invariants</a>
+    </nav>
+  </header>
+
+  <main id="home" class="hero">
+    <div class="hero-sub">
+      <span class="dot-live"></span>
+      <span>MOLLUSK SVM RUNTIME // REAL TOKEN-2022 BYTECODE AUDIT</span>
+    </div>
+
+    <h1 class="word" aria-label="TOKENSCOPE">
+      <span aria-hidden="true">T</span><span aria-hidden="true">O</span><span aria-hidden="true">K</span><span aria-hidden="true">E</span><span aria-hidden="true">N</span><span aria-hidden="true">S</span><span aria-hidden="true">C</span><span aria-hidden="true">O</span><span aria-hidden="true">P</span><span aria-hidden="true">E</span>
+    </h1>
+
+    <div class="covers">
+      <div class="cover c-exploit" role="button" tabindex="0" data-scan-id="BYNHabimxQiTqDbRwvjMxvdQsHZfEq2Em8A1BcMah258" data-scan-cluster="devnet" aria-label="Scan Devnet Vulnerable Escrow">
+        <div class="cover-inner">
+          <div class="cover-top"><span>ISSUE 01 // DEVNET</span><span>SCORE 75</span></div>
+          <div class="cover-title">FEE BUG</div>
+          <div class="cover-art">
+            <svg viewBox="0 0 200 200" fill="none">
+              <circle cx="100" cy="100" r="72" stroke="#0c0907" stroke-width="3" stroke-dasharray="6 4"/>
+              <rect x="44" y="54" width="112" height="92" rx="10" stroke="#0c0907" stroke-width="4"/>
+              <path d="M56 84H144" stroke="#0c0907" stroke-width="3"/>
+              <text x="100" y="114" text-anchor="middle" fill="#0c0907" font-family="monospace" font-weight="700" font-size="22">1000-&gt;980</text>
+              <text x="100" y="135" text-anchor="middle" fill="#b4410d" font-family="monospace" font-weight="700" font-size="13">-20 WITHHELD</text>
+            </svg>
+          </div>
+          <div>
+            <div class="cover-lines">CREDITED<br/>1000 / LOST<br/>20 IN VAULT</div>
+            <div class="cover-cta"><span>BYNHab...Mah258</span><span>AUDIT -&gt;</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cover c-scan" role="button" tabindex="0" data-scroll="#scanner" aria-label="Open Live Program ID Scanner">
+        <div class="cover-inner">
+          <div class="cover-top"><span>ENGINE // LIVE SVM</span><span>UN-MOCKED</span></div>
+          <div class="cover-title">SCAN SVM</div>
+          <div class="cover-art">
+            <svg viewBox="0 0 200 200" fill="none">
+              <path d="M100 18C105 68 132 95 182 100C132 105 105 132 100 182C95 132 68 105 18 100C68 95 95 68 100 18Z" stroke="#fff6ed" stroke-width="3.5"/>
+              <circle cx="100" cy="100" r="34" stroke="#fff6ed" stroke-width="4"/>
+              <circle cx="100" cy="100" r="14" fill="#0c0907"/>
+            </svg>
+          </div>
+          <div>
+            <div class="cover-lines">PASTE ANY<br/>SOLANA ID<br/>BREAK FAST</div>
+            <div class="cover-cta"><span>ANCHOR 0.30+ &amp; PINOCCHIO</span><span>SCANNER -&gt;</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cover c-audit" role="button" tabindex="0" data-scan-id="LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn" data-scan-cluster="mainnet" aria-label="Scan Mainnet Meteora Locker">
+        <div class="cover-inner">
+          <div class="cover-top"><span>MAINNET // LOCKER</span><span>SCORE 75</span></div>
+          <div class="cover-title">CLAIM V2</div>
+          <div class="cover-art">
+            <svg viewBox="0 0 200 200" fill="none">
+              <polygon points="100,20 170,60 170,140 100,180 30,140 30,60" stroke="#ff8f5a" stroke-width="3"/>
+              <polygon points="100,45 148,72 148,128 100,155 52,128 52,72" stroke="#f3ead8" stroke-width="2" stroke-dasharray="4 4"/>
+              <text x="100" y="106" text-anchor="middle" fill="#ff8f5a" font-family="monospace" font-weight="700" font-size="16">T22-FEE</text>
+            </svg>
+          </div>
+          <div>
+            <div class="cover-lines">CAUGHT<br/>ON LIVE<br/>MAINNET</div>
+            <div class="cover-cta"><span>LocpQg...hQQqjn</span><span>AUDIT -&gt;</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <section id="scanner" class="stage">
+    <div class="container">
+      <div class="scanner-header">
+        <h2>Audit <span class="text-outline">Any Program</span> Live</h2>
+        <p>TokenScope fetches live <strong>SBF bytecode</strong> &amp; <strong>Anchor 0.30+ IDLs</strong> from Solana RPC, mounts them inside an isolated <strong>Mollusk SVM sandbox</strong>, and probes Token-2022 fee &amp; custody invariants.</p>
+      </div>
+
+      <div class="glow-panel">
+        <div class="mode-switch" role="tablist" aria-label="Scanner Mode">
+          <button type="button" class="mode-btn active" data-mode="id">By Program ID</button>
+          <button type="button" class="mode-btn" data-mode="spec">Batch Spec (JSON)</button>
+        </div>
+
+        <form id="scanForm">
+          <div class="search-row">
+            <input id="inputBox" type="text" placeholder="Paste Solana Program ID or Explorer / Solscan / SolanaFM link..." autocomplete="off" />
+            <select id="clusterSel" aria-label="Cluster">
+              <option value="">Auto cluster</option>
+              <option value="mainnet">Mainnet</option>
+              <option value="devnet">Devnet</option>
+              <option value="testnet">Testnet</option>
+            </select>
+            <button id="scanBtn" type="submit" class="primary">Scan Program</button>
+          </div>
+          <div class="controls-row">
+            <div class="samples">
+              <span>Quick load:</span>
+              <button type="button" class="chip" data-id="BYNHabimxQiTqDbRwvjMxvdQsHZfEq2Em8A1BcMah258" data-cluster="devnet">Devnet Escrow (Vulnerable)</button>
+              <button type="button" class="chip" data-id="AcYw1BmDMimEN7Simi8urSatz9YRvJrBBBwyD5mvwWUj" data-cluster="devnet">Devnet Escrow (Corrected)</button>
+              <button type="button" class="chip" data-id="LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn" data-cluster="mainnet">Mainnet Meteora Locker</button>
+              <button type="button" class="chip" data-id="whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc" data-cluster="mainnet">Orca Whirlpool (Mainnet)</button>
+              <button type="button" class="chip" data-id="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" data-cluster="mainnet">USDC Mint (Validation)</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+              <button type="button" class="tab-btn" id="toggleIdlBtn">+ Attach Custom IDL</button>
+              <label class="check">
+                <input id="profileOnly" type="checkbox" />
+                Profile only (skip SVM checks)
+              </label>
+            </div>
+          </div>
+          <div id="customIdlBox" class="hidden" style="margin-top:12px">
+            <div class="controls-row" style="margin-top:0;margin-bottom:8px">
+              <span class="muted" style="font-family:var(--mono);font-size:0.8rem">Optional Anchor 0.30+ IDL JSON override (for programs without an on-chain IDL):</span>
+              <div style="display:flex;gap:8px;align-items:center">
+                <label class="tab-btn" style="padding:4px 10px;font-size:0.78rem">Load .json <input id="idlFileInput" type="file" accept=".json,application/json" style="display:none" /></label>
+                <button type="button" class="tab-btn" id="clearIdlBtn" style="padding:4px 10px;font-size:0.78rem">Clear</button>
+              </div>
+            </div>
+            <textarea id="customIdlInput" class="code-box" style="min-height:120px" placeholder='{ "address": "...", "metadata": { "name": "...", "spec": "0.1.0" }, "instructions": [...] }'></textarea>
+          </div>
+        </form>
+
+        <form id="specForm" class="hidden">
+          <div class="controls-row" style="margin-top:0;margin-bottom:10px">
+            <div class="samples">
+              <span>Presets:</span>
+              <button type="button" class="tab-btn spec-preset" data-preset="escrow_vuln">Devnet Escrow Bug (1000-&gt;980)</button>
+              <button type="button" class="tab-btn spec-preset" data-preset="escrow_corr">Devnet Escrow Fixed (980==980)</button>
+              <button type="button" class="tab-btn spec-preset" data-preset="orca_bundle">Orca Mainnet Position Bundle</button>
+              <label class="tab-btn" style="padding:5px 11px;font-size:0.8rem">Upload .json <input id="specFileInput" type="file" accept=".json,application/json" style="display:none" /></label>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <select id="specClusterSel" aria-label="Spec Cluster">
+                <option value="">Spec / Auto cluster</option>
+                <option value="devnet">Devnet</option>
+                <option value="mainnet">Mainnet</option>
+                <option value="testnet">Testnet</option>
+              </select>
+              <button id="specRunBtn" type="submit" class="primary">Run Spec in SVM</button>
+            </div>
+          </div>
+          <textarea id="specEditor" class="code-box" spellcheck="false" aria-label="GenericBatchSpec JSON"></textarea>
+          <div class="muted" style="margin-top:8px;font-family:var(--mono);font-size:0.78rem">Executes multi-step <code>GenericBatchSpec</code> JSON via <code>POST /api/sbf-run</code> in Mollusk SVM (fetches live bytecode by <code>config.program_id</code>, computes byte-level <code>value_flows</code>, <code>state_deltas</code>, <code>checks</code> &amp; SARIF 2.1.0).</div>
+        </form>
+
+        <div id="loadingBox" class="loading">
+          <div class="spinner"></div>
+          <div>
+            <strong>Fetching account, bytecode, and IDL from Solana RPC...</strong>
+            <div class="muted">Loading un-mocked SBF ELF into Mollusk SVM and executing Token-2022 transfer-fee scenarios.</div>
+          </div>
+        </div>
+
+        <div id="resultsWrap" class="results-wrap hidden">
+          <div id="banner" class="banner"></div>
+          <div class="tabs">
+            <button type="button" class="tab-btn active" data-tab="visual">Visual Report</button>
+            <button type="button" class="tab-btn" data-tab="json">JSON Report</button>
+            <button type="button" class="tab-btn" data-tab="text">Plain Text</button>
+            <button type="button" class="tab-btn hidden" id="sarifTabBtn" data-tab="sarif">SARIF 2.1.0</button>
+            <button type="button" class="tab-btn hidden" id="downloadSarifBtn">Download .sarif</button>
+          </div>
+          <div id="tabVisual" class="grid"></div>
+          <pre id="tabJson" class="raw hidden"></pre>
+          <pre id="tabText" class="raw hidden"></pre>
+          <pre id="tabSarif" class="raw hidden"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="invariants" class="stage">
+    <div class="container">
+      <div class="scanner-header">
+        <h2>13 <span class="text-outline">Invariant</span> Matrix</h2>
+        <p>Decoded straight from post-instruction <strong>on-chain account bytes</strong>, catching withheld fees, dilution, CPI leaks and zero-value truncation.</p>
+      </div>
+
+      <div class="cols">
+        <div class="col">
+          <h3>Core Accounting</h3>
+          <ul>
+            <li><div>INV-ACCT-001 Balance Delta</div></li>
+            <li><div>INV-SOLV-001 Vault Solvency</div></li>
+            <li><div>INV-CONS-001 Fee Conservation</div></li>
+          </ul>
+        </div>
+        <div class="col">
+          <h3>Atomic &amp; Auth</h3>
+          <ul>
+            <li><div>INV-ATOM-001 Rollback Check</div></li>
+            <li><div>INV-AUTH-001 Signer Bounds</div></li>
+            <li><div>INV-CUST-001 Custody Guard</div></li>
+          </ul>
+        </div>
+        <div class="col">
+          <h3>DeFi Math</h3>
+          <ul>
+            <li><div>INV-ZERO-001 Dust Truncation</div></li>
+            <li><div>INV-DILUT-001 Share Dilution</div></li>
+            <li><div>INV-SYMM-001 Symmetric Clamps</div></li>
+          </ul>
+        </div>
+        <div class="col">
+          <h3>Token-2022 Policy</h3>
+          <ul>
+            <li><div>INV-PAUSE-001 Pausable Mint</div></li>
+            <li><div>INV-FREEZE-001 Frozen Guard</div></li>
+            <li><div>INV-CPI-001 &amp; INV-HOOK-001</div></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="ext-grid" aria-label="Supported Token-2022 Extensions">
+        <div class="ext-item"><div class="ext-name">Transfer Fee</div><div class="ext-desc">Epoch lag, withheld &amp; harvest accounting</div></div>
+        <div class="ext-item"><div class="ext-name">CPI Guard</div><div class="ext-desc">Owner-signed CPI transfer boundary</div></div>
+        <div class="ext-item"><div class="ext-name">Transfer Hook</div><div class="ext-desc">Extra account metas forwarding check</div></div>
+        <div class="ext-item"><div class="ext-name">Pausable Mint</div><div class="ext-desc">Mint halt &amp; atomic revert semantics</div></div>
+        <div class="ext-item"><div class="ext-name">Permanent Delegate</div><div class="ext-desc">Custody drain &amp; vault overwrite checks</div></div>
+        <div class="ext-item"><div class="ext-name">Default Frozen</div><div class="ext-desc">Initial account freeze gate probes</div></div>
+        <div class="ext-item"><div class="ext-name">Multisig Mint</div><div class="ext-desc">M-of-N signer &amp; lock verification</div></div>
+        <div class="ext-item"><div class="ext-name">Memo Transfer</div><div class="ext-desc">Required memo &amp; rollback behavior</div></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    TokenScope v0.1.0 // Runs real SBF ELF bytecodes inside Mollusk SVM with mainnet Token-2022 binaries
+  </footer>
+
+  <script>
+    /* 1. Responsive Title Fit (Guarantees full TOKENSCOPE fits any viewport width cleanly) */
+    (function () {
+      const word = document.querySelector('.word');
+      if (!word) return;
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+
+      function fitWord() {
+        const hero = document.querySelector('.hero');
+        const availW = Math.max(260, (hero ? hero.clientWidth : window.innerWidth) - 48);
+        const maxH = Math.min(window.innerHeight * 0.185, 152, availW * 0.22);
+        ctx.font = '400 100px Anton, Oswald, Impact, sans-serif';
+        const m = ctx.measureText('TOKENSCOPE');
+        const measuredW = Math.max(200, m.width + 20);
+        const byWidth = (availW / measuredW) * 100;
+        const size = Math.max(30, Math.min(maxH, byWidth));
+        word.style.fontSize = size.toFixed(1) + 'px';
+      }
+
+      if (document.fonts && document.fonts.load) {
+        document.fonts.load('100px Anton').then(fitWord).catch(fitWord);
+      }
+      fitWord();
+      window.addEventListener('resize', fitWord);
+    })();
+
+    /* 2. Live Scanner API Wiring (100% Real TokenScope Backend) */
+    const form = document.getElementById('scanForm');
+    const specForm = document.getElementById('specForm');
+    const specEditor = document.getElementById('specEditor');
+    const specClusterSel = document.getElementById('specClusterSel');
+    const specRunBtn = document.getElementById('specRunBtn');
+    const specFileInput = document.getElementById('specFileInput');
+    const toggleIdlBtn = document.getElementById('toggleIdlBtn');
+    const customIdlBox = document.getElementById('customIdlBox');
+    const customIdlInput = document.getElementById('customIdlInput');
+    const idlFileInput = document.getElementById('idlFileInput');
+    const clearIdlBtn = document.getElementById('clearIdlBtn');
+    const inputBox = document.getElementById('inputBox');
+    const clusterSel = document.getElementById('clusterSel');
+    const profileOnly = document.getElementById('profileOnly');
+    const scanBtn = document.getElementById('scanBtn');
+    const loadingBox = document.getElementById('loadingBox');
+    const resultsWrap = document.getElementById('resultsWrap');
+    const bannerEl = document.getElementById('banner');
+    const tabVisual = document.getElementById('tabVisual');
+    const tabJson = document.getElementById('tabJson');
+    const tabText = document.getElementById('tabText');
+    const tabSarif = document.getElementById('tabSarif');
+    const sarifTabBtn = document.getElementById('sarifTabBtn');
+    const downloadSarifBtn = document.getElementById('downloadSarifBtn');
+    let lastSarifJson = null;
+
+    function buildEscrowSpec(programId, targetId) {
+      return {
+        cluster: 'devnet',
+        config: {
+          target_id: targetId,
+          program_id: programId,
+          mints: [{ label: 'mint', decimals: 6, transfer_fee_bp: 200, maximum_fee: 1000000000 }],
+          accounts: [
+            { label: 'depositor', role: 'depositor', kind: 'system' },
+            {
+              label: 'escrow_state',
+              role: 'protocol',
+              kind: 'program_owned',
+              owner_label: 'target',
+              space: 105,
+              u64_fields: [{ name: 'escrow_recorded', offset: 97, kind: 'liability', asset: 'mint' }],
+              authority_offsets: [1]
+            },
+            {
+              label: 'escrow_authority',
+              role: 'protocol',
+              kind: 'pda',
+              pda_seeds: [{ kind: 'utf8', value: 'escrow' }, { kind: 'account', label: 'escrow_state' }]
+            },
+            { label: 'vault', role: 'vault', kind: 'token', mint: 'mint', owner_label: 'escrow_authority', initial_amount: 0 },
+            { label: 'depositor_source', role: 'depositor', kind: 'token', mint: 'mint', owner_label: 'depositor', initial_amount: 10000 }
+          ],
+          setup_calls: [{
+            fn_name: 'init',
+            caller_label: 'depositor',
+            caller_role: 'depositor',
+            data_hex: '00',
+            accounts: [
+              { label: 'escrow_state', is_writable: true },
+              { label: 'depositor', is_signer: true },
+              { label: 'mint' },
+              { label: 'vault' }
+            ]
+          }]
+        },
+        calls: [{
+          fn_name: 'deposit',
+          caller_label: 'depositor',
+          caller_role: 'depositor',
+          data_hex: '01e803000000000000',
+          accounts: [
+            { label: 'escrow_state', is_writable: true },
+            { label: 'depositor', is_signer: true },
+            { label: 'depositor_source', is_writable: true },
+            { label: 'vault', is_writable: true },
+            { label: 'mint' },
+            { label: 'token2022' }
+          ]
+        }],
+        checks: [{
+          id: 'INV-ACCT-001',
+          title: 'Credited liability equals vault received tokens',
+          severity: 'error',
+          step: 'deposit',
+          must_succeed: true,
+          op: 'eq',
+          left: { account: 'escrow_state', kind: 'liability', measure: 'delta' },
+          right: { account: 'vault', kind: 'balance', measure: 'delta' },
+          location: { uri: 'programs/demo-escrow/src/lib.rs', line: 1 }
+        }]
+      };
+    }
+
+    const SPEC_PRESETS = {
+      escrow_vuln: buildEscrowSpec('BYNHabimxQiTqDbRwvjMxvdQsHZfEq2Em8A1BcMah258', 'devnet-escrow-vulnerable'),
+      escrow_corr: buildEscrowSpec('AcYw1BmDMimEN7Simi8urSatz9YRvJrBBBwyD5mvwWUj', 'devnet-escrow-corrected'),
+      orca_bundle: {
+        cluster: 'mainnet',
+        config: {
+          target_id: 'orca-whirlpool-bundle',
+          program_id: 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc',
+          mints: [],
+          accounts: [
+            { label: 'position_bundle_mint', role: 'user', kind: 'system' },
+            { label: 'position_bundle_owner', role: 'user', kind: 'system' },
+            { label: 'funder', role: 'user', kind: 'system' },
+            {
+              label: 'position_bundle',
+              role: 'protocol',
+              kind: 'pda',
+              pda_seeds: [{ kind: 'utf8', value: 'position_bundle' }, { kind: 'account', label: 'position_bundle_mint' }]
+            },
+            {
+              label: 'position_bundle_token_account',
+              role: 'protocol',
+              kind: 'pda',
+              pda_program_label: 'associated_token',
+              pda_seeds: [
+                { kind: 'account', label: 'position_bundle_owner' },
+                { kind: 'account', label: 'token_legacy' },
+                { kind: 'account', label: 'position_bundle_mint' }
+              ]
+            }
+          ],
+          setup_calls: []
+        },
+        calls: [{
+          fn_name: 'initialize_position_bundle',
+          caller_label: 'funder',
+          caller_role: 'user',
+          data_hex: '752df1951812c241',
+          accounts: [
+            { label: 'position_bundle', is_writable: true },
+            { label: 'position_bundle_mint', is_signer: true, is_writable: true },
+            { label: 'position_bundle_token_account', is_writable: true },
+            { label: 'position_bundle_owner' },
+            { label: 'funder', is_signer: true, is_writable: true },
+            { label: 'token_legacy' },
+            { label: 'system' },
+            { label: '', pubkey: 'SysvarRent111111111111111111111111111111111' },
+            { label: 'associated_token' },
+            { label: 'target' }
+          ]
+        }],
+        checks: [{
+          id: 'ORCA-BUNDLE-EXEC',
+          title: 'initialize_position_bundle executes via CPI in Mollusk SVM',
+          severity: 'error',
+          step: 'initialize_position_bundle',
+          must_succeed: true,
+          op: 'eq'
+        }]
+      }
+    };
+    specEditor.value = JSON.stringify(SPEC_PRESETS.escrow_vuln, null, 2);
+
+    function setActiveResultTab(t) {
+      document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+      tabVisual.classList.toggle('hidden', t !== 'visual');
+      tabJson.classList.toggle('hidden', t !== 'json');
+      tabText.classList.toggle('hidden', t !== 'text');
+      tabSarif.classList.toggle('hidden', t !== 'sarif');
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+    function pill(text, cls) {
+      return `<span class="pill ${cls || ''}">${esc(text)}</span>`;
+    }
+    function explorerUrl(addr, cluster) {
+      const q = cluster && cluster !== 'mainnet' ? `?cluster=${encodeURIComponent(cluster)}` : '';
+      return `https://explorer.solana.com/address/${encodeURIComponent(addr)}${q}`;
+    }
+
+    function formatPlainText(r) {
+      const lines = [];
+      lines.push(`${(r.status || 'unknown').toUpperCase()}: ${r.summary || ''}`);
+      if (r.address) lines.push(`address   ${r.address}${r.known_name ? ` (${r.known_name})` : ''}`);
+      if (r.cluster) lines.push(`cluster   ${r.cluster}`);
+      if (r.program) {
+        const p = r.program;
+        lines.push(`loader    ${p.loader}`);
+        if (p.programdata) lines.push(`programdata ${p.programdata}`);
+        if (p.deploy_slot !== null && p.deploy_slot !== undefined) lines.push(`deployed  slot ${p.deploy_slot}`);
+        lines.push(`bytecode  ${p.elf_size} bytes, sha256 ${p.elf_sha256}`);
+        lines.push(`svm       ${p.loads_in_svm ? 'loaded and verified in Mollusk' : `not loaded: ${p.load_error || 'skipped'}`}`);
+      }
+      if (r.idl) lines.push(`idl       ${r.idl.name} (${r.idl.format}, ${r.idl.instructions.length} instructions) at ${r.idl.address}`);
+      else if (r.idl_note) lines.push(`idl       ${r.idl_note}`);
+      (r.notes || []).forEach(n => lines.push(`note      ${n}`));
+      if (r.autoscan) {
+        const a = r.autoscan;
+        if (a.ran) {
+          lines.push(`happy path ${(a.happy_path || []).join(' -> ')}`);
+          lines.push(`profiles  ${(a.profiles || []).join(', ')}`);
+          (a.findings || []).forEach(f => {
+            lines.push(`${f.rule_id} [${f.severity}] ${f.instruction}: ${f.title}`);
+            lines.push(`  ${f.message}`);
+          });
+          if (a.score !== null && a.score !== undefined) lines.push(`score     ${a.score}/100 (${(a.findings || []).length} findings)`);
+        } else {
+          lines.push(`checks    ${a.note || ''}`);
+        }
+      }
+      (r.rpc_errors || []).forEach(e => lines.push(`rpc       ${e}`));
+      return lines.join('\n');
+    }
+
+    async function runScan(rawInput, clusterVal, profileFlag) {
+      const idlText = customIdlInput.value.trim();
+      let parsedIdl = null;
+      if (idlText) {
+        try {
+          parsedIdl = JSON.parse(idlText);
+        } catch (err) {
+          showErrorBanner('Invalid Custom IDL JSON: ' + (err.message || err), String(err));
+          return;
+        }
+      }
+
+      scanBtn.disabled = true;
+      loadingBox.classList.add('show');
+      resultsWrap.classList.add('hidden');
+      lastSarifJson = null;
+      sarifTabBtn.classList.add('hidden');
+      downloadSarifBtn.classList.add('hidden');
+      setActiveResultTab('visual');
+      try {
+        let jsonRes;
+        if (parsedIdl) {
+          jsonRes = await fetch('/api/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              input: rawInput,
+              cluster: clusterVal || null,
+              profile_only: !!profileFlag,
+              idl: parsedIdl
+            })
+          });
+        } else {
+          const q = new URLSearchParams();
+          q.set('input', rawInput);
+          if (clusterVal) q.set('cluster', clusterVal);
+          if (profileFlag) q.set('profile_only', 'true');
+          jsonRes = await fetch(`/api/scan?${q.toString()}`);
+        }
+        const data = await jsonRes.json();
+        renderReport(data, formatPlainText(data));
+        const share = new URL(window.location.href);
+        share.searchParams.set('input', rawInput);
+        if (clusterVal) share.searchParams.set('cluster', clusterVal); else share.searchParams.delete('cluster');
+        window.history.replaceState(null, '', share.toString());
+      } catch (err) {
+        showErrorBanner(err.message || String(err), String(err));
+      } finally {
+        scanBtn.disabled = false;
+        loadingBox.classList.remove('show');
+      }
+    }
+
+    function showErrorBanner(msg, raw) {
+      lastSarifJson = null;
+      sarifTabBtn.classList.add('hidden');
+      downloadSarifBtn.classList.add('hidden');
+      bannerEl.innerHTML = `<div>${pill('ERROR', 'red')} <strong style="margin-left:8px">${esc(msg)}</strong></div>`;
+      tabVisual.innerHTML = '';
+      tabJson.textContent = raw;
+      tabText.textContent = raw;
+      tabSarif.textContent = '';
+      resultsWrap.classList.remove('hidden');
+    }
+
+    async function runBatchSpec(rawSpecText, clusterOverride) {
+      let specObj;
+      try {
+        specObj = JSON.parse(rawSpecText);
+      } catch (err) {
+        showErrorBanner('Invalid Batch Spec JSON: ' + (err.message || err), String(err));
+        return;
+      }
+      if (clusterOverride) specObj.cluster = clusterOverride;
+      specRunBtn.disabled = true;
+      loadingBox.classList.add('show');
+      resultsWrap.classList.add('hidden');
+      setActiveResultTab('visual');
+      try {
+        const res = await fetch('/api/sbf-run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(specObj)
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showErrorBanner(data.error || ('HTTP ' + res.status), JSON.stringify(data, null, 2));
+          return;
+        }
+        renderBatchResult(data, specObj);
+      } catch (err) {
+        showErrorBanner(err.message || String(err), String(err));
+      } finally {
+        specRunBtn.disabled = false;
+        loadingBox.classList.remove('show');
+      }
+    }
+
+    function renderBatchResult(res, reqSpec) {
+      const out = res.output;
+      const sarif = res.sarif || {};
+      lastSarifJson = sarif;
+      sarifTabBtn.classList.remove('hidden');
+      downloadSarifBtn.classList.remove('hidden');
+
+      tabJson.textContent = JSON.stringify(out, null, 2);
+      tabSarif.textContent = JSON.stringify(sarif, null, 2);
+      const callsMeta = reqSpec.calls || [];
+      const plainLines = [
+        `BATCH SPEC: ${out.target_id} on ${res.cluster} (${res.program_id})`,
+        ...out.steps.map((st, idx) => {
+          const nm = (callsMeta[idx] && callsMeta[idx].fn_name) || `step_${idx}`;
+          const flows = (st.value_flows || []).filter(f => f.delta !== 0).map(f => `  ${f.account} ${f.kind} ${f.asset}: ${f.before} -> ${f.after} (${f.delta >= 0 ? '+' : ''}${f.delta})`);
+          return [`step ${idx} ${nm}: ${st.status} (${st.compute_units} CU) ${st.revert_reason || ''}`, ...flows].join('\n');
+        }),
+        `findings: ${(out.findings || []).length}`,
+        ...(out.findings || []).map(f => `${f.rule_id} [${f.severity}] ${f.title}: ${f.message}`)
+      ];
+      tabText.textContent = plainLines.join('\n');
+
+      const fCount = (out.findings || []).length;
+      const statusBadge = fCount === 0 && out.steps.every(s => s.status === 'ok')
+        ? pill('PASSED', 'green')
+        : pill(fCount > 0 ? `${fCount} FINDING(S)` : 'STEP REVERTED', 'red');
+
+      bannerEl.innerHTML = `
+        <div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            ${statusBadge}
+            ${pill(res.cluster, 'purple')}
+            <strong style="font-size:1.05rem">${esc(out.target_id)} (GenericSbfAdapter in Mollusk SVM)</strong>
+          </div>
+          <div class="muted" style="margin-top:6px;font-family:var(--mono)">
+            <a href="${explorerUrl(res.program_id, res.cluster)}" target="_blank" rel="noopener">${esc(res.program_id)}</a>
+            — ${out.steps.length} step(s), ${(reqSpec.checks || []).length} check(s)
+          </div>
+        </div>
+        <div class="score-box">
+          <div class="score-num" style="color:${fCount === 0 ? 'var(--green)' : 'var(--red)'}">${fCount}</div>
+          <div class="score-label">Violations Caught</div>
+        </div>
+      `;
+
+      const checksHtml = fCount
+        ? out.findings.map(f => `
+            <div class="finding ${esc(f.severity)}">
+              <div class="finding-head">
+                ${pill((f.severity || 'error').toUpperCase(), 'red')}
+                ${pill(f.rule_id, '')}
+                ${pill('step ' + f.step_index, 'purple')}
+              </div>
+              <div class="finding-title">${esc(f.title)}</div>
+              <div class="finding-msg">${esc(f.message)}</div>
+            </div>
+          `).join('')
+        : `<div class="finding">${pill('0 CHECK VIOLATIONS — PASSED', 'green')}<div class="muted">All declarative assertions held against observed SVM account bytes.</div></div>`;
+
+      const stepsHtml = out.steps.map((st, idx) => {
+        const nm = (callsMeta[idx] && callsMeta[idx].fn_name) || `step_${idx}`;
+        const flows = (st.value_flows || []).filter(f => f.delta !== 0);
+        const flowsTable = flows.length
+          ? `<table class="flow-table"><thead><tr><th>Account</th><th>Kind</th><th>Asset</th><th>Before -&gt; After</th><th>Delta</th></tr></thead><tbody>${flows.map(f => `<tr><td>${esc(f.account)}</td><td>${esc(f.kind)}</td><td>${esc(f.asset)}</td><td>${esc(f.before)} -&gt; ${esc(f.after)}</td><td class="${f.delta >= 0 ? 'pos-num' : 'neg-num'}">${f.delta >= 0 ? '+' : ''}${esc(f.delta)}</td></tr>`).join('')}</tbody></table>`
+          : '<div class="muted">No non-zero balance/state flow deltas.</div>';
+        const deltasHtml = (st.state_deltas || []).length
+          ? `<div class="muted" style="font-family:var(--mono);font-size:0.78rem">State deltas: ${st.state_deltas.map(d => `${esc(d.contract)}.${esc(d.var_name)}: ${esc(d.before)} -&gt; ${esc(d.after)}`).join(' | ')}</div>`
+          : '';
+        return `
+          <div class="card">
+            <div class="finding-head">
+              ${pill('STEP ' + idx, 'purple')}
+              ${pill((st.status || '').toUpperCase(), st.status === 'ok' ? 'green' : 'red')}
+              ${pill(st.compute_units + ' CU', '')}
+              <strong style="font-family:var(--mono)">${esc(nm)}</strong>
+            </div>
+            ${st.revert_reason ? `<div class="finding-msg" style="color:var(--red)">${esc(st.revert_reason)}</div>` : ''}
+            ${flowsTable}
+            ${deltasHtml}
+            <details><summary>SVM Runtime Logs (${(st.logs || []).length})</summary><pre class="raw" style="margin-top:8px;max-height:220px">${esc((st.logs || []).join('\n'))}</pre></details>
+          </div>
+        `;
+      }).join('');
+
+      const acctsHtml = `
+        <div class="card">
+          <h3>Invariant Checks &amp; SARIF</h3>
+          ${checksHtml}
+          <details style="margin-top:6px"><summary>Resolved SVM Accounts (${Object.keys(out.accounts || {}).length})</summary><div class="kv" style="margin-top:8px">${Object.entries(out.accounts || {}).map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join('')}</div></details>
+        </div>
+      `;
+
+      tabVisual.innerHTML = stepsHtml + acctsHtml;
+      resultsWrap.classList.remove('hidden');
+    }
+
+    function renderReport(r, plainText) {
+      tabJson.textContent = JSON.stringify(r, null, 2);
+      tabText.textContent = plainText;
+
+      const statusClass = r.status === 'program' ? 'green'
+        : (r.status === 'invalid_input' || r.status === 'not_a_program' || r.status === 'rpc_error') ? 'red' : 'amber';
+      const score = r.autoscan && r.autoscan.score !== null && r.autoscan.score !== undefined ? r.autoscan.score : null;
+      const scoreColor = score === null ? 'var(--muted)' : score >= 90 ? 'var(--green)' : score >= 70 ? 'var(--accent)' : 'var(--red)';
+
+      const addrHtml = r.address
+        ? `<div class="muted" style="margin-top:6px;font-family:var(--mono)">
+             <a href="${explorerUrl(r.address, r.cluster)}" target="_blank" rel="noopener">${esc(r.address)}</a>
+             ${r.known_name ? ` — ${esc(r.known_name)}` : ''}
+           </div>`
+        : '';
+
+      bannerEl.innerHTML = `
+        <div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            ${pill((r.status || 'unknown').toUpperCase(), statusClass)}
+            ${r.cluster ? pill(r.cluster, 'purple') : ''}
+            <strong style="font-size:1.05rem">${esc(r.summary)}</strong>
+          </div>
+          ${addrHtml}
+        </div>
+        <div class="score-box">
+          <div class="score-num" style="color:${scoreColor}">${score === null ? 'N/A' : `${score}`}</div>
+          <div class="score-label">${score === null ? 'Profile Only / No Spec' : 'Safety Score / 100'}</div>
+        </div>
+      `;
+
+      const p = r.program;
+      let leftHtml = '';
+      if (p) {
+        const badges = [
+          pill(p.upgradeable ? 'UPGRADEABLE' : 'IMMUTABLE', p.upgradeable ? 'amber' : 'green'),
+          pill(p.loads_in_svm ? 'SVM VERIFIED' : 'SVM LOAD FAILED', p.loads_in_svm ? 'green' : 'red'),
+          p.references_token_2022 ? pill('Token-2022', 'green') : pill('No direct Token-2022 ref', ''),
+          p.anchor_framework ? pill('Anchor', 'purple') : ''
+        ].filter(Boolean).join(' ');
+        leftHtml = `
+          <div class="card">
+            <h3>Program &amp; Bytecode Profile</h3>
+            <div class="trace">${badges}</div>
+            <div class="kv">
+              <div class="k">Loader</div><div class="v">${esc(p.loader)}</div>
+              ${p.programdata ? `<div class="k">ProgramData</div><div class="v">${esc(p.programdata)}</div>` : ''}
+              ${p.deploy_slot !== null && p.deploy_slot !== undefined ? `<div class="k">Deploy Slot</div><div class="v">${esc(p.deploy_slot)}</div>` : ''}
+              <div class="k">Upgrade Authority</div><div class="v">${esc(p.upgrade_authority || 'None (immutable)')}</div>
+              <div class="k">Bytecode Size</div><div class="v">${esc(p.elf_size)} bytes</div>
+              <div class="k">ELF SHA-256</div><div class="v">${esc(p.elf_sha256)}</div>
+              <div class="k">Anchor IDL</div><div class="v">${r.idl ? `${esc(r.idl.name)} (${esc(r.idl.format)}, ${r.idl.instructions.length} ixs, ${r.idl.resolvable_accounts}/${r.idl.total_accounts} resolvable accounts)` : esc(r.idl_note || 'none')}</div>
+            </div>
+            ${r.notes && r.notes.length ? `<div class="muted">${r.notes.map(n => `<div>• ${esc(n)}</div>`).join('')}</div>` : ''}
+          </div>
+        `;
+      } else {
+        leftHtml = `
+          <div class="card">
+            <h3>Account Resolution</h3>
+            <div class="kv">
+              <div class="k">Input</div><div class="v">${esc(r.input)}</div>
+              <div class="k">Status</div><div class="v">${esc(r.status)}</div>
+              ${r.found_on && r.found_on.length ? `<div class="k">Seen on</div><div class="v">${r.found_on.map(x => `${esc(x.cluster)}: ${esc(x.kind.kind)}`).join('<br>')}</div>` : ''}
+            </div>
+            ${r.rpc_errors && r.rpc_errors.length ? `<div class="muted">${r.rpc_errors.map(e => `<div>RPC: ${esc(e)}</div>`).join('')}</div>` : ''}
+          </div>
+        `;
+      }
+
+      const a = r.autoscan;
+      let rightHtml = '';
+      if (a) {
+        const findingsHtml = a.findings && a.findings.length
+          ? a.findings.map(f => `
+              <div class="finding ${esc(f.severity)}">
+                <div class="finding-head">
+                  ${pill((f.severity || '').toUpperCase(), f.severity === 'error' ? 'red' : f.severity === 'warning' ? 'amber' : 'blue')}
+                  ${pill(f.rule_id, '')}
+                  ${pill(f.instruction, 'purple')}
+                </div>
+                <div class="finding-title">${esc(f.title)}</div>
+                <div class="finding-msg">${esc(f.message)}</div>
+              </div>
+            `).join('')
+          : `<div class="finding">${a.ran ? pill('0 FEE FINDINGS — PASSED', 'green') : pill('CHECKS SKIPPED', 'amber')}<div class="muted">${esc(a.note)}</div></div>`;
+
+        const happyHtml = a.happy_path && a.happy_path.length
+          ? `<div><div class="muted" style="margin-bottom:6px">Reachable instructions executed with 2% transfer-fee mints (${a.happy_path.length}):</div><div class="trace">${a.happy_path.map(ix => pill(ix, 'green')).join('')}</div></div>`
+          : '';
+
+        let notReachedHtml = '';
+        if (a.not_reached && a.not_reached.length) {
+          const rs = a.not_reached_reasons || {};
+          let adminCnt = 0, metaCnt = 0, stateCnt = 0;
+          a.not_reached.forEach(ix => {
+            const msg = rs[ix] || '';
+            if (/ConstraintAddress|ConstraintRaw|Custom\(0\)/.test(msg)) adminCnt++;
+            else if (/InvalidProgramExecutable/.test(msg)) metaCnt++;
+            else stateCnt++;
+          });
+          const cats = [
+            adminCnt ? `${adminCnt} admin/authority` : '',
+            metaCnt ? `${metaCnt} external Metaplex` : '',
+            stateCnt ? `${stateCnt} multi-step/custom PDA state` : ''
+          ].filter(Boolean).join(', ');
+          notReachedHtml = `
+            <details>
+              <summary>Coverage scope: ${a.not_reached.length} skipped automatically (${esc(cats)}) — click to inspect</summary>
+              <div class="muted" style="margin:8px 0">Generic IDL exploration only invokes permissionless paths reachable without private admin keys, external programs, or custom multi-step state specs (use <code>tokenscope sbf-run</code> for scripted multi-step flows).</div>
+              <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${a.not_reached.map(ix => `<div class="finding"><div class="finding-head">${pill(ix, '')}</div><div class="finding-msg">${esc(rs[ix] || 'not reached')}</div></div>`).join('')}</div>
+            </details>`;
+        }
+
+        rightHtml = `
+          <div class="card">
+            <h3>Automated Token-2022 Checks</h3>
+            ${a.profiles && a.profiles.length ? `<div class="trace">${a.profiles.map(pr => pill(pr, 'blue')).join('')}</div>` : ''}
+            ${happyHtml}
+            ${findingsHtml}
+            ${a.note && a.findings && a.findings.length ? `<div class="muted">${esc(a.note)}</div>` : ''}
+            ${notReachedHtml}
+          </div>
+        `;
+      } else {
+        rightHtml = `
+          <div class="card">
+            <h3>Automated Token-2022 Checks</h3>
+            <div class="muted">${r.status === 'program' ? 'Skipped because Profile Only was selected or SVM load failed.' : 'Provide an executable Solana Program ID or explorer URL to run live Mollusk SVM checks.'}</div>
+          </div>
+        `;
+      }
+
+      tabVisual.innerHTML = leftHtml + rightHtml;
+      resultsWrap.classList.remove('hidden');
+    }
+
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const val = inputBox.value.trim();
+      if (!val) return;
+      runScan(val, clusterSel.value, profileOnly.checked);
+    });
+
+    document.querySelectorAll('button.chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        inputBox.value = btn.dataset.id;
+        clusterSel.value = btn.dataset.cluster || '';
+        runScan(btn.dataset.id, clusterSel.value, profileOnly.checked);
+      });
+    });
+
+    function setScannerMode(mode) {
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+      const isSpec = mode === 'spec';
+      form.classList.toggle('hidden', isSpec);
+      specForm.classList.toggle('hidden', !isSpec);
+    }
+
+    document.querySelectorAll('.cover').forEach(card => {
+      const activate = () => {
+        setScannerMode('id');
+        document.getElementById('scanner').scrollIntoView({ behavior: 'smooth' });
+        if (card.dataset.scanId) {
+          inputBox.value = card.dataset.scanId;
+          clusterSel.value = card.dataset.scanCluster || '';
+          runScan(card.dataset.scanId, clusterSel.value, profileOnly.checked);
+        } else {
+          setTimeout(() => inputBox.focus(), 450);
+        }
+      };
+      card.addEventListener('click', activate);
+      card.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activate();
+        }
+      });
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setScannerMode(btn.dataset.mode);
+        resultsWrap.classList.add('hidden');
+      });
+    });
+
+    toggleIdlBtn.addEventListener('click', () => {
+      customIdlBox.classList.toggle('hidden');
+      toggleIdlBtn.classList.toggle('active', !customIdlBox.classList.contains('hidden'));
+    });
+    clearIdlBtn.addEventListener('click', () => { customIdlInput.value = ''; });
+    idlFileInput.addEventListener('change', async () => {
+      const f = idlFileInput.files && idlFileInput.files[0];
+      if (!f) return;
+      customIdlInput.value = await f.text();
+    });
+
+    specForm.addEventListener('submit', e => {
+      e.preventDefault();
+      runBatchSpec(specEditor.value, specClusterSel.value);
+    });
+    document.querySelectorAll('.spec-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const preset = SPEC_PRESETS[btn.dataset.preset];
+        if (!preset) return;
+        specEditor.value = JSON.stringify(preset, null, 2);
+        specClusterSel.value = preset.cluster || '';
+        runBatchSpec(specEditor.value, specClusterSel.value);
+      });
+    });
+    specFileInput.addEventListener('change', async () => {
+      const f = specFileInput.files && specFileInput.files[0];
+      if (!f) return;
+      specEditor.value = await f.text();
+    });
+
+    downloadSarifBtn.addEventListener('click', () => {
+      if (!lastSarifJson) return;
+      const blob = new Blob([JSON.stringify(lastSarifJson, null, 2)], { type: 'application/sarif+json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'tokenscope-report.sarif.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach(btn => {
+      btn.addEventListener('click', () => setActiveResultTab(btn.dataset.tab));
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const pre = params.get('input');
+    if (pre) {
+      inputBox.value = pre;
+      if (params.get('cluster')) clusterSel.value = params.get('cluster');
+      profileOnly.checked = params.get('profile_only') === 'true' || params.get('profile_only') === '1';
+      runScan(pre, clusterSel.value, profileOnly.checked);
+      setTimeout(() => document.getElementById('scanner').scrollIntoView({ behavior: 'smooth' }), 900);
+    }
+  </script>
+</body>
+</html>
