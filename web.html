@@ -1779,16 +1779,11 @@
 
       const fCount = (out.findings || []).length;
       const revertCount = (out.steps || []).filter(s => s.status !== 'ok').length;
-      const batchScore = (fCount === 0 && revertCount === 0)
-        ? 100
-        : Math.max(0, 100 - fCount * 25 - revertCount * 15);
-      const scoreColor = batchScore >= 90 ? 'var(--green)' : batchScore >= 70 ? 'var(--accent)' : 'var(--red)';
-      const scoreSub = fCount > 0
-        ? `Safety Score / 100 · ${fCount} finding(s)`
-        : (revertCount > 0 ? `Safety Score / 100 · ${revertCount} revert(s)` : 'Safety Score / 100');
-      const statusBadge = fCount === 0 && revertCount === 0
-        ? pill('PASSED', 'green')
-        : pill(fCount > 0 ? `${fCount} FINDING(S)` : 'STEP REVERTED', 'red');
+      const checkCount = (reqSpec.checks || []).length;
+      const statusBadge = fCount > 0 ? pill(`${fCount} FINDING(S)`, 'red')
+        : revertCount > 0 ? pill('STEP REVERTED', 'red')
+        : checkCount === 0 ? pill('NO CHECKS CONFIGURED', 'purple')
+        : pill('NO FINDINGS REPORTED', 'purple');
 
       bannerEl.innerHTML = `
         <div>
@@ -1799,12 +1794,12 @@
           </div>
           <div class="muted" style="margin-top:6px;font-family:var(--mono)">
             <a href="${explorerUrl(res.program_id, res.cluster)}" target="_blank" rel="noopener">${esc(res.program_id)}</a>
-            — ${out.steps.length} step(s), ${(reqSpec.checks || []).length} check(s)
+            — ${out.steps.length} step(s), ${checkCount} configured check(s)
           </div>
         </div>
         <div class="score-box">
-          <div class="score-num" style="color:${scoreColor}">${batchScore}</div>
-          <div class="score-label">${scoreSub}</div>
+          <div class="score-num">${fCount}</div>
+          <div class="score-label">Findings reported</div>
         </div>
       `;
 
@@ -1886,7 +1881,7 @@
         </div>
         <div class="score-box">
           <div class="score-num" style="color:${scoreColor}">${score === null ? 'N/A' : `${score}`}</div>
-          <div class="score-label">${score === null ? 'Profile Only / No Spec' : 'Safety Score / 100'}</div>
+          <div class="score-label">${score === null ? 'No scored comparisons' : 'Fee comparison score / 100'}</div>
         </div>
       `;
 
