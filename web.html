@@ -1618,6 +1618,12 @@
     function pill(text, cls) {
       return `<span class="pill ${cls || ''}">${esc(text)}</span>`;
     }
+    function findingTone(severity) {
+      return severity === 'error' ? 'red' : severity === 'warning' ? 'amber' : 'blue';
+    }
+    function onlyInformationalFindings(findings) {
+      return findings.length > 0 && findings.every(f => f.severity === 'note');
+    }
     function explorerUrl(addr, cluster) {
       const q = cluster && cluster !== 'mainnet' ? `?cluster=${encodeURIComponent(cluster)}` : '';
       return `https://explorer.solana.com/address/${encodeURIComponent(addr)}${q}`;
@@ -1649,9 +1655,11 @@
             lines.push(`  ${f.message}`);
           });
           if (a.score !== null && a.score !== undefined) lines.push(`score     ${a.score}/100 (${(a.findings || []).length} findings)`);
+          else lines.push('checks    no scored fee comparisons');
         } else {
-          lines.push(`checks    ${a.note || ''}`);
+          lines.push('checks    skipped');
         }
+        if (a.note) lines.push(`note      ${a.note}`);
       }
       (r.rpc_errors || []).forEach(e => lines.push(`rpc       ${e}`));
       return lines.join('\n');
@@ -1765,6 +1773,10 @@
       tabJson.textContent = JSON.stringify(out, null, 2);
       tabSarif.textContent = JSON.stringify(sarif, null, 2);
       const callsMeta = reqSpec.calls || [];
+      const findings = out.findings || [];
+      const checkCount = (reqSpec.checks || []).length;
+      const checkDetail = checkCount === 0 ? 'No declarative checks configured.'
+        : 'Per-check applicability is unavailable in the batch result.';
       const plainLines = [
         `BATCH SPEC: ${out.target_id} on ${res.cluster} (${res.program_id})`,
         ...out.steps.map((st, idx) => {
@@ -1772,16 +1784,17 @@
           const flows = (st.value_flows || []).filter(f => f.delta !== 0).map(f => `  ${f.account} ${f.kind} ${f.asset}: ${f.before} -> ${f.after} (${f.delta >= 0 ? '+' : ''}${f.delta})`);
           return [`step ${idx} ${nm}: ${st.status} (${st.compute_units} CU) ${st.revert_reason || ''}`, ...flows].join('\n');
         }),
-        `findings: ${(out.findings || []).length}`,
-        ...(out.findings || []).map(f => `${f.rule_id} [${f.severity}] ${f.title}: ${f.message}`)
+        `configured checks: ${checkCount} | findings: ${findings.length}`,
+        ...(checkCount > 0 ? [checkDetail] : []),
+        ...findings.map(f => `${f.rule_id} [${f.severity}] ${f.title}: ${f.message}`)
       ];
       tabText.textContent = plainLines.join('\n');
 
-      const fCount = (out.findings || []).length;
+      const fCount = findings.length;
       const revertCount = (out.steps || []).filter(s => s.status !== 'ok').length;
-      const checkCount = (reqSpec.checks || []).length;
-      const statusBadge = fCount > 0 ? pill(`${fCount} FINDING(S)`, 'red')
-        : revertCount > 0 ? pill('STEP REVERTED', 'red')
+      const statusBadge = revertCount > 0 ? pill('STEP REVERTED', 'red')
+        : onlyInformationalFindings(findings) ? pill('INFORMATIONAL NOTES ONLY', 'blue')
+        : fCount > 0 ? pill(`${fCount} FINDING(S)`, 'red')
         : checkCount === 0 ? pill('NO CHECKS CONFIGURED', 'purple')
         : pill('NO FINDINGS REPORTED', 'purple');
 
@@ -1803,19 +1816,17 @@
         </div>
       `;
 
-      const checksHtml = fCount
-        ? out.findings.map(f => `
+      const checksHtml = findings.map(f => `
             <div class="finding ${esc(f.severity)}">
               <div class="finding-head">
-                ${pill((f.severity || 'error').toUpperCase(), 'red')}
+                ${pill((f.severity || 'error').toUpperCase(), findingTone(f.severity || 'error'))}
                 ${pill(f.rule_id, '')}
                 ${pill('step ' + f.step_index, 'purple')}
               </div>
               <div class="finding-title">${esc(f.title)}</div>
               <div class="finding-msg">${esc(f.message)}</div>
             </div>
-          `).join('')
-        : `<div class="finding">${pill('0 CHECK VIOLATIONS — PASSED', 'green')}<div class="muted">All declarative assertions held against observed SVM account bytes.</div></div>`;
+          `).join('');
 
       const stepsHtml = out.steps.map((st, idx) => {
         const nm = (callsMeta[idx] && callsMeta[idx].fn_name) || `step_${idx}`;
@@ -1845,6 +1856,7 @@
       const acctsHtml = `
         <div class="card">
           <h3>Invariant Checks &amp; SARIF</h3>
+          <div class="muted">${esc(checkDetail)}</div>
           ${checksHtml}
           <details style="margin-top:6px"><summary>Resolved SVM Accounts (${Object.keys(out.accounts || {}).length})</summary><div class="kv" style="margin-top:8px">${Object.entries(out.accounts || {}).map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join('')}</div></details>
         </div>
@@ -1927,22 +1939,26 @@
       const a = r.autoscan;
       let rightHtml = '';
       if (a) {
-        const findingsHtml = a.findings && a.findings.length
-          ? a.findings.map(f => `
+        const findings = a.findings || [];
+        const checkStatus = !a.ran ? pill('CHECKS SKIPPED', 'amber')
+          : onlyInformationalFindings(findings) ? pill('INFORMATIONAL NOTES ONLY', 'blue')
+          : findings.length > 0 ? ''
+          : score === null ? pill('NO SCORED FEE COMPARISONS', 'amber')
+          : pill('NO FEE FINDINGS REPORTED', 'blue');
+        const findingsHtml = findings.map(f => `
               <div class="finding ${esc(f.severity)}">
                 <div class="finding-head">
-                  ${pill((f.severity || '').toUpperCase(), f.severity === 'error' ? 'red' : f.severity === 'warning' ? 'amber' : 'blue')}
+                  ${pill((f.severity || '').toUpperCase(), findingTone(f.severity))}
                   ${pill(f.rule_id, '')}
                   ${pill(f.instruction, 'purple')}
                 </div>
                 <div class="finding-title">${esc(f.title)}</div>
                 <div class="finding-msg">${esc(f.message)}</div>
               </div>
-            `).join('')
-          : `<div class="finding">${a.ran ? pill('0 FEE FINDINGS — PASSED', 'green') : pill('CHECKS SKIPPED', 'amber')}<div class="muted">${esc(a.note)}</div></div>`;
+            `).join('');
 
         const happyHtml = a.happy_path && a.happy_path.length
-          ? `<div><div class="muted" style="margin-bottom:6px">Reachable instructions executed with 2% transfer-fee mints (${a.happy_path.length}):</div><div class="trace">${a.happy_path.map(ix => pill(ix, 'green')).join('')}</div></div>`
+          ? `<div><div class="muted" style="margin-bottom:6px">Instructions reached during baseline execution (${a.happy_path.length})</div><div class="trace">${a.happy_path.map(ix => pill(ix, 'green')).join('')}</div></div>`
           : '';
 
         let notReachedHtml = '';
@@ -1973,8 +1989,9 @@
             <h3>Automated Token-2022 Checks</h3>
             ${a.profiles && a.profiles.length ? `<div class="trace">${a.profiles.map(pr => pill(pr, 'blue')).join('')}</div>` : ''}
             ${happyHtml}
+            ${checkStatus}
             ${findingsHtml}
-            ${a.note && a.findings && a.findings.length ? `<div class="muted">${esc(a.note)}</div>` : ''}
+            ${a.note ? `<div class="muted">${esc(a.note)}</div>` : ''}
             ${notReachedHtml}
           </div>
         `;
