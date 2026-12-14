@@ -1,0 +1,55 @@
+# TokenScope Web
+
+TokenScope Web is the browser interface for program scans and batch reports.
+Its HTML, CSS, JavaScript, and data-URI favicon are maintained together in
+[web.html](web.html). The [TokenScope product](https://github.com/Zerovant-Labs/tokenscope)
+embeds a generated, checksum-verified copy in the CLI's HTTP server.
+
+## Build
+
+Use Node.js 22 or later and run:
+
+```sh
+node scripts/build.mjs
+(cd dist && shasum -a 256 -c SHA256SUMS)
+```
+
+The build needs only Node.js and the checked-out files. It copies the source
+bytes to `dist/web.html` and records its SHA-256 digest in `dist/SHA256SUMS`.
+`npm run build` invokes the same script. The files in `dist/` are generated
+and ignored by Git. For product integration, check out the pinned full Web
+revision and verify the digest against the product's integration manifest
+before vendoring the built page.
+
+The page uses Google Fonts when reachable and CSS fallback fonts otherwise.
+The HTML, CSS, JavaScript, and favicon are available from the embedded page
+without a network asset download. The scanner and batch forms call the
+same-origin [HTTP contract](docs/http-contract-v1.md).
+
+## Develop and test
+
+Run `npm run preview` and open `http://127.0.0.1:41900/` to work against
+synthetic JSON responses. The preview binds to loopback and returns static
+fixtures for the scanner and batch forms. It makes no upstream API calls.
+For integration against the real API, use an authorized local
+`tokenscope serve` instance from the product repository.
+
+```sh
+npm ci --ignore-scripts
+npx playwright install --only-shell chromium
+npm test
+```
+
+The Chromium tests exercise the built bundle, mobile layout, the loading and
+empty states, the scanner's GET and POST shapes, batch error handling, and
+SARIF download. The suite intercepts external web requests. Web CI verifies
+the same build and retains the artifact and digest for the tested revision.
+
+## Source history and license
+
+The page history was carried over from
+[the original product checkout](https://github.com/Zerovant-Labs/tokenscope/blob/fa7ab7eaa9c4ec49e2824dbb6528609cb955a835/crates/tokenscope-cli/src/web.html).
+The extracted page has Git blob ID `f892166566ef3f7dcf90a93492035af76eca6108`
+and SHA-256 `39b160d8eb7c3f861a011b024ee61e4a2f31334c0c066b56a50b336839268b22`.
+
+TokenScope Web uses the [Apache License, Version 2.0](LICENSE).
