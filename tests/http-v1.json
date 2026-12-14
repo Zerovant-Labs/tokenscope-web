@@ -1,0 +1,53 @@
+{
+  "scan": {
+    "input": "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+    "status": "not_found",
+    "summary": "The example program was not found.",
+    "address": "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+    "cluster_hint": null,
+    "cluster": null,
+    "found_on": [],
+    "known_name": null,
+    "input_error": null,
+    "program": null,
+    "idl": null,
+    "idl_note": null,
+    "notes": [],
+    "autoscan": null,
+    "rpc_errors": []
+  },
+  "batch": {
+    "ok": true,
+    "cluster": "devnet",
+    "program_id": "11111111111111111111111111111111",
+    "output": {
+      "target_id": "mock-batch",
+      "accounts": {},
+      "raw_initial": {
+        "accounts": [],
+        "total_lamports": 0
+      },
+      "steps": [],
+      "findings": []
+    },
+    "sarif": {
+      "version": "2.1.0",
+      "runs": [
+        {
+          "tool": {
+            "driver": {
+              "name": "TokenScope"
+            }
+          },
+          "results": []
+        }
+      ]
+    }
+  },
+  "batchError": {
+    "error": "batch spec exceeds web limits (max 32 calls, 16 setup_calls, 64 checks)"
+  },
+  "notFound": {
+    "error": "unknown endpoint"
+  }
+}
