@@ -222,8 +222,8 @@ test('separates available capabilities from planned services', async ({ page }) 
   await page.goto('/');
   const available = page.locator('#availableServices article');
   const planned = page.locator('#plannedServices article');
-  await expect(available).toHaveCount(7);
-  await expect(planned).toHaveCount(2);
+  await expect(available).toHaveCount(8);
+  await expect(planned).toHaveCount(1);
   for (const tile of await available.all()) await expect(tile.getByText('Available', { exact: true })).toBeVisible();
   for (const tile of await planned.all()) {
     await expect(tile.getByText('Planned', { exact: true })).toBeVisible();
@@ -870,3 +870,174 @@ for (const [name, audience, change, message] of [
     await expect(viewer(page)).toBeEmpty();
   });
 }
+
+// Framework corpus cases at df4d6e0, byte for byte, with their published digests.
+const corpus = {
+  corrected: { sha256: 'c09e8d127b9dc6cfad66224b9d4d351a8f1fd98d7dd9dae97fe3601d2b7f1366', body: "{\n  \"schema_version\": 1,\n  \"id\": \"rc_887f80cfe420065b\",\n  \"description\": \"Same minimized scenario on the corrected escrow must keep passing\",\n  \"scenario\": {\n    \"schema_version\": 1,\n    \"name\": \"noisy-min\",\n    \"seed\": 12,\n    \"target\": \"demo-escrow-corrected\",\n    \"mint\": {\n      \"decimals\": 0,\n      \"transfer_fee\": {\n        \"basis_points\": 1,\n        \"maximum_fee\": 1\n      }\n    },\n    \"initial_balance\": 1,\n    \"actions\": [\n      {\n        \"kind\": \"deposit\",\n        \"amount\": 1\n      }\n    ]\n  },\n  \"expect\": {\n    \"outcome\": \"pass\",\n    \"violated\": []\n  }\n}\n" },
+  vulnerable: { sha256: '73f8e4788034a92016da6aa4353268b98811b98bf4f97ce4488368cf1ac30109', body: "{\n  \"schema_version\": 1,\n  \"id\": \"rc_57eb493188fffb5c\",\n  \"description\": \"Minimized transfer-fee accounting bug: 1 unit at 1 bp (fee rounds up to 1) is credited as 1 but nothing arrives\",\n  \"scenario\": {\n    \"schema_version\": 1,\n    \"name\": \"noisy-min\",\n    \"seed\": 12,\n    \"target\": \"demo-escrow-vulnerable\",\n    \"mint\": {\n      \"decimals\": 0,\n      \"transfer_fee\": {\n        \"basis_points\": 1,\n        \"maximum_fee\": 1\n      }\n    },\n    \"initial_balance\": 1,\n    \"actions\": [\n      {\n        \"kind\": \"deposit\",\n        \"amount\": 1\n      }\n    ]\n  },\n  \"expect\": {\n    \"outcome\": \"invariant_violation\",\n    \"violated\": [\n      \"INV-ACCT-001\",\n      \"INV-SOLV-001\"\n    ]\n  }\n}\n" },
+};
+const caseFile = name => artifact(`${name}.json`, corpus[name].body);
+
+test('browses corpus cases and reports only recorded results', async ({ page }) => {
+  for (const item of Object.values(corpus)) expect(sha(item.body)).toBe(item.sha256);
+  const requests = await openEvidence(page);
+  await openFiles(page, 'corpus_case', caseFile('vulnerable'), caseFile('corrected'));
+  await expect(page.locator('#evidenceList .finding')).toHaveCount(2);
+  await expect(value(page, 'Case ID')).toHaveText('rc_887f80cfe420065b');
+  await expect(value(page, 'SHA-256 of file bytes')).toHaveText(corpus.corrected.sha256);
+  await expect(viewer(page)).toContainText('this page does not replay cases');
+  await openFiles(page, 'campaign', sampleFile('campaign-v1'));
+  await page.locator('#evidenceList .finding').filter({ hasText: 'corrected.json' }).getByRole('button', { name: 'Open' }).click();
+  await expect(value(page, 'Comparison')).toHaveText('MATCHES');
+  expect(requests).toEqual([]);
+});
+
+test('separates matching, differing and incomparable corpus results', async ({ page }) => {
+  await openEvidence(page);
+  const item = JSON.parse(corpus.corrected.body);
+  const campaign = JSON.parse(evidence.samples['campaign-v1'].body);
+  campaign.runs[0].scenario = item.scenario;
+  await openFiles(page, 'campaign', artifact('recorded.json', campaign));
+  await openFiles(page, 'corpus_case', caseFile('corrected'));
+  await expect(value(page, 'Comparison')).toHaveText('MATCHES');
+  await expect(value(page, 'Recorded violations')).toHaveText('None recorded');
+  await openFiles(page, 'corpus_case', artifact('expects-more.json', { ...item, expect: { outcome: 'invariant_violation', violated: ['INV-ACCT-001'] } }));
+  await expect(value(page, 'Comparison')).toHaveText('DIFFERS');
+  await openFiles(page, 'corpus_case', artifact('other-scenario.json', { ...item, scenario: { ...item.scenario, initial_balance: 2 } }));
+  await expect(value(page, 'Comparison')).toHaveText('NOT COMPARABLE');
+  await openFiles(page, 'corpus_case', artifact('bad-id.json', { ...item, id: 'rc_nope' }));
+  await expect(page.locator('#evidenceError')).toContainText('case id must be rc_');
+});
+
+// A campaign with the full recorded identity the comparison requires.
+function identifiedCampaign(change = () => {}) {
+  const data = JSON.parse(evidence.samples['campaign-v1'].body);
+  const trace = data.runs[0].trace;
+  trace.provenance.runtime_dependency_lock_sha256 = 'a'.repeat(64);
+  // The edited provenance would leave the recorded ledger stale.
+  delete trace.required_property_evidence;
+  const observed = value => ({ state: 'observed', value });
+  trace.environment = { schema_version: 1, adapter_name: 'mock', adapter_version: '1', framework_version: '1',
+    producer_revision: observed('r1'), host_os: 'linux', host_arch: 'x86_64', max_scenario_actions: 16,
+    runtime: observed({ name: 'mock-svm', version: '1', features: [], max_step_compute_units: observed(1400000) }),
+    profile: { state: 'absent' }, no_adapter_config: true };
+  change(trace, data);
+  return data;
+}
+async function compare(page, kind, left, right) {
+  await openEvidence(page);
+  await openFiles(page, kind, artifact('left.json', left), artifact('right.json', right));
+  await page.getByRole('button', { name: 'Compare' }).click();
+}
+
+test('lists changes between comparable saved campaigns', async ({ page }) => {
+  await compare(page, 'campaign', identifiedCampaign(), identifiedCampaign(trace => {
+    trace.steps[0].compute_units = 9999;
+    trace.has_applicable_verdicts = null;
+  }));
+  await expect(value(page, 'Eligibility')).toHaveText('eligible');
+  await expect(viewer(page).getByRole('row', { name: /0 0 compute_units \d+ 9999/ })).toBeVisible();
+  await expect(viewer(page).getByRole('row', { name: /has_applicable_verdicts true unknown/ })).toBeVisible();
+});
+
+for (const [name, change, state, field] of [
+  ['a different runtime', t => { t.environment.runtime.value.version = '2'; }, 'incompatible', 'runtime'],
+  ['unknown producer identity', t => { delete t.environment; }, 'unavailable', 'producer_revision'],
+  ['another program binary', t => { t.provenance.program_elf_sha256 = { p: 'b'.repeat(64) }; }, 'incompatible', 'program_elfs'],
+]) {
+  test(`withholds measurements for ${name}`, async ({ page }) => {
+    await compare(page, 'campaign', identifiedCampaign(), identifiedCampaign(t => { change(t); t.steps[0].compute_units = 1; }));
+    await expect(value(page, 'Eligibility')).toHaveText(state);
+    await expect(viewer(page)).toContainText(`run 0: ${field} is ${state}`);
+    await expect(viewer(page)).toContainText('Measurements are not compared');
+    await expect(viewer(page).getByRole('table')).toHaveCount(0);
+  });
+}
+
+test('compares scoped reports by profile and runtime and flags stale ones', async ({ page }) => {
+  const expired = structuredClone(profiles.reports.failed);
+  expired.catalog = null;
+  const passed = structuredClone(profiles.reports.verified);
+  await compare(page, 'compatibility_report', passed, expired);
+  await expect(value(page, 'Eligibility')).toHaveText('eligible');
+  await expect(viewer(page).getByRole('row', { name: /disposition verified failed/ })).toBeVisible();
+  const old = structuredClone(passed);
+  old.profile.validity.expires_at = 1750000001;
+  await compare(page, 'compatibility_report', passed, old);
+  await expect(value(page, 'Freshness')).toContainText('Stale');
+  const other = structuredClone(passed);
+  other.profile.runtime.version = '2';
+  await compare(page, 'compatibility_report', passed, other);
+  await expect(value(page, 'Eligibility')).toHaveText('incompatible');
+});
+
+test('keeps redacted reports and mixed kinds out of measurement comparison', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const redacted = JSON.parse(evidence.samples.missing.body);
+  await compare(page, 'redacted_campaign_report', redacted, { ...redacted, source_campaign_sha256: 'e'.repeat(64) });
+  await expect(value(page, 'Eligibility')).toHaveText('redacted');
+  await expect(viewer(page)).toContainText('Measurements are not compared');
+  await openFiles(page, 'report', sampleFile('report-v1'));
+  await page.getByLabel('Compare right').selectOption('2');
+  await page.getByRole('button', { name: 'Compare' }).click();
+  await expect(viewer(page)).toContainText('source_kind is incompatible');
+  expect(errors).toEqual([]);
+});
+
+const program = 'CZ1fLMupi9EtD8tJ7fCDn6W9A3VMe4ZWzyHXrrKbDFUZ';
+const coverage = (change = {}) => ({
+  schema_version: 1, runtime: { state: 'observed', value: 'mock-svm 1' }, location_limit: 5, truncated: true,
+  binaries: [{ program_id: program, elf_sha256: 'ab852f66af893c8b201d1f6b20298d782e46fb84fe7a6e72068743131df1e71d', instruction_indices: [1, 2, 3, 9, 12] }],
+  ...change,
+});
+const withCoverage = record => {
+  const data = JSON.parse(evidence.samples['campaign-v1'].body);
+  data.runs[0].trace.instruction_coverage = record;
+  return data;
+};
+
+test('summarizes observed locations with identity and truncation, without a percentage', async ({ page }) => {
+  await openEvidence(page);
+  await openFiles(page, 'campaign', artifact('covered.json', withCoverage(coverage())));
+  await run(page, 0).locator('summary').first().click();
+  await expect(value(page, 'Retained locations')).toHaveText('5');
+  await expect(value(page, 'Truncated')).toContainText('further locations were omitted');
+  await expect(viewer(page)).toContainText('matches the recorded provenance. 5 location(s).');
+  for (const range of ['1-3', '9', '12']) await expect(viewer(page).locator('span.pill').getByText(range, { exact: true })).toBeVisible();
+  await expect(run(page, 0)).not.toContainText(/\d%|percent of/);
+  await openFiles(page, 'campaign', sampleFile('campaign-v1'));
+  await run(page, 0).locator('summary').first().click();
+  await expect(viewer(page)).toContainText('This does not mean that nothing executed.');
+});
+
+test('reads coverage from a report and flags another binary', async ({ page }) => {
+  await openEvidence(page);
+  const report = JSON.parse(evidence.samples['report-v1'].body);
+  report.runs[0].instruction_coverage = coverage({ truncated: false, binaries: [{ program_id: program, elf_sha256: 'f'.repeat(64), instruction_indices: [7] }] });
+  await openFiles(page, 'report', artifact('report.json', report));
+  await run(page, 0).locator('summary').first().click();
+  await expect(viewer(page)).toContainText('DIFFERS from the recorded provenance');
+});
+
+for (const [name, change, message] of [
+  ['unsorted indices', { binaries: [{ program_id: 'p', elf_sha256: 'a'.repeat(64), instruction_indices: [2, 1] }] }, 'strictly ascending'],
+  ['a false truncation flag', { location_limit: 9 }, 'truncated record must be at its limit'],
+  ['an unsupported version', { schema_version: 2 }, 'unsupported coverage schema_version'],
+]) {
+  test(`rejects coverage with ${name}`, async ({ page }) => {
+    await openEvidence(page);
+    await openFiles(page, 'campaign', artifact('bad.json', withCoverage(coverage(change))));
+    await expect(page.locator('#evidenceError')).toContainText(message);
+  });
+}
+
+test('does not compare runs whose property ledger is stale', async ({ page }) => {
+  const stale = identifiedCampaign((trace, data) => {
+    trace.required_property_evidence = JSON.parse(evidence.samples['campaign-v1'].body).runs[0].trace.required_property_evidence;
+  });
+  await compare(page, 'campaign', identifiedCampaign(), stale);
+  await expect(value(page, 'Eligibility')).not.toHaveText('eligible');
+  await expect(viewer(page)).toContainText('run 0: profile is unavailable');
+  await expect(viewer(page).getByRole('table')).toHaveCount(0);
+});
