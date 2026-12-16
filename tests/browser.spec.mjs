@@ -1729,3 +1729,23 @@ test('declaration identity: saved comparisons require equal digests and usable b
     await expect(viewer(page).getByRole('table')).toHaveCount(0);
   }
 });
+
+test('restores exact integers at any position and leaves digit strings as text', async ({ page }) => {
+  await page.goto('/');
+  const results = await page.evaluate(() => [
+    '18446744073709551615',
+    '-9223372036854775808',
+    '{"a":[1,[18446744073709551615]],"b":{"c":9007199254740993,"d":null},"e":1.5}',
+    '{"__proto__":18446744073709551615,"text":"18446744073709551615"}',
+    '{"digest":"1234567890123456789","n":7}',
+    '[0.12345678901234567890,1e3]',
+  ].map(text => toJson(parseJson(text), 0)));
+  expect(results).toEqual([
+    '18446744073709551615',
+    '-9223372036854775808',
+    '{"a":[1,[18446744073709551615]],"b":{"c":9007199254740993,"d":null},"e":1.5}',
+    '{"__proto__":18446744073709551615,"text":"18446744073709551615"}',
+    '{"digest":"1234567890123456789","n":7}',
+    '[0.12345678901234568,1000]',
+  ]);
+});

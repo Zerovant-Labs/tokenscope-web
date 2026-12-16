@@ -730,8 +730,17 @@ function parseJson(text) {
 	if (!/\d{16}/.test(text)) return plain;
 	const marked = text.replace(/"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(\.\d+)?([eE][+-]?\d+)?/g, (token, fraction, exponent) =>
 		token[0] === '"' || fraction || exponent || Number.isSafeInteger(Number(token)) ? token : JSON.stringify(MARK + token));
-	return JSON.parse(marked, (key, value) =>
-		typeof value === 'string' && value.startsWith(MARK) ? BigInt(value.slice(MARK.length)) : value);
+	// The long digit runs were all inside strings, so nothing needs a second parse.
+	return marked === text ? plain : reviveExact([JSON.parse(marked)])[0];
+}
+// Restores marked integers in place. A JSON.parse reviver is far slower.
+function reviveExact(node) {
+	for (const key in node) {
+		const value = node[key];
+		if (typeof value === 'object') { if (value !== null) reviveExact(value); }
+		else if (typeof value === 'string' && value.startsWith(MARK)) node[key] = BigInt(value.slice(MARK.length));
+	}
+	return node;
 }
 function toJson(value, space = 2) {
 	return JSON.stringify(value, (key, v) => typeof v === 'bigint' ? MARK + v : v, space).replace(MARKED, '$1');
