@@ -1227,3 +1227,52 @@ test('known defect: loading and results must be announced to assistive technolog
   await expect(page.locator('#loadingBox[role="status"], #loadingBox[aria-live]')).toHaveCount(1, { timeout: 1000 });
   await expect(page.locator('#banner[role="status"], #banner[aria-live]')).toHaveCount(1, { timeout: 1000 });
 });
+
+/* ---- V16 regression matrix ------------------------------------------ */
+test('rejects malformed input in every saved-file reader without a page error', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await openEvidence(page);
+  await page.getByLabel('Expected SHA-256').fill('');
+  const kinds = await page.getByLabel('Read as').locator('option').evaluateAll(options => options.map(o => o.value));
+  expect(kinds.length).toBe(15);
+  const textKinds = ['text_report', 'markdown_report'];
+  const bodies = ['', '{', '[]', 'null', '{}', '{"schema_version":1}', '{"schema_version":1,"runs":[null],"steps":[null]}', 'PK\u0000\u0001'];
+  for (const kind of kinds) {
+    for (const [index, body] of bodies.entries()) {
+      // Plain text readers accept any text without NUL bytes.
+      if (textKinds.includes(kind) && !body.includes('\u0000')) continue;
+      await openFiles(page, kind, artifact(`bad-${index}`, body));
+      await expect(page.locator('#evidenceError'), `${kind} ${JSON.stringify(body)}`).toContainText(`bad-${index}:`);
+    }
+  }
+  await expect(page.locator('#evidenceList')).toBeEmpty();
+  await expect(viewer(page)).toBeEmpty();
+  expect(errors).toEqual([]);
+});
+
+for (const width of [320, 390, 768, 1280]) {
+  test(`fits every view without horizontal page scrolling at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = async view => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), view).toBeLessThanOrEqual(0);
+    await serveScan(page, { ...fixtures.comparison.scored, program: fixtures.metadata.upgradeable.program, idl: fixtures.metadata.upgradeable.idl });
+    await page.goto('/');
+    await fits('landing');
+    await submitScan(page);
+    await expect(page.locator('#comparisonCard')).toBeVisible();
+    await fits('scan result');
+    await openFiles(page, 'campaign', sampleFile('legacy'), sampleFile('exact-amounts'));
+    await run(page, 0).locator('summary').first().click();
+    await run(page, 0).getByText(/^Step 0 ·/).click();
+    await fits('trace');
+    await openFiles(page, 'batch', sampleFile('batch-v1'));
+    await fits('batch and library');
+    await openFiles(page, 'compatibility_report', artifact('failed.json', profiles.reports.failed));
+    await viewer(page).getByText(/^Run 0 ·/).click();
+    await fits('compatibility report');
+    await page.getByRole('button', { name: 'Compare' }).click();
+    await fits('comparison');
+    await page.getByText('All 28 extensions').click();
+    await fits('extension matrix');
+  });
+}
