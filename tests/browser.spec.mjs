@@ -222,8 +222,8 @@ test('separates available capabilities from planned services', async ({ page }) 
   await page.goto('/');
   const available = page.locator('#availableServices article');
   const planned = page.locator('#plannedServices article');
-  await expect(available).toHaveCount(7);
-  await expect(planned).toHaveCount(2);
+  await expect(available).toHaveCount(8);
+  await expect(planned).toHaveCount(1);
   for (const tile of await available.all()) await expect(tile.getByText('Available', { exact: true })).toBeVisible();
   for (const tile of await planned.all()) {
     await expect(tile.getByText('Planned', { exact: true })).toBeVisible();
@@ -907,4 +907,78 @@ test('separates matching, differing and incomparable corpus results', async ({ p
   await expect(value(page, 'Comparison')).toHaveText('NOT COMPARABLE');
   await openFiles(page, 'corpus_case', artifact('bad-id.json', { ...item, id: 'rc_nope' }));
   await expect(page.locator('#evidenceError')).toContainText('case id must be rc_');
+});
+
+// A campaign with the full recorded identity the comparison requires.
+function identifiedCampaign(change = () => {}) {
+  const data = JSON.parse(evidence.samples['campaign-v1'].body);
+  const trace = data.runs[0].trace;
+  trace.provenance.runtime_dependency_lock_sha256 = 'a'.repeat(64);
+  const observed = value => ({ state: 'observed', value });
+  trace.environment = { schema_version: 1, adapter_name: 'mock', adapter_version: '1', framework_version: '1',
+    producer_revision: observed('r1'), host_os: 'linux', host_arch: 'x86_64', max_scenario_actions: 16,
+    runtime: observed({ name: 'mock-svm', version: '1', features: [], max_step_compute_units: observed(1400000) }),
+    profile: { state: 'absent' }, no_adapter_config: true };
+  change(trace, data);
+  return data;
+}
+async function compare(page, kind, left, right) {
+  await openEvidence(page);
+  await openFiles(page, kind, artifact('left.json', left), artifact('right.json', right));
+  await page.getByRole('button', { name: 'Compare' }).click();
+}
+
+test('lists changes between comparable saved campaigns', async ({ page }) => {
+  await compare(page, 'campaign', identifiedCampaign(), identifiedCampaign(trace => {
+    trace.steps[0].compute_units = 9999;
+    trace.has_applicable_verdicts = null;
+  }));
+  await expect(value(page, 'Eligibility')).toHaveText('eligible');
+  await expect(viewer(page).getByRole('row', { name: /0 0 compute_units \d+ 9999/ })).toBeVisible();
+  await expect(viewer(page).getByRole('row', { name: /has_applicable_verdicts true unknown/ })).toBeVisible();
+});
+
+for (const [name, change, state, field] of [
+  ['a different runtime', t => { t.environment.runtime.value.version = '2'; }, 'incompatible', 'runtime'],
+  ['unknown producer identity', t => { delete t.environment; }, 'unavailable', 'producer_revision'],
+  ['another program binary', t => { t.provenance.program_elf_sha256 = { p: 'b'.repeat(64) }; }, 'incompatible', 'program_elfs'],
+]) {
+  test(`withholds measurements for ${name}`, async ({ page }) => {
+    await compare(page, 'campaign', identifiedCampaign(), identifiedCampaign(t => { change(t); t.steps[0].compute_units = 1; }));
+    await expect(value(page, 'Eligibility')).toHaveText(state);
+    await expect(viewer(page)).toContainText(`run 0: ${field} is ${state}`);
+    await expect(viewer(page)).toContainText('Measurements are not compared');
+    await expect(viewer(page).getByRole('table')).toHaveCount(0);
+  });
+}
+
+test('compares scoped reports by profile and runtime and flags stale ones', async ({ page }) => {
+  const expired = structuredClone(profiles.reports.failed);
+  expired.catalog = null;
+  const passed = structuredClone(profiles.reports.verified);
+  await compare(page, 'compatibility_report', passed, expired);
+  await expect(value(page, 'Eligibility')).toHaveText('eligible');
+  await expect(viewer(page).getByRole('row', { name: /disposition verified failed/ })).toBeVisible();
+  const old = structuredClone(passed);
+  old.profile.validity.expires_at = 1750000001;
+  await compare(page, 'compatibility_report', passed, old);
+  await expect(value(page, 'Freshness')).toContainText('Stale');
+  const other = structuredClone(passed);
+  other.profile.runtime.version = '2';
+  await compare(page, 'compatibility_report', passed, other);
+  await expect(value(page, 'Eligibility')).toHaveText('incompatible');
+});
+
+test('keeps redacted reports and mixed kinds out of measurement comparison', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const redacted = JSON.parse(evidence.samples.missing.body);
+  await compare(page, 'redacted_campaign_report', redacted, { ...redacted, source_campaign_sha256: 'e'.repeat(64) });
+  await expect(value(page, 'Eligibility')).toHaveText('redacted');
+  await expect(viewer(page)).toContainText('Measurements are not compared');
+  await openFiles(page, 'report', sampleFile('report-v1'));
+  await page.getByLabel('Compare right').selectOption('2');
+  await page.getByRole('button', { name: 'Compare' }).click();
+  await expect(viewer(page)).toContainText('source_kind is incompatible');
+  expect(errors).toEqual([]);
 });

@@ -351,7 +351,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font
 @media (max-width: 560px) { .kv { grid-template-columns: 1fr; gap: 2px; } .glow-panel { padding: 14px; } }
 .show-more { align-self: start; justify-self: start; margin-top: 8px; }
 .items { display: flex; flex-direction: column; gap: 8px; }
-#evidenceView > .card:has(select, details), #evidenceView > details, #evidenceView > .muted { grid-column: 1 / -1; }
+#evidenceView > .card:has(select, details, table), #evidenceView > details, #evidenceView > .muted { grid-column: 1 / -1; }
 #evidenceView details > .card { margin-top: 8px; }
 .scroll-x { overflow-x: auto; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
@@ -451,15 +451,15 @@ footer {
 						<p>Reads saved PROFILE-1 declarations, property catalogs and scoped compatibility reports. It assesses nothing itself.</p>
 						<div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span></div>
 					</article>
+					<article class="tile">
+						<h4>Saved evidence comparison</h4>
+						<p>Compares two opened artifacts only when their recorded target, profile and runtime identities allow it.</p>
+						<div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span></div>
+					</article>
 			</div>
 
 			<h3 class="group">Planned · not available</h3>
 			<div class="cards" id="plannedServices">
-					<article class="tile planned">
-						<h4>Report comparison</h4>
-						<p>Differences between saved reports after checking that their inputs match.</p>
-						<div class="tags"><span class="pill amber">Planned</span></div>
-					</article>
 					<article class="tile planned">
 						<h4>Engagement workspace and monitoring</h4>
 						<p>No customer accounts, hosted assessment or monitoring service is offered.</p>
@@ -2464,8 +2464,159 @@ function summaryText(entry) {
 	const counts = Object.entries(outcomes).map(([k, n]) => `${n} ${k}`).join(', ') || 'no runs';
 	return `${d.id || d.campaign_id || d.source_campaign_id || 'ID withheld'} · ${d.target || 'target redacted'} · seed ${d.seed ?? 'redacted'} · ${counts}`;
 }
+/* ---- Historical comparison ----------------------------------------
+	 Follows PROVENANCE-1 eligibility over saved data. Content hashes are
+	 compared as recorded, and nothing is replayed. */
+const COMPARABLE = ['campaign', 'report', 'redacted_campaign_report', 'batch', 'compatibility_report'];
+const RANK = ['eligible', 'unavailable', 'missing', 'redacted', 'incompatible'];
+const seen = e => e && e.state === 'observed' ? e.value : undefined;
+const hex64 = v => /^[0-9a-f]{64}$/.test(v) ? v : undefined;
+const known = (a, b) => a === undefined || a === null || b === undefined || b === null ? 'unavailable'
+	: stable(a) === stable(b) ? 'equal' : 'incompatible';
+function evidenceMatch(a, b) {
+	if (a.state === 'absent' && b.state === 'absent') return 'equal';
+	const states = [a.state, b.state];
+	return states.includes('absent') && states.includes('observed') ? 'incompatible' : known(seen(a), seen(b));
+}
+function traceIdentity(t) {
+	const p = t.provenance || {};
+	const env = t.environment && t.environment.schema_version === 1 ? t.environment : null;
+	const runtime = env && seen(env.runtime);
+	const computeLimit = runtime && seen(runtime.max_step_compute_units);
+	const elfs = p.program_elf_sha256;
+	const ledger = t.required_property_evidence;
+	const absentState = { state: 'absent' }, unavailable = { state: 'unavailable' };
+	return {
+		plain: {
+			target: t.target, scenario_id: t.scenario_id, observation_model: t.observation_model || 'escrow',
+			program_elfs: elfs && Object.keys(elfs).length && Object.values(elfs).every(hex64) ? elfs : undefined,
+			scenario_config: hex64(p.scenario_config_sha256),
+			runtime_lock: hex64(p.runtime_dependency_lock_sha256),
+			producer: env ? [env.framework_version, env.adapter_name, env.adapter_version] : undefined,
+			producer_revision: env ? seen(env.producer_revision) : undefined,
+			runtime: runtime ? [runtime.name, runtime.version, runtime.features] : undefined,
+			platform: env ? [env.host_os, env.host_arch] : undefined,
+			limits: computeLimit === undefined || computeLimit === null ? undefined : [env.max_scenario_actions, computeLimit]
+		},
+		stated: {
+			adapter_config: p.adapter_config_sha256 ? (hex64(p.adapter_config_sha256) ? { state: 'observed', value: p.adapter_config_sha256 } : unavailable)
+				: env && env.no_adapter_config ? absentState : unavailable,
+			profile: ledger ? { state: 'observed', value: `${ledger.profile_id}@${ledger.profile_version}` }
+				: env && env.profile && env.profile.state === 'absent' ? absentState : unavailable
+		}
+	};
+}
+const requiredScope = ledger => ledger.properties.map(p =>
+	[p.property_id, p.definition_version, p.allow_inapplicable, p.positions.map(x => Number(x.step_index)).sort((a, b) => a - b)])
+	.sort((a, b) => stable(a).localeCompare(stable(b)));
+
+// Measurements of one trace, keyed so that only like fields are paired.
+function measures(run) {
+	const out = new Map();
+	const put = (step, field, value) => out.set(`${step}|${field}`, value ?? 'unknown');
+	const t = matchedTrace(run);
+	put('', 'outcome', run.outcome);
+	put('', 'has_applicable_verdicts', t.has_applicable_verdicts);
+	for (const p of (t.required_property_evidence || {}).properties || []) {
+		p.positions.forEach(x => put(x.step_index, `property ${p.property_id} (${p.definition_version})`, x.outcome.status));
+	}
+	t.steps.forEach((st, i) => {
+		put(i, 'step_status', st.status.status);
+		put(i, 'compute_units', st.compute_units);
+		if ((t.observation_model || 'escrow') === 'escrow') {
+			for (const side of ['before', 'after']) Object.entries(st[side]).forEach(([k, v]) => put(i, `escrow_${side}.${k}`, v));
+		}
+		const flows = new Map();
+		((st.observation || {}).value_flows || []).forEach(f => {
+			const key = `${f.kind} ${f.account} ${f.asset} (${f.role}, ${f.owner})`;
+			flows.set(key, flows.has(key) ? null : f);
+		});
+		flows.forEach((f, key) => { if (f) ['before', 'after', 'delta'].forEach(k => put(i, `flow ${key} ${k}`, f[k])); });
+	});
+	return out;
+}
+
+function compareEvidence(left, right) {
+	const issues = [], differences = [];
+	const issue = (run, field, state) => issues.push({ run, field, state });
+	const changed = (run, step, field, a, b) => { if (stable(a) !== stable(b)) differences.push([run, step, field, a, b]); };
+	const a = left.data, b = right.data;
+	if (left.kind === 'redacted_campaign_report' || right.kind === 'redacted_campaign_report') issue('', 'execution_identity', 'redacted');
+	if (left.kind !== right.kind) issue('', 'source_kind', 'incompatible');
+	else if (left.kind === 'report' || left.kind === 'batch') {
+		const targets = left.kind === 'batch' ? [a.target_id, b.target_id] : [a.target, b.target];
+		if (targets[0] !== targets[1]) issue('', 'target', 'incompatible');
+		issue('', 'execution_identity', 'unavailable');
+	} else if (left.kind === 'campaign') {
+		if (a.target !== b.target || stable(a.seed) !== stable(b.seed) || a.runs.length !== b.runs.length) issue('', 'campaign_scope', 'incompatible');
+		if (!a.runs.length || !b.runs.length) issue('', 'runs', 'missing');
+		a.runs.slice(0, b.runs.length).forEach((x, i) => {
+			const y = b.runs[i];
+			if (x.scenario_id !== y.scenario_id || stable(x.scenario) !== stable(y.scenario)) issue(i, 'scenario_scope', 'incompatible');
+			if (!x.trace || !y.trace) return issue(i, 'trace', 'missing');
+			if (!matchedTrace(x) || !matchedTrace(y)) return issue(i, 'trace_schema', 'unavailable');
+			if (x.trace.target !== x.scenario.target || y.trace.target !== y.scenario.target) issue(i, 'trace_scope', 'incompatible');
+			const l = traceIdentity(x.trace), r = traceIdentity(y.trace);
+			for (const k of Object.keys(l.plain)) { const m = known(l.plain[k], r.plain[k]); if (m !== 'equal') issue(i, k, m); }
+			for (const k of Object.keys(l.stated)) { const m = evidenceMatch(l.stated[k], r.stated[k]); if (m !== 'equal') issue(i, k, m); }
+			if (stable(x.trace.steps.map(st => st.action)) !== stable(y.trace.steps.map(st => st.action))) issue(i, 'step_scope', 'incompatible');
+			const p = x.trace.required_property_evidence, q = y.trace.required_property_evidence;
+			if (p && q && stable(requiredScope(p)) !== stable(requiredScope(q))) issue(i, 'required_properties', 'incompatible');
+		});
+	} else if (left.kind === 'compatibility_report') {
+		const l = a.profile, r = b.profile;
+		for (const k of ['target', 'profile', 'runtime', 'issuer_policy', 'scope', 'required_properties', 'exclusions']) {
+			if (stable(l[k]) !== stable(r[k])) issue('', k, 'incompatible');
+		}
+		if ([a, b].some(d => Object.values(d.assessment.scope).some(v => v !== 'matched'))) issue('', 'scope_checks', 'unavailable');
+	}
+	const eligibility = RANK[Math.max(0, ...issues.map(x => RANK.indexOf(x.state)))];
+	if (eligibility === 'eligible') {
+		if (left.kind === 'campaign') {
+			a.runs.forEach((run, i) => {
+				const l = measures(run), r = measures(b.runs[i]);
+				for (const key of new Set([...l.keys(), ...r.keys()])) {
+					const [step, ...field] = key.split('|');
+					changed(i, step, field.join('|'), l.get(key) ?? 'missing', r.get(key) ?? 'missing');
+				}
+			});
+		} else {
+			for (const k of ['disposition', 'reason', 'assessed_at']) changed('', '', k, a.assessment[k], b.assessment[k]);
+			changed('', '', 'evidence', a.assessment.evidence.value ?? a.assessment.evidence.state, b.assessment.evidence.value ?? b.assessment.evidence.state);
+		}
+	}
+	return { eligibility, issues, differences };
+}
+
+function comparisonNodes(left, right) {
+	const result = compareEvidence(left, right);
+	const stale = [left, right].filter(e => e.kind === 'compatibility_report' && validityNow(e.data.profile.validity) !== 'Within its validity window');
+	const summary = sectionNode({ title: 'Saved Comparison', rows: [
+		observed('Left', `${left.name} · ${left.kind} · sha256 ${left.digest}`),
+		observed('Right', `${right.name} · ${right.kind} · sha256 ${right.digest}`),
+		observed('Eligibility', result.eligibility),
+		observed('Freshness', stale.length ? `Stale: the declaration in ${stale.map(e => e.name).join(' and ')} is not currently valid` : 'Not established by saved data')
+	], caption: 'Content hashes and identities are compared as recorded, not recomputed. Equal fields do not certify behavior or portability.' });
+	const card = cardNode(`Differences (${result.differences.length})`);
+	if (result.eligibility !== 'eligible') card.append(note('Measurements are not compared because the inputs are not shown to be comparable.'));
+	else if (!result.differences.length) card.append(note('No differences in the compared fields of the eligible scope.'));
+	else card.append(tableNode(['Run', 'Step', 'Field', 'Left', 'Right'], result.differences, d => d.map(shown)));
+	lines(summary, 'Identity issues', result.issues, x => `${x.run === '' ? 'all runs' : `run ${x.run}`}: ${x.field} is ${x.state}`);
+	return [summary, card];
+}
+function compareControls() {
+	const entries = [...library.values()].filter(e => COMPARABLE.includes(e.kind));
+	if (entries.length < 2) return [];
+	const options = entries.map((e, i) => `<option value="${i}">${esc(`${e.name} (${e.kind}, ${e.digest.slice(0, 8)})`)}</option>`).join('');
+	const row = fromHtml(`<div class="search-row"><select aria-label="Compare left">${options}</select><select aria-label="Compare right">${options}</select></div>`);
+	const [l, r] = row.querySelectorAll('select');
+	r.value = '1';
+	row.append(actionButton('Compare', () => evidenceView.replaceChildren(...comparisonNodes(entries[l.value], entries[r.value]))));
+	return [row];
+}
+
 function renderLibrary() {
-	evidenceList.replaceChildren();
+	evidenceList.replaceChildren(...compareControls());
 	const found = [...library.values()].filter(e => e.kind === 'compatibility_report').map(e => e.data.assessment.disposition);
 	if (found.length) evidenceList.append(note(`Recorded dispositions: ${Object.keys(DISPOSITIONS).map(k => `${k} ${found.filter(f => f === k).length}`).join(' · ')}`));
 	renderList(evidenceList, [...library], ([key, entry]) => {
