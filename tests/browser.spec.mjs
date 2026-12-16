@@ -1284,6 +1284,10 @@ test('announces waiting, results and errors in a live region', async ({ page }) 
 });
 
 test('opens both uploads from the keyboard', async ({ page }) => {
+  // waitForEvent turns chooser interception on without waiting for the browser,
+  // so a key press can overtake it. A listener set before the page loads keeps
+  // interception on for the whole test.
+  page.on('filechooser', () => {});
   await page.goto('/');
   await page.getByRole('button', { name: 'Attach Custom IDL' }).click();
   for (const [id, key] of [['#idlFileInput', 'Enter'], ['#specFileInput', 'Space']]) {
@@ -1292,7 +1296,7 @@ test('opens both uploads from the keyboard', async ({ page }) => {
     await expect(page.locator(id)).toBeFocused();
     const chooser = page.waitForEvent('filechooser');
     await page.keyboard.press(key);
-    await chooser;
+    expect(await (await chooser).element().getAttribute('id')).toBe(id.slice(1));
   }
 });
 
