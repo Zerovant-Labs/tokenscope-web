@@ -343,8 +343,6 @@ textarea.code-box:focus {
   text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(243, 234, 216, 0.08);
 }
 .flow-table th { color: var(--muted); font-weight: 600; }
-.pos-num { color: var(--green); font-weight: 700; }
-.neg-num { color: var(--amber); font-weight: 700; }
 .muted { color: var(--muted); font-size: 0.86rem; }
 details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font-family: var(--mono); }
 
@@ -353,6 +351,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font
 @media (max-width: 560px) { .kv { grid-template-columns: 1fr; gap: 2px; } .glow-panel { padding: 14px; } }
 .show-more { align-self: start; justify-self: start; margin-top: 8px; }
 .items { display: flex; flex-direction: column; gap: 8px; }
+#evidenceView > .card:has(select), #evidenceView > details, #evidenceView > .muted { grid-column: 1 / -1; }
+#evidenceView details > .card { margin-top: 8px; }
 .scroll-x { overflow-x: auto; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
@@ -772,12 +772,7 @@ function buildEscrowSpec(programId, targetId) {
           u64_fields: [{ name: 'escrow_recorded', offset: 97, kind: 'liability', asset: 'mint' }],
           authority_offsets: [1]
         },
-        {
-          label: 'escrow_authority',
-          role: 'protocol',
-          kind: 'pda',
-          pda_seeds: [{ kind: 'utf8', value: 'escrow' }, { kind: 'account', label: 'escrow_state' }]
-        },
+        { label: 'escrow_authority', role: 'protocol', kind: 'pda', pda_seeds: [{ kind: 'utf8', value: 'escrow' }, { kind: 'account', label: 'escrow_state' }] },
         { label: 'vault', role: 'vault', kind: 'token', mint: 'mint', owner_label: 'escrow_authority', initial_amount: 0 },
         { label: 'depositor_source', role: 'depositor', kind: 'token', mint: 'mint', owner_label: 'depositor', initial_amount: 10000 }
       ],
@@ -786,12 +781,7 @@ function buildEscrowSpec(programId, targetId) {
         caller_label: 'depositor',
         caller_role: 'depositor',
         data_hex: '00',
-        accounts: [
-          { label: 'escrow_state', is_writable: true },
-          { label: 'depositor', is_signer: true },
-          { label: 'mint' },
-          { label: 'vault' }
-        ]
+        accounts: [ { label: 'escrow_state', is_writable: true }, { label: 'depositor', is_signer: true }, { label: 'mint' }, { label: 'vault' } ]
       }]
     },
     calls: [{
@@ -835,22 +825,13 @@ const SPEC_PRESETS = {
         { label: 'position_bundle_mint', role: 'user', kind: 'system' },
         { label: 'position_bundle_owner', role: 'user', kind: 'system' },
         { label: 'funder', role: 'user', kind: 'system' },
-        {
-          label: 'position_bundle',
-          role: 'protocol',
-          kind: 'pda',
-          pda_seeds: [{ kind: 'utf8', value: 'position_bundle' }, { kind: 'account', label: 'position_bundle_mint' }]
-        },
+        { label: 'position_bundle', role: 'protocol', kind: 'pda', pda_seeds: [{ kind: 'utf8', value: 'position_bundle' }, { kind: 'account', label: 'position_bundle_mint' }] },
         {
           label: 'position_bundle_token_account',
           role: 'protocol',
           kind: 'pda',
           pda_program_label: 'associated_token',
-          pda_seeds: [
-            { kind: 'account', label: 'position_bundle_owner' },
-            { kind: 'account', label: 'token_legacy' },
-            { kind: 'account', label: 'position_bundle_mint' }
-          ]
+          pda_seeds: [ { kind: 'account', label: 'position_bundle_owner' }, { kind: 'account', label: 'token_legacy' }, { kind: 'account', label: 'position_bundle_mint' } ]
         }
       ],
       setup_calls: []
@@ -1697,10 +1678,105 @@ function campaignTotals(d) {
     invariant_violations: count('invariant_violation') + count('suspected_vulnerability'),
     setup_errors: count('setup_error'), findings: d.runs.reduce((n, r) => n + r.findings.length, 0) };
 }
+/* ---- Campaign detail and scenarios -------------------------------- */
+// One shape for campaign, report and redacted runs. Unknown stays unknown.
+function runFacts(kind, run, position) {
+  const trace = kind === 'campaign' ? matchedTrace(run) : null;
+  const applicable = (kind === 'campaign' ? trace && trace.has_applicable_verdicts : run.has_applicable_verdicts) ?? null;
+  const traceState = kind === 'redacted_campaign_report' ? run.trace : kind === 'report' ? 'unavailable'
+    : trace ? 'observed' : run.trace ? 'unavailable' : run.outcome === 'setup_error' ? 'absent' : 'missing';
+  const status = run.outcome === 'execution_failure' ? 'rejected' : run.outcome !== 'pass' ? 'failed'
+    : applicable === true ? 'held' : applicable === false ? 'untested' : 'unavailable';
+  return { run, trace, position, applicable, traceState, status,
+    label: `Run ${position} · ${run.scenario_id ?? 'ID withheld'} · ${run.scenario?.name ?? run.name ?? 'name not available'} · ${run.outcome} · ${status}` };
+}
+const tally = (title, keys, values, caption) => sectionNode({ title, caption,
+  rows: keys.map(key => observed(key, values.filter(v => v === key).length)) });
+
+function propertyRows(facts) {
+  const required = facts.trace && facts.trace.required_property_evidence;
+  if (!required) return [unknown('Required properties', 'No declaration recorded; completeness is unknown')];
+  return required.properties.map(prop => {
+    const found = prop.positions.map(p => p.outcome.status);
+    const counts = ['held', 'violated', 'inapplicable', 'missing', 'unknown']
+      .map(k => `${k} ${found.filter(f => f === k).length}`).join(', ');
+    return observed(`${prop.property_id} (${prop.definition_version})`, `required ${found.length}: ${counts}`);
+  });
+}
+
+function scenarioNodes(facts) {
+  const sc = facts.run.scenario;
+  if (!sc) return [];
+  const fee = sc.mint.transfer_fee;
+  const card = sectionNode({ title: 'Scenario', rows: [
+    observed('Name', sc.name), observed('Scenario seed', sc.seed), observed('Scenario target', sc.target),
+    optional('Mint decimals', sc.mint.decimals),
+    fee ? observed('Transfer fee', `${fee.basis_points} basis points, maximum ${fee.maximum_fee} raw units`) : absent('Transfer fee', 'None configured'),
+    observed('Mint extensions', (sc.extensions || []).map(x => x.kind).join(', ') || 'None declared'),
+    observed('Initial balance', `${sc.initial_balance} raw units`)
+  ] });
+  group(card, 'Actions', sc.actions, (x, i) => fromHtml(`<div class="finding-msg">${i}. ${esc(toJson(x, 0))}</div>`));
+  return [card];
+}
+
+function runNodes(kind, facts) {
+  const run = facts.run;
+  const card = sectionNode({ title: 'Run Evidence', rows: [
+    optional('Scenario ID', run.scenario_id, 'Withheld'),
+    observed('Outcome', run.outcome), observed('Status', facts.status),
+    optional('Applicable verdicts', facts.applicable === null ? null : facts.applicable ? 'At least one' : 'None', 'Unknown'),
+    observed('Trace', facts.traceState),
+    kind === 'redacted_campaign_report' ? observed('Setup error', run.setup_error)
+      : run.setup_error ? observed('Setup error', run.setup_error) : absent('Setup error', 'None recorded'),
+    ...(kind === 'campaign' ? propertyRows(facts) : [])
+  ] });
+  lines(card, 'Finding IDs', run.finding_ids, id => id);
+  lines(card, 'Recorded steps', kind === 'redacted_campaign_report' ? run.steps : [],
+    (st, i) => `step ${i}: ${st.succeeded ? 'succeeded' : 'failed'} · logs ${st.logs} · error ${st.error}`);
+  lines(card, 'Required positions', run.required_positions,
+    p => `property ${p.property_index}, step ${p.step_index}: ${p.status} · observation ${p.observation}`);
+  return [...scenarioNodes(facts), card];
+}
+
+function runsNode(entry) {
+  const runs = entry.data.runs.map((run, i) => runFacts(entry.kind, run, i));
+  const statuses = ['held', 'untested', 'rejected', 'failed', 'unavailable'];
+  const traces = ['observed', 'missing', 'absent', 'unavailable', 'redacted'];
+  const card = fromHtml(`
+    <div class="card">
+      <h3>Scenarios</h3>
+      <div class="search-row">
+        <select aria-label="Filter by status"><option value="">All statuses</option>${statuses.map(x => `<option>${x}</option>`).join('')}</select>
+        <select aria-label="Filter by trace"><option value="">All trace states</option>${traces.map(x => `<option>${x}</option>`).join('')}</select>
+        <input type="text" aria-label="Filter by scenario" placeholder="Scenario ID or name">
+      </div>
+      <div class="muted"></div>
+      <div class="items"></div>
+    </div>`);
+  const [status, trace] = card.querySelectorAll('select');
+  const text = card.querySelector('input');
+  const [count, list] = card.querySelectorAll(':scope > .muted, :scope > .items');
+  const apply = () => {
+    const wanted = text.value.trim().toLowerCase();
+    const found = runs.filter(f => (!status.value || f.status === status.value)
+      && (!trace.value || f.traceState === trace.value) && f.label.toLowerCase().includes(wanted));
+    count.textContent = `${found.length} of ${runs.length} run(s) shown, in source order`;
+    list.replaceChildren();
+    renderList(list, found, facts => lazyDetails(facts.label, body => body.append(...runNodes(entry.kind, facts))));
+  };
+  card.querySelectorAll('select, input').forEach(el => el.addEventListener('input', apply));
+  apply();
+  return [
+    tally('Status Counts', statuses, runs.map(f => f.status)),
+    tally('Trace Completeness', traces, runs.map(f => f.traceState)),
+    card
+  ];
+}
+
 const VIEWS = {
-  campaign: entry => [totalsNode(entry.data), originalNode(entry)],
-  report: entry => [totalsNode(entry.data), note('A report carries run summaries. Traces stay in its source campaign.'), originalNode(entry)],
-  redacted_campaign_report: entry => [totalsNode(entry.data), note('Quantities, identities and logs were withheld by the producer.'), originalNode(entry)],
+  campaign: entry => [totalsNode(entry.data), ...runsNode(entry), originalNode(entry)],
+  report: entry => [totalsNode(entry.data), note('A report carries run summaries. Traces stay in its source campaign.'), ...runsNode(entry), originalNode(entry)],
+  redacted_campaign_report: entry => [totalsNode(entry.data), note('Quantities, identities and logs were withheld by the producer.'), ...runsNode(entry), originalNode(entry)],
   batch(entry) {
     const d = entry.data;
     const v = batchView(d, d.call_names || [], null);
