@@ -292,3 +292,101 @@ test('reports a non-JSON provider failure', async ({ page }) => {
   await expect(page.locator('#banner')).toContainText('HTTP 502: the response was not JSON');
   await expect(page.getByRole('button', { name: 'Scan Program' })).toBeEnabled();
 });
+
+const field = (page, name) => page.locator(`#tabVisual [data-field="${name}"]`);
+
+test('presents observed program metadata and labels bytecode references', async ({ page }) => {
+  const report = fixtures.metadata.upgradeable;
+  await scan(page, report);
+  await expect(field(page, 'Account type')).toContainText('devnet: Upgradeable program');
+  await expect(field(page, 'Cluster')).toHaveText('devnet');
+  await expect(field(page, 'Loader')).toContainText('BPF Upgradeable Loader');
+  await expect(field(page, 'Program SHA-256')).toHaveText(report.program.elf_sha256);
+  await expect(field(page, 'Upgrade authority')).toHaveText(report.program.upgrade_authority);
+  await expect(field(page, 'Local SVM load')).toHaveText('Failed: mock verifier rejection');
+  await expect(field(page, 'Token-2022 program key')).toHaveText('Found in the bytes');
+  await expect(field(page, 'Resolvable accounts')).toHaveText('1 of 3');
+  await expect(page.locator('#tabVisual')).toContainText('do not prove that the program uses them');
+  await page.getByText('Instruction names (2)').click();
+  await expect(page.locator('#tabVisual')).toContainText('deposit');
+});
+
+test('does not turn missing loader metadata into immutability', async ({ page }) => {
+  await scan(page, fixtures.metadata.authorityUnknown);
+  await expect(field(page, 'Upgrade authority')).toHaveAttribute('data-state', 'unknown');
+  await expect(field(page, 'Deployment slot')).toHaveText('Unknown: not recorded');
+  await expect(field(page, 'Local SVM load')).toHaveText('Not attempted');
+  await expect(field(page, 'IDL summary')).toHaveText('None returned');
+  await expect(field(page, 'IDL note')).toContainText('lookup failed');
+  await expect(page.locator('#tabVisual')).toContainText('cluster coverage is partial');
+  await expect(page.locator('#resultsWrap')).not.toContainText(/immutable\)|NO UPGRADE AUTHORITY/);
+});
+
+test('records a legacy loader as having no upgrade authority', async ({ page }) => {
+  await scan(page, fixtures.scanV1.samples.profile.body);
+  await expect(field(page, 'Upgrade authority')).toHaveText('None: this loader does not support upgrades');
+  await expect(field(page, 'Token-2022 program key')).toHaveText('Not found in the bytes');
+});
+
+test('keeps account presence unknown after an RPC failure', async ({ page }) => {
+  await scan(page, fixtures.scanV1.samples.unknown.body);
+  await expect(field(page, 'Account type')).toHaveText('Unknown: the RPC lookup failed');
+  await expect(field(page, 'Program profile')).toHaveText('Unavailable: no profile was returned');
+  await expect(page.locator('#tabVisual')).toContainText('devnet RPC: mock timeout');
+});
+
+test('names a non-program account type and fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await scan(page, fixtures.metadata.tokenMint);
+  await expect(field(page, 'Account type')).toContainText('devnet: Token mint (token program TokenzQd');
+  await page.getByRole('button', { name: 'Plain Text' }).click();
+  await expect(page.locator('#tabText')).toContainText('Account type: devnet: Token mint');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+const card = page => page.locator('#comparisonCard');
+
+test('scopes a fee score to the eligible recorded comparisons', async ({ page }) => {
+  await scan(page, fixtures.comparison.scored);
+  await expect(page.locator('.score-num')).toHaveText('75');
+  await expect(page.locator('.score-label')).toHaveText('Fee score / 100 over 2 comparison(s)');
+  await expect(card(page)).toContainText('2 of 4 recorded comparisons are eligible');
+  await expect(card(page)).toContainText('are not assessed');
+  await expect(card(page).locator('[data-outcome="ok"]')).toContainText('ELIGIBLE');
+  await expect(card(page).locator('[data-outcome="rejected"]')).toContainText('NOT ELIGIBLE');
+  await expect(card(page).locator('[data-outcome="mock-outcome"]')).toContainText('Unrecognized outcome; not counted');
+  await expect(card(page)).toContainText('MOCK-FEE-MISMATCH');
+  await expect(card(page)).toContainText('Not reached, so not compared: 1 instruction(s)');
+  await expect(page.locator('#resultsWrap')).not.toContainText(/safety score|\bsafe\b|secure|passed/i);
+});
+
+test('keeps informational notes and inconclusive checks unscored', async ({ page }) => {
+  await scan(page, fixtures.scanV1.samples.unscored.body);
+  await expect(card(page)).toContainText('UNSCORED');
+  await expect(card(page)).toContainText('Informational notes (no score deduction)');
+  await expect(card(page).locator('[data-outcome="prefix-reverted"]')).toContainText('inconclusive');
+  await expect(page.locator('.score-num')).toHaveText('N/A');
+  await page.getByRole('button', { name: 'Plain Text' }).click();
+  await expect(page.locator('#tabText')).toContainText('state: UNSCORED');
+  await expect(page.locator('#tabText')).not.toContainText('score:');
+});
+
+for (const [name, body, state, reason] of [
+  ['skipped checks', fixtures.comparison.skipped, 'SKIPPED', 'did not run'],
+  ['a non-program', fixtures.metadata.tokenMint, 'UNSUPPORTED', 'programs only'],
+  ['a failed lookup', fixtures.scanV1.samples.unknown.body, 'FAILED', 'RPC lookup failed'],
+  ['an absent report', fixtures.scanV1.samples.profile.body, 'ABSENT', 'No comparison report'],
+]) {
+  test(`reports ${name} as ${state.toLowerCase()} evidence`, async ({ page }) => {
+    await scan(page, body);
+    await expect(card(page)).toContainText(state);
+    await expect(card(page)).toContainText(reason);
+    await expect(page.locator('.score-num')).toHaveText('N/A');
+  });
+}
+
+test('says when a legacy score has no comparison records', async ({ page }) => {
+  await scan(page, fixtures.comparison.legacy);
+  await expect(page.locator('.score-label')).toHaveText('Fee score / 100, scope unknown');
+  await expect(card(page)).toContainText('scored scope is unknown');
+});

@@ -282,18 +282,22 @@
     }
     .tab-btn.active { color: var(--accent); border-color: var(--border-hot); background: rgba(255, 143, 90, 0.1); }
 
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 16px; }
     .card {
       background: rgba(10, 7, 5, 0.82); border: 1px solid var(--border); border-radius: 14px;
       padding: 18px; display: flex; flex-direction: column; gap: 12px;
     }
+    #comparisonCard { grid-column: 1 / -1; }
+    .card h4 { font-size: 0.82rem; font-family: var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
     .card h3 {
       margin: 0; font-family: var(--sans); font-size: 1.15rem;
       letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink);
     }
     .kv { display: grid; grid-template-columns: 142px 1fr; gap: 7px 12px; font-size: 0.85rem; }
     .kv .k { color: var(--muted); font-family: var(--mono); }
-    .kv .v { font-family: var(--mono); word-break: break-all; }
+    .kv .v { font-family: var(--mono); overflow-wrap: anywhere; }
+    .kv .v[data-state="unknown"] { color: var(--amber); }
+    .kv .v[data-state="absent"] { color: var(--muted); }
 
     .finding {
       border: 1px solid var(--border); background: rgba(7, 5, 4, 0.9); border-radius: 10px;
@@ -346,6 +350,7 @@
 
     /* Result lists: skip layout and paint work while off screen */
     #tabVisual .card, #tabVisual .finding { content-visibility: auto; contain-intrinsic-size: auto 160px; }
+    @media (max-width: 560px) { .kv { grid-template-columns: 1fr; gap: 2px; } .glow-panel { padding: 14px; } }
     .show-more { align-self: start; justify-self: start; margin-top: 8px; }
     .items { display: flex; flex-direction: column; gap: 8px; }
     .scroll-x { overflow-x: auto; }
@@ -893,38 +898,289 @@
       return `https://explorer.solana.com/address/${encodeURIComponent(addr)}${q}`;
     }
 
+    /* ---- Program metadata view model ----------------------------------
+       state: observed | absent (recorded as none) | unknown. A missing field
+       is never turned into false, zero or "none". */
+    const ACCOUNT_KINDS = {
+      upgradeable_program: 'Upgradeable program', legacy_program: 'Legacy loader program (v1/v2)',
+      loader_v4_program: 'Loader v4 program', builtin: 'Builtin (native) program',
+      program_data: 'ProgramData account', buffer: 'Loader buffer', token_mint: 'Token mint',
+      token_account: 'Token account', wallet: 'Wallet (system account)', sysvar: 'Sysvar',
+      data_account: 'Data account'
+    };
+    const LOADERS = {
+      BPFLoaderUpgradeab1e11111111111111111111111: 'BPF Upgradeable Loader',
+      BPFLoader2111111111111111111111111111111111: 'BPF Loader v2',
+      BPFLoader1111111111111111111111111111111111: 'BPF Loader v1',
+      LoaderV411111111111111111111111111111111111: 'Loader v4'
+    };
+    const has = v => v !== null && v !== undefined && v !== '';
+    const observed = (label, value) => ({ label, value: String(value), state: 'observed' });
+    const absent = (label, value) => ({ label, value, state: 'absent' });
+    const unknown = (label, value = 'Unknown: not reported') => ({ label, value, state: 'unknown' });
+    const optional = (label, value, missing) => has(value) ? observed(label, value) : unknown(label, missing);
+
+    function presenceText(entry) {
+      const kind = entry.kind || {};
+      const name = ACCOUNT_KINDS[kind.kind] || `Unrecognized account type (${kind.kind || 'none'})`;
+      const detail = [['programdata', 'ProgramData'], ['loader', 'loader'], ['token_program', 'token program'], ['owner', 'owner']]
+        .filter(([key]) => kind[key]).map(([key, label]) => `${label} ${kind[key]}`).join(', ');
+      return `${entry.cluster}: ${name}${detail ? ` (${detail})` : ''}`;
+    }
+
+    function accountRows(r) {
+      const seen = r.found_on || [];
+      let type;
+      if (seen.length) type = observed('Account type', seen.map(presenceText).join('; '));
+      else if (r.status === 'rpc_error') type = unknown('Account type', 'Unknown: the RPC lookup failed');
+      else if (r.status === 'not_found') type = absent('Account type', (r.rpc_errors || []).length
+        ? 'No account observed; lookup coverage was partial' : 'No account observed on the queried clusters');
+      else if (r.status === 'invalid_input') type = unknown('Account type', 'Not looked up: the input is not an address');
+      else type = unknown('Account type');
+      return [
+        optional('Address', r.address, 'Not resolved'),
+        ...(r.known_name ? [observed('Local label', r.known_name)] : []),
+        optional('Cluster', r.cluster, 'Not resolved'),
+        ...(r.cluster_hint ? [observed('Link cluster hint', r.cluster_hint)] : []),
+        type
+      ];
+    }
+
+    function authority(p) {
+      const label = 'Upgrade authority';
+      if (p.upgrade_authority) return observed(label, p.upgrade_authority);
+      if (p.upgrade_authority === undefined || p.upgradeable) return unknown(label);
+      const name = LOADERS[p.loader];
+      if (name === 'BPF Loader v1' || name === 'BPF Loader v2') return absent(label, 'None: this loader does not support upgrades');
+      if (name && has(p.deploy_slot)) return absent(label, 'None recorded by the loader');
+      return unknown(label, 'Unknown: loader metadata was not decoded');
+    }
+
+    function svmLoad(p) {
+      const label = 'Local SVM load';
+      if (p.loads_in_svm === true) return observed(label, 'Loaded');
+      if (p.loads_in_svm !== false) return unknown(label);
+      return p.load_error ? observed(label, `Failed: ${p.load_error}`) : unknown(label, 'Not attempted');
+    }
+
+    function programRows(p) {
+      const legacy = /^BPF Loader v/.test(LOADERS[p.loader] || '');
+      return [
+        has(p.loader) ? observed('Loader', LOADERS[p.loader] ? `${LOADERS[p.loader]} (${p.loader})` : p.loader) : unknown('Loader'),
+        p.programdata ? observed('ProgramData', p.programdata)
+          : legacy ? absent('ProgramData', 'Not used by this loader') : unknown('ProgramData'),
+        optional('Deployment slot', p.deploy_slot, 'Unknown: not recorded'),
+        authority(p),
+        has(p.elf_size) ? observed('Bytecode size', `${p.elf_size} bytes`) : unknown('Bytecode size'),
+        optional('Program SHA-256', p.elf_sha256),
+        optional('sBPF header flags', p.sbpf_version, 'Unavailable'),
+        svmLoad(p)
+      ];
+    }
+
+    function referenceRows(p) {
+      return [
+        ['Token-2022 program key', p.references_token_2022], ['SPL Token program key', p.references_spl_token],
+        ['Associated Token program key', p.references_associated_token], ['AnchorError marker', p.anchor_framework]
+      ].map(([label, found]) => found === true ? observed(label, 'Found in the bytes')
+        : found === false ? absent(label, 'Not found in the bytes') : unknown(label));
+    }
+
+    function idlRows(r) {
+      const idl = r.idl;
+      const note = r.idl_note ? [observed('IDL note', r.idl_note)] : [];
+      if (!idl) return r.idl_note
+        ? [unknown('IDL summary', 'None returned'), ...note]
+        : [unknown('IDL summary', 'Unknown: no IDL information was returned')];
+      return [
+        optional('Name', idl.name), optional('Format', idl.format),
+        idl.address === '(provided)' ? observed('Source', 'Supplied with the request') : optional('IDL account', idl.address),
+        idl.instructions ? observed('Instructions', idl.instructions.length) : unknown('Instructions'),
+        has(idl.resolvable_accounts) && has(idl.total_accounts)
+          ? observed('Resolvable accounts', `${idl.resolvable_accounts} of ${idl.total_accounts}`) : unknown('Resolvable accounts'),
+        ...note
+      ];
+    }
+
+    function metadataSections(r) {
+      const p = r.program;
+      return [
+        { title: 'Account Resolution', rows: accountRows(r) },
+        { title: 'Program & Bytecode Profile', rows: p ? programRows(p)
+          : [unknown('Program profile', 'Unavailable: no profile was returned')] },
+        ...(p ? [{ title: 'Bytecode Observations', rows: referenceRows(p),
+          caption: 'Static references found in the program bytes. They do not prove that the program uses them.' }] : []),
+        { title: 'IDL Summary', rows: idlRows(r) }
+      ];
+    }
+
+    function upgradeBadge(p) {
+      const state = authority(p);
+      return state.state === 'observed' ? pill('UPGRADEABLE', 'amber')
+        : state.state === 'absent' ? pill('NO UPGRADE AUTHORITY', 'blue') : pill('AUTHORITY UNKNOWN', 'purple');
+    }
+
+    function sectionNode(section) {
+      return fromHtml(`
+        <div class="card">
+          <h3>${esc(section.title)}</h3>
+          ${section.caption ? `<div class="muted">${esc(section.caption)}</div>` : ''}
+          <div class="kv">${section.rows.map(row =>
+            `<div class="k">${esc(row.label)}</div><div class="v" data-field="${esc(row.label)}" data-state="${row.state}">${esc(row.value)}</div>`
+          ).join('')}</div>
+        </div>`);
+    }
+
+    function metadataNodes(r) {
+      const p = r.program;
+      const nodes = metadataSections(r).map(sectionNode);
+      if (p) nodes[1].querySelector('h3').after(fromHtml(`<div class="trace">${upgradeBadge(p)}</div>`));
+      const instructions = (r.idl && r.idl.instructions) || [];
+      if (instructions.length) {
+        nodes[nodes.length - 1].append(lazyDetails(`Instruction names (${instructions.length})`, body => {
+          const list = fromHtml('<div class="trace"></div>');
+          body.append(list);
+          renderList(list, instructions, name => fromHtml(pill(name, '')), 100);
+        }));
+      }
+      const errors = r.rpc_errors || [];
+      if (errors.length) {
+        const card = fromHtml(`
+          <div class="card">
+            <h3>RPC Diagnostics</h3>
+            <div class="muted">${r.status === 'rpc_error' ? 'Account presence is unknown.' : 'Some lookups failed, so cluster coverage is partial.'}</div>
+            <div class="items" style="font-family:var(--mono);font-size:0.82rem"></div>
+          </div>`);
+        renderList(card.querySelector('.items'), errors, e => fromHtml(`<div>${esc(e)}</div>`));
+        nodes.push(card);
+      }
+      const notes = r.notes || [];
+      if (notes.length) {
+        const card = fromHtml('<div class="card"><h3>Scanner Notes</h3><div class="items muted"></div></div>');
+        renderList(card.querySelector('.items'), notes, n => fromHtml(`<div>${esc(n)}</div>`));
+        nodes.push(card);
+      }
+      return nodes;
+    }
+
+    /* ---- Comparison view model ----------------------------------------
+       A result covers only the recorded transfer-fee comparisons. A missing
+       report, record or score is never a pass. */
+    const OUTCOMES = {
+      ok: [true, 'Completed without a new mismatch finding on this path'],
+      mismatch: [true, 'Observed accounting differed under the fee configuration'],
+      reverted: [true, 'Failed in the fee configuration'],
+      rejected: [false, 'The program refused the fee mint (informational)'],
+      'prefix-reverted': [false, 'An earlier step failed, so this instruction is inconclusive']
+    };
+    const COMPARISON_SCOPE = 'Scope: Token-2022 transfer-fee accounting on the listed instructions and fee mints. Other instructions, extensions, configurations and issuer policies are not assessed.';
+
+    function unavailableComparison(r) {
+      if (r.status === 'rpc_error') return ['FAILED', 'The RPC lookup failed, so there is no comparison evidence.'];
+      if (r.status === 'invalid_input') return ['FAILED', 'The input is not an address, so there is no comparison evidence.'];
+      if (r.status === 'builtin') return ['UNSUPPORTED', 'A builtin program has no bytecode to compare.'];
+      if (r.status === 'not_a_program') return ['UNSUPPORTED', 'Comparisons apply to programs only.'];
+      if (r.program && r.program.load_error) return ['UNSUPPORTED', 'The program did not load in the local SVM.'];
+      if (r.status === 'program') return ['ABSENT', 'No comparison report was returned. Profile only or a skipped load can cause this.'];
+      return ['ABSENT', 'No program was compared.'];
+    }
+
+    function comparisonView(r) {
+      const a = r.autoscan;
+      const view = { findings: [], notes: [], checks: [], recorded: null, eligible: null, score: null };
+      if (!a) {
+        const [state, reason] = unavailableComparison(r);
+        return Object.assign(view, { state, reason, label: 'No scored comparisons' });
+      }
+      const all = a.findings || [];
+      view.findings = all.filter(f => f.severity !== 'note');
+      view.notes = all.filter(f => f.severity === 'note');
+      if (a.checks) {
+        view.checks = a.checks.map(c => {
+          const [eligible, meaning] = Object.hasOwn(OUTCOMES, c.outcome) ? OUTCOMES[c.outcome] : [false, 'Unrecognized outcome; not counted'];
+          return { instruction: c.instruction, feeMint: c.fee_mint, outcome: c.outcome, eligible, meaning };
+        });
+        view.recorded = view.checks.length;
+        view.eligible = view.checks.filter(c => c.eligible).length;
+      }
+      const numeric = has(a.score);
+      if (a.ran === false) Object.assign(view, { state: 'SKIPPED', reason: 'The comparisons did not run.' });
+      else if (a.ran !== true) Object.assign(view, { state: 'UNKNOWN', reason: 'The report does not say whether comparisons ran.' });
+      else if (numeric && view.eligible === 0) Object.assign(view, { state: 'UNSCORED', reason: 'A score was reported without an eligible comparison, so it is not shown.' });
+      else if (numeric) Object.assign(view, {
+        state: 'SCORED', score: a.score,
+        reason: view.recorded === null ? 'Comparison records are not reported, so the scored scope is unknown.'
+          : `${view.eligible} of ${view.recorded} recorded comparisons are eligible for the score.`
+      });
+      else Object.assign(view, { state: 'UNSCORED', reason: 'No eligible comparison produced a score.' });
+      view.label = view.state !== 'SCORED' ? 'No scored comparisons'
+        : view.recorded === null ? 'Fee score / 100, scope unknown'
+        : `Fee score / 100 over ${view.eligible} comparison(s)`;
+      return view;
+    }
+
+    function comparisonText(r) {
+      const v = comparisonView(r);
+      const a = r.autoscan || {};
+      const lines = ['', 'Token-2022 Fee Comparisons', `  state: ${v.state}. ${v.reason}`, `  ${COMPARISON_SCOPE}`];
+      if (v.state === 'SCORED') lines.push(`  score: ${v.score}/100`);
+      (a.profiles || []).forEach(x => lines.push(`  profile: ${x}`));
+      v.checks.forEach(c => lines.push(`  ${c.instruction} with ${c.feeMint}: ${c.outcome} (${c.eligible ? 'eligible' : 'not eligible'}). ${c.meaning}`));
+      [...v.findings, ...v.notes].forEach(f => lines.push(`${f.rule_id} [${f.severity}] ${f.instruction}: ${f.title}`, `  ${f.message}`));
+      if (a.note) lines.push(`note      ${a.note}`);
+      return lines;
+    }
+
+    function comparisonNode(r) {
+      const v = comparisonView(r);
+      const a = r.autoscan || {};
+      const tone = v.state === 'FAILED' ? 'red' : v.state === 'SCORED' ? 'blue' : 'amber';
+      const card = fromHtml(`
+        <div class="card" id="comparisonCard">
+          <h3>Token-2022 Fee Comparisons</h3>
+          <div class="trace">${pill(v.state, tone)}${(a.profiles || []).map(x => pill(x, '')).join('')}</div>
+          <div>${esc(v.reason)}</div>
+          ${a.note ? `<div class="muted">${esc(a.note)}</div>` : ''}
+          <div class="muted">${esc(COMPARISON_SCOPE)}</div>
+        </div>`);
+      const group = (title, items, toNode) => {
+        if (!items.length) return;
+        card.append(fromHtml(`<h4>${esc(title)}</h4>`));
+        const list = fromHtml('<div class="items"></div>');
+        card.append(list);
+        renderList(list, items, toNode);
+      };
+      group('Recorded comparisons', v.checks, c => fromHtml(`
+        <div class="finding" data-outcome="${esc(c.outcome)}">
+          <div class="finding-head">${pill(c.instruction, 'purple')}${pill(c.outcome, c.outcome === 'mismatch' || c.outcome === 'reverted' ? 'red' : '')}${pill(c.eligible ? 'ELIGIBLE' : 'NOT ELIGIBLE', '')}</div>
+          <div class="finding-msg">Fee mint “${esc(c.feeMint)}”. ${esc(c.meaning)}.</div>
+        </div>`));
+      group('Findings', v.findings, f => findingNode(f, f.instruction));
+      group('Informational notes (no score deduction)', v.notes, f => findingNode(f, f.instruction));
+      if (a.happy_path && a.happy_path.length) {
+        card.append(fromHtml(`<div><div class="muted">Instructions reached with plain mints (${a.happy_path.length})</div><div class="trace">${a.happy_path.map(ix => pill(ix, '')).join('')}</div></div>`));
+      }
+      if (a.not_reached && a.not_reached.length) {
+        const reasons = a.not_reached_reasons || {};
+        card.append(lazyDetails(`Not reached, so not compared: ${a.not_reached.length} instruction(s)`, body => {
+          const list = fromHtml('<div class="items"></div>');
+          body.append(list);
+          renderList(list, a.not_reached, ix => fromHtml(
+            `<div class="finding"><div class="finding-head">${pill(ix, '')}</div><div class="finding-msg">${esc(reasons[ix] || 'no reason reported')}</div></div>`));
+        }));
+      }
+      return card;
+    }
+
     function formatPlainText(r) {
       const lines = [];
       lines.push(`${(r.status || 'unknown').toUpperCase()}: ${r.summary || ''}`);
-      if (r.address) lines.push(`address   ${r.address}${r.known_name ? ` (${r.known_name})` : ''}`);
-      if (r.cluster) lines.push(`cluster   ${r.cluster}`);
-      if (r.program) {
-        const p = r.program;
-        lines.push(`loader    ${p.loader}`);
-        if (p.programdata) lines.push(`programdata ${p.programdata}`);
-        if (p.deploy_slot !== null && p.deploy_slot !== undefined) lines.push(`deployed  slot ${p.deploy_slot}`);
-        lines.push(`bytecode  ${p.elf_size} bytes, sha256 ${p.elf_sha256}`);
-        lines.push(`svm       ${p.loads_in_svm ? 'loaded and verified in Mollusk' : `not loaded: ${p.load_error || 'skipped'}`}`);
-      }
-      if (r.idl) lines.push(`idl       ${r.idl.name} (${r.idl.format}, ${r.idl.instructions.length} instructions) at ${r.idl.address}`);
-      else if (r.idl_note) lines.push(`idl       ${r.idl_note}`);
+      metadataSections(r).forEach(section => {
+        lines.push('', section.title + (section.caption ? ' (static observations, not proof of use)' : ''));
+        section.rows.forEach(row => lines.push(`  ${row.label}: ${row.value}`));
+      });
       (r.notes || []).forEach(n => lines.push(`note      ${n}`));
-      if (r.autoscan) {
-        const a = r.autoscan;
-        if (a.ran) {
-          lines.push(`happy path ${(a.happy_path || []).join(' -> ')}`);
-          lines.push(`profiles  ${(a.profiles || []).join(', ')}`);
-          (a.findings || []).forEach(f => {
-            lines.push(`${f.rule_id} [${f.severity}] ${f.instruction}: ${f.title}`);
-            lines.push(`  ${f.message}`);
-          });
-          if (a.score !== null && a.score !== undefined) lines.push(`score     ${a.score}/100 (${(a.findings || []).length} findings)`);
-          else lines.push('checks    no scored fee comparisons');
-        } else {
-          lines.push('checks    skipped');
-        }
-        if (a.note) lines.push(`note      ${a.note}`);
-      }
+      lines.push(...comparisonText(r), '');
       (r.rpc_errors || []).forEach(e => lines.push(`rpc       ${e}`));
       return lines.join('\n');
     }
@@ -1126,6 +1382,7 @@
             <a href="${explorerUrl(v.programId, v.cluster)}" target="_blank" rel="noopener">${esc(v.programId)}</a>
             — ${v.steps.length} step(s), ${v.checkCount} configured check(s)
           </div>
+          <div class="muted" style="margin-top:6px">Results cover these steps and configured checks only.</div>
         </div>
         <div class="score-box">
           <div class="score-num">${fCount}</div>
@@ -1156,134 +1413,36 @@
     function renderReport(r) {
       setRawViews({ json: () => toJson(r), text: () => formatPlainText(r) });
 
-      const statusClass = r.status === 'program' ? 'green'
-        : (r.status === 'invalid_input' || r.status === 'not_a_program' || r.status === 'rpc_error') ? 'red' : 'amber';
-      const score = r.autoscan && r.autoscan.score !== null && r.autoscan.score !== undefined ? r.autoscan.score : null;
-      const scoreColor = score === null ? 'var(--muted)' : score >= 90 ? 'var(--green)' : score >= 70 ? 'var(--accent)' : 'var(--red)';
+      const statusClass = (r.status === 'invalid_input' || r.status === 'not_a_program' || r.status === 'rpc_error') ? 'red'
+        : r.status === 'program' ? 'blue' : 'amber';
+      const comparison = comparisonView(r);
+      const severity = comparison.findings.some(f => f.severity === 'error') ? 'var(--red)'
+        : comparison.findings.length ? 'var(--amber)' : 'var(--ink)';
+      const scored = comparison.state === 'SCORED';
 
       const addrHtml = r.address
-        ? `<div class="muted" style="margin-top:6px;font-family:var(--mono)">
+        ? `<div class="muted" style="margin-top:6px;font-family:var(--mono);word-break:break-all">
              <a href="${explorerUrl(r.address, r.cluster)}" target="_blank" rel="noopener">${esc(r.address)}</a>
              ${r.known_name ? ` — ${esc(r.known_name)}` : ''}
            </div>`
         : '';
 
       bannerEl.innerHTML = `
-        <div>
+        <div style="min-width:0;flex:1 1 260px">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             ${pill((r.status || 'unknown').toUpperCase(), statusClass)}
             ${r.cluster ? pill(r.cluster, 'purple') : ''}
-            <strong style="font-size:1.05rem">${esc(r.summary)}</strong>
+            <strong style="font-size:1.05rem;overflow-wrap:anywhere">${esc(r.summary)}</strong>
           </div>
           ${addrHtml}
         </div>
         <div class="score-box">
-          <div class="score-num" style="color:${scoreColor}">${score === null ? 'N/A' : `${score}`}</div>
-          <div class="score-label">${score === null ? 'No scored comparisons' : 'Fee comparison score / 100'}</div>
+          <div class="score-num" style="color:${scored ? severity : 'var(--muted)'}">${scored ? esc(comparison.score) : 'N/A'}</div>
+          <div class="score-label">${esc(comparison.label)}</div>
         </div>
       `;
 
-      const p = r.program;
-      let leftHtml = '';
-      if (p) {
-        const badges = [
-          pill(p.upgradeable ? 'UPGRADEABLE' : 'IMMUTABLE', p.upgradeable ? 'amber' : 'green'),
-          pill(p.loads_in_svm ? 'SVM VERIFIED' : 'SVM LOAD FAILED', p.loads_in_svm ? 'green' : 'red'),
-          p.references_token_2022 ? pill('Token-2022', 'green') : pill('No direct Token-2022 ref', ''),
-          p.anchor_framework ? pill('Anchor', 'purple') : ''
-        ].filter(Boolean).join(' ');
-        leftHtml = `
-          <div class="card">
-            <h3>Program &amp; Bytecode Profile</h3>
-            <div class="trace">${badges}</div>
-            <div class="kv">
-              <div class="k">Loader</div><div class="v">${esc(p.loader)}</div>
-              ${p.programdata ? `<div class="k">ProgramData</div><div class="v">${esc(p.programdata)}</div>` : ''}
-              ${p.deploy_slot !== null && p.deploy_slot !== undefined ? `<div class="k">Deploy Slot</div><div class="v">${esc(p.deploy_slot)}</div>` : ''}
-              <div class="k">Upgrade Authority</div><div class="v">${esc(p.upgrade_authority || 'None (immutable)')}</div>
-              <div class="k">Bytecode Size</div><div class="v">${esc(p.elf_size)} bytes</div>
-              <div class="k">ELF SHA-256</div><div class="v">${esc(p.elf_sha256)}</div>
-              <div class="k">Anchor IDL</div><div class="v">${r.idl ? `${esc(r.idl.name)} (${esc(r.idl.format)}, ${r.idl.instructions.length} ixs, ${r.idl.resolvable_accounts}/${r.idl.total_accounts} resolvable accounts)` : esc(r.idl_note || 'none')}</div>
-            </div>
-            ${r.notes && r.notes.length ? `<div class="muted">${r.notes.map(n => `<div>• ${esc(n)}</div>`).join('')}</div>` : ''}
-          </div>
-        `;
-      } else {
-        leftHtml = `
-          <div class="card">
-            <h3>Account Resolution</h3>
-            <div class="kv">
-              <div class="k">Input</div><div class="v">${esc(r.input)}</div>
-              <div class="k">Status</div><div class="v">${esc(r.status)}</div>
-              ${r.found_on && r.found_on.length ? `<div class="k">Seen on</div><div class="v">${r.found_on.map(x => `${esc(x.cluster)}: ${esc(x.kind.kind)}`).join('<br>')}</div>` : ''}
-            </div>
-            ${r.rpc_errors && r.rpc_errors.length ? `<div class="muted">${r.rpc_errors.map(e => `<div>RPC: ${esc(e)}</div>`).join('')}</div>` : ''}
-          </div>
-        `;
-      }
-
-      const a = r.autoscan;
-      let rightHtml = '';
-      if (a) {
-        const findings = a.findings || [];
-        const checkStatus = !a.ran ? pill('CHECKS SKIPPED', 'amber')
-          : onlyInformationalFindings(findings) ? pill('INFORMATIONAL NOTES ONLY', 'blue')
-          : findings.length > 0 ? ''
-          : score === null ? pill('NO SCORED FEE COMPARISONS', 'amber')
-          : pill('NO FEE FINDINGS REPORTED', 'blue');
-        const happyHtml = a.happy_path && a.happy_path.length
-          ? `<div><div class="muted" style="margin-bottom:6px">Instructions reached during baseline execution (${a.happy_path.length})</div><div class="trace">${a.happy_path.map(ix => pill(ix, 'green')).join('')}</div></div>`
-          : '';
-
-        let notReachedHtml = '';
-        if (a.not_reached && a.not_reached.length) {
-          const rs = a.not_reached_reasons || {};
-          let adminCnt = 0, metaCnt = 0, stateCnt = 0;
-          a.not_reached.forEach(ix => {
-            const msg = rs[ix] || '';
-            if (/ConstraintAddress|ConstraintRaw|Custom\(0\)/.test(msg)) adminCnt++;
-            else if (/InvalidProgramExecutable/.test(msg)) metaCnt++;
-            else stateCnt++;
-          });
-          const cats = [
-            adminCnt ? `${adminCnt} admin/authority` : '',
-            metaCnt ? `${metaCnt} external Metaplex` : '',
-            stateCnt ? `${stateCnt} multi-step/custom PDA state` : ''
-          ].filter(Boolean).join(', ');
-          notReachedHtml = `
-            <details>
-              <summary>Coverage scope: ${a.not_reached.length} skipped automatically (${esc(cats)}) — click to inspect</summary>
-              <div class="muted" style="margin:8px 0">Generic IDL exploration only invokes permissionless paths reachable without private admin keys, external programs, or custom multi-step state specs (use <code>tokenscope sbf-run</code> for scripted multi-step flows).</div>
-              <div class="items" data-list="not-reached"></div>
-            </details>`;
-        }
-
-        rightHtml = `
-          <div class="card">
-            <h3>Automated Token-2022 Checks</h3>
-            ${a.profiles && a.profiles.length ? `<div class="trace">${a.profiles.map(pr => pill(pr, 'blue')).join('')}</div>` : ''}
-            ${happyHtml}
-            ${checkStatus}
-            <div class="items" data-list="findings"></div>
-            ${a.note ? `<div class="muted">${esc(a.note)}</div>` : ''}
-            ${notReachedHtml}
-          </div>
-        `;
-      } else {
-        rightHtml = `
-          <div class="card">
-            <h3>Automated Token-2022 Checks</h3>
-            <div class="muted">${r.status === 'program' ? 'Skipped because Profile Only was selected or SVM load failed.' : 'Provide an executable Solana Program ID or explorer URL to run live Mollusk SVM checks.'}</div>
-          </div>
-        `;
-      }
-
-      tabVisual.innerHTML = leftHtml + rightHtml;
-      const findingList = tabVisual.querySelector('[data-list="findings"]');
-      if (findingList) renderList(findingList, a.findings || [], f => findingNode(f, f.instruction));
-      const skippedList = tabVisual.querySelector('[data-list="not-reached"]');
-      if (skippedList) renderList(skippedList, a.not_reached, ix => fromHtml(
-        `<div class="finding"><div class="finding-head">${pill(ix, '')}</div><div class="finding-msg">${esc((a.not_reached_reasons || {})[ix] || 'not reached')}</div></div>`));
+      tabVisual.replaceChildren(comparisonNode(r), ...metadataNodes(r));
       resultsWrap.classList.remove('hidden');
     }
 
