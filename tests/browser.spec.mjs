@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
@@ -8,6 +9,35 @@ const batchSpec = {
   calls: [],
   checks: [],
 };
+
+// HTTP-1 fixture adapters. A string body is served byte for byte, so integers
+// above 2^53-1 and saved sample digests survive the trip to the page.
+async function serve(page, pattern, body, status = 200) {
+  await page.route(pattern, route => route.fulfill({
+    status,
+    contentType: 'application/json; charset=utf-8',
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  }));
+}
+const serveScan = (page, body, status) => serve(page, '**/api/scan**', body, status);
+const serveBatch = (page, body, status) => serve(page, '**/api/sbf-run', body, status);
+
+async function scan(page, body, status) {
+  await serveScan(page, body, status);
+  await page.goto('/');
+  await page.locator('#inputBox').fill(fixtures.scan.input);
+  await page.getByRole('button', { name: 'Scan Program' }).click();
+  await expect(page.locator('#resultsWrap')).toBeVisible();
+}
+
+async function runBatch(page, body, status) {
+  await serveBatch(page, body, status);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Batch Spec (JSON)' }).click();
+  await page.getByRole('textbox', { name: 'GenericBatchSpec JSON' }).fill(JSON.stringify(batchSpec));
+  await page.getByRole('button', { name: 'Run Spec in SVM' }).click();
+  await expect(page.locator('#resultsWrap')).toBeVisible();
+}
 
 test.beforeEach(async ({ page, baseURL }) => {
   const origin = new URL(baseURL).origin;
@@ -143,4 +173,45 @@ test('renders the JSON batch error and restores the controls', async ({ page }) 
   await expect(page.locator('#loadingBox')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Download .sarif' })).toBeHidden();
   await expect(run).toBeEnabled();
+});
+
+test('carries the SCAN-V1 samples unchanged from their manifest', () => {
+  expect(Object.keys(fixtures.scanV1.samples)).toEqual(['profile', 'unknown', 'unscored']);
+  for (const sample of Object.values(fixtures.scanV1.samples)) {
+    expect(createHash('sha256').update(sample.body).digest('hex')).toBe(sample.sha256);
+  }
+});
+
+for (const name of ['profile', 'unknown', 'unscored']) {
+  test(`adapts the SCAN-V1 ${name} sample without inventing a score`, async ({ page }) => {
+    const { body } = fixtures.scanV1.samples[name];
+    await scan(page, body);
+    await expect(page.locator('#banner')).toContainText(JSON.parse(body).summary);
+    await expect(page.locator('#banner')).toContainText('N/A');
+  });
+}
+
+test('accepts envelopes with optional fields omitted', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await scan(page, fixtures.sparseScan);
+  await expect(page.locator('#banner')).toContainText(fixtures.sparseScan.summary);
+  await runBatch(page, fixtures.sparseBatch);
+  await expect(page.locator('#banner')).toContainText(fixtures.sparseBatch.output.target_id);
+  expect(errors).toEqual([]);
+});
+
+test('shows provider text literally', async ({ page }) => {
+  await scan(page, fixtures.hostileScan);
+  await expect(page.locator('#banner')).toContainText(fixtures.hostileScan.summary);
+  await expect(page.locator('#resultsWrap img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__injected)).toBeUndefined();
+});
+
+test('delivers exact integer digits to the page', async ({ page }) => {
+  await serveBatch(page, fixtures.exactBatchBody);
+  await page.goto('/');
+  const text = await page.evaluate(async () => (await fetch('/api/sbf-run', { method: 'POST' })).text());
+  expect(text).toBe(fixtures.exactBatchBody);
+  expect(text).toContain('18446744073709551615');
 });

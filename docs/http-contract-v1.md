@@ -37,3 +37,56 @@ calls, and 64 checks. It resolves executable bytecode by program ID,
 ignores client-supplied ELF paths, and rejects extra local programs.
 Keep request bodies, response fields, and these limits aligned with the
 [provider implementation at extraction](https://github.com/Zerovant-Labs/tokenscope/blob/fa7ab7eaa9c4ec49e2824dbb6528609cb955a835/crates/tokenscope-cli/src/serve.rs).
+
+## Consumer fixture adapters
+
+The browser tests replace `/api/scan` and `/api/sbf-run` with saved
+responses from [`http-v1.json`](../tests/http-v1.json). The adapters set the
+status and JSON content type. A string fixture is served byte for byte; an
+object fixture is serialized first. No test contacts a cluster or runs a
+program.
+
+| Fixture | Covers |
+| --- | --- |
+| `scan`, `batch`, `batchError`, `notFound` | The v1 envelopes used by the local preview |
+| `scanV1.samples` | SCAN-V1 sample set 1: `profile`, `unknown`, `unscored` |
+| `sparseScan`, `sparseBatch` | Optional fields omitted |
+| `hostileScan` | Markup in provider-controlled strings |
+| `exactBatchBody` | Raw response text with integers above 2^53−1 |
+
+The SCAN-V1 samples are copied from
+[tokenscope-scan `ca42955`](https://github.com/Zerovant-Labs/tokenscope-scan/tree/ca429554cfc4ffd270457cdb3877fe0850f3baea/fixtures/responses),
+the Scan revision the product pins. Each keeps the SHA-256 from that
+revision's manifest. They are mock or synthetic records and are evidence for
+the wire shape only. The product's contract tests do not yet compare them with
+the running provider.
+
+## Consumer rules
+
+- **Missing and null.** An omitted optional field is unknown. Interpret a
+  present `null` using the status, loader and diagnostics, as described in the
+  [SCAN-V1 metadata notes](https://github.com/Zerovant-Labs/tokenscope-scan/blob/ca429554cfc4ffd270457cdb3877fe0850f3baea/docs/scanner.md#scan-v1-metadata).
+  Neither form supplies a zero, `false` or a passing result.
+- **Safe text.** Every provider string is untrusted text. It is never
+  interpreted as markup.
+- **Exact integers.** Response integers can exceed 2^53−1. A consumer reads
+  them from the response text without rounding, and writes them back as the
+  same JSON numbers in exports.
+- **Unrecognized values.** An unrecognized status or comparison outcome stays
+  visible and supplies no passing evidence.
+
+## States that depend on other producers
+
+| State | Requires |
+| --- | --- |
+| Profiled, unreachable RPC and unscored scan reports | SC03 samples, adopted above |
+| Scored comparisons, skipped checks, other statuses | No SC03 sample. Tests use synthetic records that follow the SC01 and SC02 field semantics. |
+| Saved campaign, report and batch import; exact-quantity display projection | The F01 sample pack. None is adopted here. |
+
+## Saved-campaign boundary
+
+The page imports no saved campaign, and HTTP v1 has no route that serves one.
+A later adapter for saved evidence reads a local file with `kind` and
+`schema_version` checked before the payload, preserves the original IDs,
+and only validates and renders. Importing never starts a scan, batch or
+replay. Its accepted shapes come from F01; this document does not define them.

@@ -49,5 +49,66 @@
   },
   "notFound": {
     "error": "unknown endpoint"
+  },
+  "scanV1": {
+    "source_revision": "ca429554cfc4ffd270457cdb3877fe0850f3baea",
+    "producer_revision": "576e302560d86db65cdab819092ed42b51bb1ef1",
+    "samples": {
+      "profile": {
+        "sha256": "f08a9721081e70adf904daedbaacedff2eb4746544ea84206d2009f638314017",
+        "body": "{\n  \"input\": \"11111111111111111111111111111112\",\n  \"status\": \"program\",\n  \"summary\": \"program on devnet (10 bytes, immutable)\",\n  \"address\": \"11111111111111111111111111111112\",\n  \"cluster_hint\": null,\n  \"cluster\": \"devnet\",\n  \"found_on\": [\n    {\n      \"cluster\": \"devnet\",\n      \"kind\": {\n        \"kind\": \"legacy_program\",\n        \"loader\": \"BPFLoader2111111111111111111111111111111111\"\n      }\n    }\n  ],\n  \"known_name\": null,\n  \"input_error\": null,\n  \"program\": {\n    \"loader\": \"BPFLoader2111111111111111111111111111111111\",\n    \"programdata\": null,\n    \"deploy_slot\": null,\n    \"upgradeable\": false,\n    \"upgrade_authority\": null,\n    \"elf_size\": 10,\n    \"elf_sha256\": \"76afa315ed6cf60240bb7b09a5c1e647e52706d9ce2d271862456e67a819685c\",\n    \"sbpf_version\": null,\n    \"references_token_2022\": false,\n    \"references_spl_token\": false,\n    \"references_associated_token\": false,\n    \"anchor_framework\": false,\n    \"loads_in_svm\": false,\n    \"load_error\": null\n  },\n  \"idl\": null,\n  \"idl_note\": \"no Anchor IDL published on-chain\",\n  \"notes\": [\n    \"immutable: no upgrade authority\",\n    \"bytecode references neither token program directly (it may take the token program as an account)\"\n  ],\n  \"autoscan\": null,\n  \"rpc_errors\": []\n}\n"
+      },
+      "unknown": {
+        "sha256": "e8c14be9c27e5239a03fd5603dedcf78f95e734ace4de1f20b4808839efd98c1",
+        "body": "{\n  \"input\": \"11111111111111111111111111111112\",\n  \"status\": \"rpc_error\",\n  \"summary\": \"could not reach the Solana RPC endpoints\",\n  \"address\": \"11111111111111111111111111111112\",\n  \"cluster_hint\": null,\n  \"cluster\": null,\n  \"found_on\": [],\n  \"known_name\": null,\n  \"input_error\": null,\n  \"program\": null,\n  \"idl\": null,\n  \"idl_note\": null,\n  \"notes\": [],\n  \"autoscan\": null,\n  \"rpc_errors\": [\n    \"devnet RPC: mock timeout\"\n  ]\n}\n"
+      },
+      "unscored": {
+        "sha256": "1e5f8b429214b3df763949753567431d7f1283ff6cdf3a0d1ba69a21f9feb177",
+        "body": "{\n  \"input\": \"11111111111111111111111111111112\",\n  \"status\": \"program\",\n  \"summary\": \"sample on devnet (7729 bytes, immutable)\",\n  \"address\": \"11111111111111111111111111111112\",\n  \"cluster_hint\": null,\n  \"cluster\": \"devnet\",\n  \"found_on\": [\n    {\n      \"cluster\": \"devnet\",\n      \"kind\": {\n        \"kind\": \"legacy_program\",\n        \"loader\": \"BPFLoader2111111111111111111111111111111111\"\n      }\n    }\n  ],\n  \"known_name\": null,\n  \"input_error\": null,\n  \"program\": {\n    \"loader\": \"BPFLoader2111111111111111111111111111111111\",\n    \"programdata\": null,\n    \"deploy_slot\": null,\n    \"upgradeable\": false,\n    \"upgrade_authority\": null,\n    \"elf_size\": 7729,\n    \"elf_sha256\": \"a5ff718e6abb18ee486cc1282b7aa4703f50c87ff4a495489d8d62c8eb3f69a6\",\n    \"sbpf_version\": 3,\n    \"references_token_2022\": false,\n    \"references_spl_token\": false,\n    \"references_associated_token\": false,\n    \"anchor_framework\": false,\n    \"loads_in_svm\": true,\n    \"load_error\": null\n  },\n  \"idl\": {\n    \"address\": \"(provided)\",\n    \"name\": \"sample\",\n    \"format\": \"anchor030\",\n    \"instructions\": [\n      \"open\",\n      \"record\"\n    ],\n    \"resolvable_accounts\": 0,\n    \"total_accounts\": 2\n  },\n  \"idl_note\": \"no Anchor IDL on-chain; using the provided IDL\",\n  \"notes\": [\n    \"immutable: no upgrade authority\",\n    \"bytecode references neither token program directly (it may take the token program as an account)\",\n    \"Anchor IDL (2 instructions, 0 of 2 accounts derivable from seeds or fixed addresses)\"\n  ],\n  \"autoscan\": {\n    \"ran\": true,\n    \"note\": \"Synthetic fee results. The fee mint was refused during open, so record was never reached on its fee path.\",\n    \"witness_paths\": {\n      \"open\": [\n        \"open\"\n      ],\n      \"record\": [\n        \"open\",\n        \"record\"\n      ]\n    },\n    \"happy_path\": [\n      \"open\",\n      \"record\"\n    ],\n    \"not_reached\": [],\n    \"not_reached_reasons\": {},\n    \"profiles\": [\n      \"mint: 2% transfer fee\"\n    ],\n    \"checks\": [\n      {\n        \"instruction\": \"open\",\n        \"fee_mint\": \"mint\",\n        \"outcome\": \"rejected\"\n      },\n      {\n        \"instruction\": \"record\",\n        \"fee_mint\": \"mint\",\n        \"outcome\": \"prefix-reverted\"\n      }\n    ],\n    \"findings\": [\n      {\n        \"rule_id\": \"T22-FEE-REJECTED\",\n        \"severity\": \"note\",\n        \"instruction\": \"open\",\n        \"title\": \"Fee mint refused\",\n        \"message\": \"The synthetic result records a program refusal.\"\n      }\n    ],\n    \"score\": null\n  },\n  \"rpc_errors\": []\n}\n"
+      }
+    }
+  },
+  "exactBatchBody": "{\"ok\":true,\"cluster\":\"devnet\",\"program_id\":\"11111111111111111111111111111111\",\"output\":{\"target_id\":\"mock-exact\",\"accounts\":{},\"steps\":[{\"status\":\"ok\",\"compute_units\":1200,\"value_flows\":[{\"account\":\"vault\",\"kind\":\"balance\",\"asset\":\"mint\",\"before\":18446744073709551615,\"after\":9007199254740993,\"delta\":-18437736874454810622}],\"state_deltas\":[{\"contract\":\"escrow\",\"var_name\":\"recorded\",\"before\":9007199254740993,\"after\":18446744073709551615}],\"logs\":[]}],\"findings\":[]},\"sarif\":{\"version\":\"2.1.0\",\"runs\":[{\"results\":[],\"properties\":{\"total\":18446744073709551615}}]}}",
+  "sparseScan": {
+    "status": "not_found",
+    "summary": "Only the outcome is present."
+  },
+  "sparseBatch": {
+    "ok": true,
+    "cluster": "devnet",
+    "program_id": "11111111111111111111111111111111",
+    "output": {
+      "target_id": "sparse-batch",
+      "steps": [
+        {
+          "status": "ok"
+        }
+      ],
+      "findings": []
+    }
+  },
+  "hostileScan": {
+    "input": "<img src=x onerror=\"window.__injected=1\">",
+    "status": "program",
+    "summary": "<img src=x onerror=\"window.__injected=1\">",
+    "address": "<img src=x onerror=\"window.__injected=1\">",
+    "cluster": "devnet",
+    "known_name": "<img src=x onerror=\"window.__injected=1\">",
+    "notes": [
+      "<img src=x onerror=\"window.__injected=1\">"
+    ],
+    "rpc_errors": [
+      "<img src=x onerror=\"window.__injected=1\">"
+    ],
+    "program": {
+      "loader": "<img src=x onerror=\"window.__injected=1\">",
+      "elf_size": 1,
+      "elf_sha256": "<img src=x onerror=\"window.__injected=1\">",
+      "upgradeable": true,
+      "upgrade_authority": "<img src=x onerror=\"window.__injected=1\">"
+    },
+    "idl": null,
+    "idl_note": "<img src=x onerror=\"window.__injected=1\">",
+    "autoscan": null
   }
 }
