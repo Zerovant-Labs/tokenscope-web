@@ -343,3 +343,50 @@ test('names a non-program account type and fits a phone', async ({ page }) => {
   await expect(page.locator('#tabText')).toContainText('Account type: devnet: Token mint');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+const card = page => page.locator('#comparisonCard');
+
+test('scopes a fee score to the eligible recorded comparisons', async ({ page }) => {
+  await scan(page, fixtures.comparison.scored);
+  await expect(page.locator('.score-num')).toHaveText('75');
+  await expect(page.locator('.score-label')).toHaveText('Fee score / 100 over 2 comparison(s)');
+  await expect(card(page)).toContainText('2 of 4 recorded comparisons are eligible');
+  await expect(card(page)).toContainText('are not assessed');
+  await expect(card(page).locator('[data-outcome="ok"]')).toContainText('ELIGIBLE');
+  await expect(card(page).locator('[data-outcome="rejected"]')).toContainText('NOT ELIGIBLE');
+  await expect(card(page).locator('[data-outcome="mock-outcome"]')).toContainText('Unrecognized outcome; not counted');
+  await expect(card(page)).toContainText('MOCK-FEE-MISMATCH');
+  await expect(card(page)).toContainText('Not reached, so not compared: 1 instruction(s)');
+  await expect(page.locator('#resultsWrap')).not.toContainText(/safety score|\bsafe\b|secure|passed/i);
+});
+
+test('keeps informational notes and inconclusive checks unscored', async ({ page }) => {
+  await scan(page, fixtures.scanV1.samples.unscored.body);
+  await expect(card(page)).toContainText('UNSCORED');
+  await expect(card(page)).toContainText('Informational notes (no score deduction)');
+  await expect(card(page).locator('[data-outcome="prefix-reverted"]')).toContainText('inconclusive');
+  await expect(page.locator('.score-num')).toHaveText('N/A');
+  await page.getByRole('button', { name: 'Plain Text' }).click();
+  await expect(page.locator('#tabText')).toContainText('state: UNSCORED');
+  await expect(page.locator('#tabText')).not.toContainText('score:');
+});
+
+for (const [name, body, state, reason] of [
+  ['skipped checks', fixtures.comparison.skipped, 'SKIPPED', 'did not run'],
+  ['a non-program', fixtures.metadata.tokenMint, 'UNSUPPORTED', 'programs only'],
+  ['a failed lookup', fixtures.scanV1.samples.unknown.body, 'FAILED', 'RPC lookup failed'],
+  ['an absent report', fixtures.scanV1.samples.profile.body, 'ABSENT', 'No comparison report'],
+]) {
+  test(`reports ${name} as ${state.toLowerCase()} evidence`, async ({ page }) => {
+    await scan(page, body);
+    await expect(card(page)).toContainText(state);
+    await expect(card(page)).toContainText(reason);
+    await expect(page.locator('.score-num')).toHaveText('N/A');
+  });
+}
+
+test('says when a legacy score has no comparison records', async ({ page }) => {
+  await scan(page, fixtures.comparison.legacy);
+  await expect(page.locator('.score-label')).toHaveText('Fee score / 100, scope unknown');
+  await expect(card(page)).toContainText('scored scope is unknown');
+});
