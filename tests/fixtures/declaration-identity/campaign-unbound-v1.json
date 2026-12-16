@@ -1,0 +1,186 @@
+{
+  "schema_version": 1,
+  "id": "cp_1c24c9e2fade991e",
+  "target": "demo-escrow-corrected",
+  "seed": 0,
+  "runs": [
+    {
+      "scenario": {
+        "schema_version": 1,
+        "name": "noisy-min",
+        "seed": 12,
+        "target": "demo-escrow-corrected",
+        "mint": {
+          "decimals": 0,
+          "transfer_fee": {
+            "basis_points": 1,
+            "maximum_fee": 1
+          }
+        },
+        "initial_balance": 1,
+        "actions": [
+          {
+            "kind": "deposit",
+            "amount": 1
+          }
+        ]
+      },
+      "scenario_id": "sc_887f80cfe420065b",
+      "outcome": "pass",
+      "setup_error": null,
+      "trace": {
+        "schema_version": 1,
+        "scenario_id": "sc_887f80cfe420065b",
+        "target": "demo-escrow-corrected",
+        "initial": {
+          "vault_amount": 0,
+          "vault_withheld": 0,
+          "escrow_recorded": 0,
+          "depositor_balance": 1,
+          "destination_balance": 0,
+          "depositor_frozen": false,
+          "attacker_balance": 0,
+          "vault_frozen": false,
+          "mint_paused": null,
+          "source_cpi_guard": false,
+          "delegate_allowance": 0,
+          "hook_invocations": null,
+          "issuer_balance": 0
+        },
+        "accounts": [
+          {
+            "label": "program",
+            "address": "CZ1fLMupi9EtD8tJ7fCDn6W9A3VMe4ZWzyHXrrKbDFUZ"
+          },
+          {
+            "label": "mint",
+            "address": "D33ribj6kE24ymRHkjg4vkTgqdpm1zcNXhTQjR19Tn3N"
+          },
+          {
+            "label": "escrow_state",
+            "address": "5zsoACGCBz7aPiRurB1PtqRcAWJbMUeZwWF2L7qVMR8X"
+          },
+          {
+            "label": "escrow_authority",
+            "address": "FNH8K9VuVE7xVVb2FLkStVUGxeWBg4TKNx29f3zqtmL1"
+          },
+          {
+            "label": "depositor",
+            "address": "Fj1M5mBWsRcEYevxATdAXcmkNXNZULpxDfo6X8HUdpob"
+          },
+          {
+            "label": "depositor_source",
+            "address": "5ni4PJASra5JRu4Aoi2q5VvE6RaAGmjHAzvUsTTLoak6"
+          },
+          {
+            "label": "withdraw_destination",
+            "address": "7hJqdmiwe2BadY3eZgr6cyWJRJPnYuPsJgbqteA3Vvzr"
+          },
+          {
+            "label": "attacker",
+            "address": "3PcU8GJnv5eQ9m8dkvsqMJdPCu28WXAQdpRK2sF9YxwX"
+          },
+          {
+            "label": "attacker_destination",
+            "address": "E4DBGE5jJn9EWzCaVLRgwg4Mg6XDLmtv112PsJdqpdeZ"
+          },
+          {
+            "label": "vault",
+            "address": "E3Hmi8ohM9mRaT7nN4oAZSpCZQ2eyKMTZCpHaB9htAct"
+          }
+        ],
+        "steps": [
+          {
+            "index": 0,
+            "action": {
+              "kind": "deposit",
+              "amount": 1
+            },
+            "before": {
+              "vault_amount": 0,
+              "vault_withheld": 0,
+              "escrow_recorded": 0,
+              "depositor_balance": 1,
+              "destination_balance": 0,
+              "depositor_frozen": false,
+              "attacker_balance": 0,
+              "vault_frozen": false,
+              "mint_paused": null,
+              "source_cpi_guard": false,
+              "delegate_allowance": 0,
+              "hook_invocations": null,
+              "issuer_balance": 0
+            },
+            "after": {
+              "vault_amount": 0,
+              "vault_withheld": 1,
+              "escrow_recorded": 0,
+              "depositor_balance": 0,
+              "destination_balance": 0,
+              "depositor_frozen": false,
+              "attacker_balance": 0,
+              "vault_frozen": false,
+              "mint_paused": null,
+              "source_cpi_guard": false,
+              "delegate_allowance": 0,
+              "hook_invocations": null,
+              "issuer_balance": 0
+            },
+            "status": {
+              "status": "ok"
+            },
+            "logs": [
+              "Program CZ1fLMupi9EtD8tJ7fCDn6W9A3VMe4ZWzyHXrrKbDFUZ invoke [1]",
+              "Program TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb invoke [2]",
+              "Program log: Instruction: TransferChecked",
+              "Program TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb consumed 2824 of 1398501 compute units",
+              "Program TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb success",
+              "Program CZ1fLMupi9EtD8tJ7fCDn6W9A3VMe4ZWzyHXrrKbDFUZ consumed 4384 of 1400000 compute units",
+              "Program CZ1fLMupi9EtD8tJ7fCDn6W9A3VMe4ZWzyHXrrKbDFUZ success"
+            ],
+            "compute_units": 4384
+          }
+        ],
+        "provenance": {
+          "program_elf_sha256": {
+            "CZ1fLMupi9EtD8tJ7fCDn6W9A3VMe4ZWzyHXrrKbDFUZ": "ab852f66af893c8b201d1f6b20298d782e46fb84fe7a6e72068743131df1e71d",
+            "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb": "b2a7ce1ea6dfbcbc5ccb0e7f48f7c61dced1a86582d1c7d2e059ac54ed612da4"
+          },
+          "scenario_config_sha256": "d12d3d62cb838fa465b9f8bf162cae95ce893eee78669ba4007947f632b56186",
+          "runtime_dependency_lock_sha256": "unavailable"
+        },
+        "has_applicable_verdicts": true,
+        "required_property_evidence": {
+          "producer_namespace": "campaign_registry",
+          "profile_id": "synthetic-declaration-identity",
+          "profile_version": "1",
+          "observation_sha256": "6be94475d53af007ad5743689ed805c1b26cf23916fc3f27f4ef94c5d7d7a36c",
+          "properties": [
+            {
+              "property_id": "INV-ACCT-001",
+              "definition_version": "tokenscope-framework/escrow/v1",
+              "preconditions": [
+                "the step is a deposit",
+                "the step succeeded",
+                "the vault is a Token-2022 account observed from real account data"
+              ],
+              "expected": "delta(escrow_recorded) == delta(vault_amount)",
+              "allow_inapplicable": false,
+              "positions": [
+                {
+                  "step_index": 0,
+                  "outcome": {
+                    "status": "held"
+                  }
+                }
+              ]
+            }
+          ],
+          "declaration_sha256": "a12014c91903b9dcaa8c1c518318e8006071dc209f24a3a2ae2de5a1b8ca2836",
+          "identity": "unestablished"
+        }
+      },
+      "findings": []
+    }
+  ]
+}
