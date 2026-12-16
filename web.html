@@ -2531,7 +2531,7 @@ function traceIdentity(t) {
 	const runtime = env && seen(env.runtime);
 	const computeLimit = runtime && seen(runtime.max_step_compute_units);
 	const elfs = p.program_elf_sha256;
-	const ledger = t.required_property_evidence;
+	const ledger = ledgerOf(t);
 	const absentState = { state: 'absent' }, unavailable = { state: 'unavailable' };
 	return {
 		plain: {
@@ -2548,8 +2548,8 @@ function traceIdentity(t) {
 		stated: {
 			adapter_config: p.adapter_config_sha256 ? (hex64(p.adapter_config_sha256) ? { state: 'observed', value: p.adapter_config_sha256 } : unavailable)
 				: env && env.no_adapter_config ? absentState : unavailable,
-			profile: ledger ? { state: 'observed', value: `${ledger.profile_id}@${ledger.profile_version}` }
-				: env && env.profile && env.profile.state === 'absent' ? absentState : unavailable
+			profile: ledger.state === 'verified' ? { state: 'observed', value: ledger.profile }
+				: ledger.state === 'undeclared' && env && env.profile && env.profile.state === 'absent' ? absentState : unavailable
 		}
 	};
 }
@@ -2564,8 +2564,8 @@ function measures(run) {
 	const t = matchedTrace(run);
 	put('', 'outcome', run.outcome);
 	put('', 'has_applicable_verdicts', t.has_applicable_verdicts);
-	for (const p of (t.required_property_evidence || {}).properties || []) {
-		p.positions.forEach(x => put(x.step_index, `property ${p.property_id} (${p.definition_version})`, x.outcome.status));
+	for (const p of ledgerOf(t).properties || []) {
+		p.positions.forEach(x => put(x.step, `property ${p.id}`, x.excluded ? 'permitted exclusion' : x.status));
 	}
 	t.steps.forEach((st, i) => {
 		put(i, 'step_status', st.status.status);
@@ -2643,7 +2643,7 @@ function comparisonNodes(left, right) {
 		observed('Right', `${right.name} · ${right.kind} · sha256 ${right.digest}`),
 		observed('Eligibility', result.eligibility),
 		observed('Freshness', stale.length ? `Stale: the declaration in ${stale.map(e => e.name).join(' and ')} is not currently valid` : 'Not established by saved data')
-	], caption: 'Content hashes and identities are compared as recorded, not recomputed. Equal fields do not certify behavior or portability.' });
+	], caption: 'Property ledgers are checked against their observations; other content hashes are compared as recorded. Equal fields do not certify behavior or portability.' });
 	const card = cardNode(`Differences (${result.differences.length})`);
 	if (result.eligibility !== 'eligible') card.append(note('Measurements are not compared because the inputs are not shown to be comparable.'));
 	else if (!result.differences.length) card.append(note('No differences in the compared fields of the eligible scope.'));

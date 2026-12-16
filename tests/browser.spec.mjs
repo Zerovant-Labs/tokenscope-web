@@ -914,6 +914,8 @@ function identifiedCampaign(change = () => {}) {
   const data = JSON.parse(evidence.samples['campaign-v1'].body);
   const trace = data.runs[0].trace;
   trace.provenance.runtime_dependency_lock_sha256 = 'a'.repeat(64);
+  // The edited provenance would leave the recorded ledger stale.
+  delete trace.required_property_evidence;
   const observed = value => ({ state: 'observed', value });
   trace.environment = { schema_version: 1, adapter_name: 'mock', adapter_version: '1', framework_version: '1',
     producer_revision: observed('r1'), host_os: 'linux', host_arch: 'x86_64', max_scenario_actions: 16,
@@ -1029,3 +1031,13 @@ for (const [name, change, message] of [
     await expect(page.locator('#evidenceError')).toContainText(message);
   });
 }
+
+test('does not compare runs whose property ledger is stale', async ({ page }) => {
+  const stale = identifiedCampaign((trace, data) => {
+    trace.required_property_evidence = JSON.parse(evidence.samples['campaign-v1'].body).runs[0].trace.required_property_evidence;
+  });
+  await compare(page, 'campaign', identifiedCampaign(), stale);
+  await expect(value(page, 'Eligibility')).not.toHaveText('eligible');
+  await expect(viewer(page)).toContainText('run 0: profile is unavailable');
+  await expect(viewer(page).getByRole('table')).toHaveCount(0);
+});
