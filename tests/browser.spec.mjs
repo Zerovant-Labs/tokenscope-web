@@ -1613,6 +1613,99 @@ test('declaration identity: VIEW-1 retains projected positions without promoting
   expect(requests).toEqual([]);
 });
 
+function propertyProjection(statuses, { complete = true, satisfied = true, allowInapplicable = false, reason,
+  historical = false, positionsState, propertiesState } = {}) {
+  const observed = value => ({ state: 'observed', value });
+  const absent = { state: 'absent' };
+  const { properties, ...ledger } = boundCampaign().runs[0].trace.required_property_evidence;
+  if (historical) {
+    delete ledger.identity;
+    delete ledger.declaration_sha256;
+  }
+  const projected = {
+    ...ledger, complete, satisfied: satisfied === null ? { state: 'unknown' } : observed(satisfied),
+    applicable_positions: { value: String(statuses.filter(s => s === 'held' || s === 'violated').length), unit: null, scale: null },
+    properties: properties.map(({ positions, expected, ...p }) =>
+      ({ ...p, expected: observed(expected), allow_inapplicable: allowInapplicable })),
+  };
+  const positions = statuses.map((status, step_index) => ({
+    property_index: 0, step_index, status,
+    observation: status === 'missing' ? { state: 'missing' } : observed(null),
+    diagnostic: status === 'inapplicable' && reason !== undefined ? observed(reason) : absent,
+  }));
+  return {
+    schema_version: 1, source: { kind: 'trace', sha256: 'b'.repeat(64) }, runs: absent,
+    execution: observed({
+      required_properties: propertiesState ? { state: propertiesState } : observed(projected),
+      required_positions: positionsState ? { state: positionsState } : observed(positions),
+    }),
+  };
+}
+
+for (const [label, status, options] of [
+  ['violation', 'violated', {}],
+  ['missing position', 'missing', {}],
+  ['unknown position', 'unknown', {}],
+  ['exclusion disallowed', 'inapplicable', { reason: 'outside precondition' }],
+  ['exclusion without a reason', 'inapplicable', { allowInapplicable: true, reason: '  ' }],
+  ['exclusions alone cannot satisfy the scope', 'inapplicable', { allowInapplicable: true, reason: 'outside precondition' }],
+]) {
+  test(`VIEW-1 contradictory summary: ${label}`, async ({ page }) => {
+    const requests = await openEvidence(page);
+    const body = JSON.stringify(propertyProjection([status], options), null, 2) + '\n';
+    await openFiles(page, 'evidence_view', artifact('contradictory.json', body));
+    await expect(viewer(page)).toContainText('Projection is inconsistent.');
+    await expect(value(page, 'Completeness')).toHaveText('Unavailable');
+    await expect(value(page, 'Satisfaction')).toHaveText('Unavailable');
+    await expect(viewer(page).getByText(`property 0, step 0: ${status}`, { exact: true })).toBeVisible();
+    await expect(viewer(page)).toContainText('Campaign disposition is unavailable.');
+    expect(requests).toEqual([]);
+    if (status === 'violated') {
+      await viewer(page).getByText('Original JSON', { exact: true }).click();
+      await expect(viewer(page).locator('pre')).toHaveJSProperty('textContent', body);
+      expect(await downloaded(page, 'Download original')).toBe(body);
+    }
+  });
+}
+
+test('VIEW-1 contradictory summary: incomplete evidence cannot be satisfied', async ({ page }) => {
+  await openEvidence(page);
+  await openFiles(page, 'evidence_view', artifact('incomplete-satisfied.json', propertyProjection(['missing'], { complete: false })));
+  await expect(viewer(page)).toContainText('Projection is inconsistent.');
+  await expect(value(page, 'Completeness')).toHaveText('Incomplete');
+  await expect(value(page, 'Satisfaction')).toHaveText('Unavailable');
+  await expect(viewer(page)).toContainText('property 0, step 0: missing');
+});
+
+test('VIEW-1 summary controls: complete, violated, incomplete, and unavailable evidence', async ({ page }) => {
+  const requests = await openEvidence(page);
+  for (const [name, statuses, options, completeness, satisfaction] of [
+    ['bound-held', ['held'], {}, 'Complete', 'Satisfied'],
+    ['historical-held', ['held'], { historical: true }, 'Complete', 'Satisfied'],
+    ['held-and-excluded', ['held', 'inapplicable'], { allowInapplicable: true, reason: 'outside precondition' }, 'Complete', 'Satisfied'],
+    ['exclusion-only', ['inapplicable'], { allowInapplicable: true, reason: 'outside precondition', satisfied: null }, 'Complete', 'unknown'],
+    ['complete-violated', ['violated'], { satisfied: false }, 'Complete', 'Violated'],
+    ['unknown', ['unknown'], { complete: false, satisfied: null }, 'Incomplete', 'unknown'],
+    ['inapplicable', ['inapplicable'], { complete: false, satisfied: null }, 'Incomplete', 'unknown'],
+    ['incomplete-violated', ['missing', 'violated'], { complete: false, satisfied: false }, 'Incomplete', 'Violated'],
+    ['positions-unavailable', [], { positionsState: 'unavailable' }, 'Unavailable', 'Unavailable'],
+  ]) {
+    await openFiles(page, 'evidence_view', artifact(name, propertyProjection(statuses, options)));
+    await expect(value(page, 'File')).toHaveText(name);
+    await expect(value(page, 'Completeness')).toHaveText(completeness);
+    await expect(value(page, 'Satisfaction')).toHaveText(satisfaction);
+    await expect(viewer(page)).not.toContainText('Projection is inconsistent.');
+    if (options.positionsState) await expect(value(page, 'Recorded positions')).toHaveText('unavailable');
+  }
+  await openFiles(page, 'evidence_view', artifact('properties-unavailable', propertyProjection([], {
+    propertiesState: 'unavailable', positionsState: 'unavailable',
+  })));
+  await expect(value(page, 'Required properties')).toHaveText('unavailable');
+  await expect(value(page, 'Completeness')).toHaveCount(0);
+  await expect(value(page, 'Satisfaction')).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
 test('declaration identity: saved comparisons require equal digests and usable bindings on both sides', async ({ page }) => {
   const left = boundCampaign();
   left.runs[0].trace.environment = identifiedCampaign().runs[0].trace.environment;
