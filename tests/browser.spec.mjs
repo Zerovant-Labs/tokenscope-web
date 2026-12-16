@@ -1041,3 +1041,189 @@ test('does not compare runs whose property ledger is stale', async ({ page }) =>
   await expect(viewer(page)).toContainText('run 0: profile is unavailable');
   await expect(viewer(page).getByRole('table')).toHaveCount(0);
 });
+
+/* ---- UI states ----------------------------------------------------- */
+const scanButton = page => page.getByRole('button', { name: 'Scan Program' });
+const submitScan = async page => {
+  await page.locator('#inputBox').fill(fixtures.scan.input);
+  await scanButton(page).click();
+};
+
+for (const [name, failure] of Object.entries(fixtures.failures)) {
+  test(`shows the ${name} response and restores the scan control`, async ({ page }) => {
+    await serveScan(page, failure.body, failure.status);
+    await page.goto('/');
+    await submitScan(page);
+    await expect(page.locator('#banner')).toContainText(failure.body.error);
+    await expect(page.locator('#banner')).toContainText('ERROR');
+    await expect(page.locator('.score-num')).toHaveCount(0);
+    await expect(scanButton(page)).toBeEnabled();
+  });
+}
+
+for (const [name, fail] of [
+  ['an unavailable provider', route => route.abort('connectionrefused')],
+  ['a network timeout', route => route.abort('timedout')],
+  ['a truncated body', route => route.fulfill({ contentType: 'application/json', body: '{"status":' })],
+]) {
+  test(`reports ${name} without inventing a result`, async ({ page }) => {
+    await page.route('**/api/scan**', fail);
+    await page.goto('/');
+    await submitScan(page);
+    await expect(page.locator('#banner')).toContainText('ERROR');
+    await expect(page.locator('#tabVisual')).toBeEmpty();
+    await expect(page.locator('#loadingBox')).toBeHidden();
+    await expect(scanButton(page)).toBeEnabled();
+  });
+}
+
+test('keeps the batch control disabled while loading and recovers from denial', async ({ page }) => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/sbf-run', async route => {
+    await held;
+    await route.fulfill({ status: 403, json: fixtures.failures.executionDisabled.body });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Batch Spec (JSON)' }).click();
+  const runButton = page.getByRole('button', { name: 'Run Spec in SVM' });
+  await runButton.click();
+  await expect(runButton).toBeDisabled();
+  await expect(page.locator('#loadingBox')).toBeVisible();
+  release();
+  await expect(page.locator('#banner')).toContainText('execution is disabled');
+  await expect(runButton).toBeEnabled();
+});
+
+test('starts empty and keeps logs and metadata from saved files as text', async ({ page }) => {
+  await openEvidence(page);
+  await expect(viewer(page)).toBeEmpty();
+  await expect(page.locator('#evidenceList')).toBeEmpty();
+  await expect(page.locator('#evidenceError')).toBeHidden();
+  const markup = '<img src=x onerror="window.__injected=1">';
+  const campaign = JSON.parse(evidence.samples['campaign-v1'].body);
+  campaign.target = markup;
+  campaign.runs[0].scenario.name = markup;
+  campaign.runs[0].trace.steps[0].logs = [markup];
+  campaign.runs[0].trace.accounts[0].label = markup;
+  await openFiles(page, 'campaign', artifact(`x.json`, campaign));
+  await openStep(page);
+  await viewer(page).getByText('SVM Runtime Logs (1)').click();
+  await expect(viewer(page).locator('pre.raw').first()).toHaveText(markup);
+  await expect(page.locator('#evidence img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__injected)).toBeUndefined();
+});
+
+/* ---- Keyboard, contrast and layout ---------------------------------- */
+test('operates the scanner and the evidence views from the keyboard', async ({ page }) => {
+  await serveScan(page, fixtures.scan);
+  await page.goto('/');
+  await page.locator('#inputBox').focus();
+  await page.keyboard.type(fixtures.scan.input);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#banner')).toContainText(fixtures.scan.summary);
+  await page.getByRole('button', { name: 'Plain Text' }).press('Space');
+  await expect(page.locator('#tabText')).toBeVisible();
+  await page.getByRole('button', { name: 'Batch Spec (JSON)' }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Run Spec in SVM' })).toBeVisible();
+  await page.getByLabel('Read as').focus();
+  for (const label of ['Open saved files', 'Expected SHA-256']) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel(label)).toBeFocused();
+  }
+  await openFiles(page, 'campaign', sampleFile('campaign-v1'));
+  const summary = run(page, 0).locator('summary').first();
+  await summary.press('Enter');
+  await expect(value(page, 'Scenario ID')).toBeVisible();
+  await page.locator('#evidenceList').getByRole('button', { name: 'Remove' }).press('Enter');
+  await expect(viewer(page)).toBeEmpty();
+});
+
+// WCAG 2.1 contrast of visible text over solid backgrounds.
+const lowContrast = page => page.evaluate(() => {
+  const rgba = c => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1]; };
+  const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+  const luminance = c => {
+    const [r, g, b] = c.slice(0, 3).map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const failures = [];
+  for (const el of document.querySelectorAll('body *')) {
+    if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+    if (!el.checkVisibility({ contentVisibilityAuto: false })) continue;
+    const layers = [];
+    let gradient = false;
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      const style = getComputedStyle(n);
+      gradient = gradient || style.backgroundImage !== 'none';
+      layers.push(rgba(style.backgroundColor));
+    }
+    if (gradient) continue;
+    const background = layers.reverse().reduce((under, layer) => over(layer, under), [12, 9, 7, 1]);
+    const style = getComputedStyle(el);
+    const [light, dark] = [luminance(over(rgba(style.color), background)), luminance(background)].sort((a, b) => b - a);
+    const size = parseFloat(style.fontSize);
+    const needed = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5;
+    if ((light + 0.05) / (dark + 0.05) < needed) failures.push(`${el.tagName} ${el.textContent.trim().slice(0, 40)}`);
+  }
+  return failures;
+});
+
+test('meets text contrast on the page, in results and in evidence', async ({ page }) => {
+  await serveScan(page, fixtures.comparison.scored);
+  await page.goto('/');
+  await submitScan(page);
+  await expect(page.locator('#comparisonCard')).toBeVisible();
+  await openFiles(page, 'campaign', sampleFile('legacy'));
+  await run(page, 1).locator('summary').first().click();
+  await run(page, 1).getByText(/^Step 0 ·/).click();
+  await openFiles(page, 'batch', sampleFile('missing'));
+  await expect(page.locator('#evidenceError')).toBeVisible();
+  expect(await lowContrast(page)).toEqual([]);
+});
+
+/* ---- Known defects ---------------------------------------------------
+   Each is in web.html, which WEB21 does not claim. test.fail keeps the suite
+   green while the defect exists and fails it once the defect is fixed. */
+test('known defect: a slower earlier scan must not replace a later one', async ({ page }) => {
+  test.fail();
+  let count = 0;
+  await page.route('**/api/scan**', async route => {
+    const mine = ++count;
+    await new Promise(resolve => setTimeout(resolve, mine === 1 ? 500 : 20));
+    await route.fulfill({ json: { ...fixtures.scan, summary: `answer ${mine}` } });
+  });
+  await page.goto('/');
+  const chips = page.locator('button.chip[data-id]');
+  const address = await chips.nth(0).getAttribute('data-id');
+  const first = page.waitForResponse(response => response.url().includes(address));
+  await chips.nth(0).click();
+  await chips.nth(1).click();
+  await first;
+  await expect(page.locator('#banner strong')).toHaveText('answer 2', { timeout: 1000 });
+});
+
+test('known defect: custom IDL and spec uploads must be reachable by keyboard', async ({ page }) => {
+  test.fail();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Attach Custom IDL' }).click();
+  await page.locator('#idlFileInput').focus();
+  await expect(page.locator('#idlFileInput')).toBeFocused({ timeout: 1000 });
+});
+
+test('known defect: an unanswered scan must reach a timeout state', async ({ page }) => {
+  test.fail();
+  await page.clock.install();
+  await page.route('**/api/scan**', () => {});
+  await page.goto('/');
+  await submitScan(page);
+  await page.clock.fastForward('10:00');
+  await expect(scanButton(page)).toBeEnabled({ timeout: 1000 });
+});
+
+test('known defect: loading and results must be announced to assistive technology', async ({ page }) => {
+  test.fail();
+  await page.goto('/');
+  await expect(page.locator('#loadingBox[role="status"], #loadingBox[aria-live]')).toHaveCount(1, { timeout: 1000 });
+  await expect(page.locator('#banner[role="status"], #banner[aria-live]')).toHaveCount(1, { timeout: 1000 });
+});
