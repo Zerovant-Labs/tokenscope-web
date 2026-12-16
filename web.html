@@ -2572,6 +2572,31 @@ function declarationNode(d) {
 	return card;
 }
 
+// Check whether the recorded positions contradict a positive VIEW-1 summary.
+// Framework owns the evaluation. The projection cannot establish a new result.
+function projectionSummaryIssue(required, positions) {
+	const satisfied = seen(required.satisfied) === true;
+	if (satisfied && !required.complete) return 'Projection is inconsistent. Satisfaction requires complete evidence.';
+	if (!required.complete) return;
+	if (!positions) return 'The positive summary cannot be checked because required positions are unavailable.';
+	if (satisfied && positions.some(p => p.status === 'violated')) {
+		return 'Projection is inconsistent. A required position is recorded as violated.';
+	}
+	const unaccounted = positions.some(p => {
+		if (p.status === 'missing' || p.status === 'unknown') return true;
+		if (p.status !== 'inapplicable') return false;
+		const definition = Array.isArray(required.properties) ? required.properties[p.property_index] : null;
+		const reason = seen(p.diagnostic);
+		return definition?.allow_inapplicable !== true || typeof reason !== 'string' || !reason.trim();
+	});
+	if (!positions.length || unaccounted) {
+		return 'Projection is inconsistent. Required positions are missing, unknown, or lack a permitted exclusion with a recorded reason.';
+	}
+	if (satisfied && !positions.some(p => p.status === 'held')) {
+		return 'Projection is inconsistent. Satisfaction requires at least one held verdict.';
+	}
+}
+
 function projectionNode(d) {
 	const card = sectionNode({ title: 'VIEW-1 Required Properties', rows: [
 		observed('Source kind', d.source.kind), observed('Source SHA-256', d.source.sha256)
@@ -2580,19 +2605,24 @@ function projectionNode(d) {
 		const execution = seen(field);
 		if (!execution) return cardNode(title, note(`Execution ${field.state}`));
 		const required = seen(execution.required_properties);
+		const positions = seen(execution.required_positions);
 		const rows = [];
+		let issue;
 		if (required) {
 			const state = declarationState(required);
 			const result = seen(required.satisfied);
 			const complete = required.complete && !unresolved(state);
+			if (!unresolved(state)) issue = projectionSummaryIssue(required, positions);
+			const coverage = issue && complete ? unknown('Completeness', 'Unavailable')
+				: observed('Completeness', completeness({ complete }));
+			const satisfaction = issue && result === true ? unknown('Satisfaction', 'Unavailable')
+				: observed('Satisfaction', result === false ? 'Violated' : result === undefined ? required.satisfied.state
+					: complete ? 'Satisfied' : 'Unknown');
 			rows.push(observed('Declared profile', `${required.profile_id}@${required.profile_version}`),
-				...declarationRows(required, state), observed('Completeness', completeness({ complete })),
-				observed('Satisfaction', result === false ? 'Violated' : result === undefined ? required.satisfied.state
-					: complete ? 'Satisfied' : 'Unknown'));
+				...declarationRows(required, state), coverage, satisfaction);
 		} else rows.push(unknown('Required properties', execution.required_properties.state));
-		const positions = seen(execution.required_positions);
 		if (!positions) rows.push(unknown('Recorded positions', execution.required_positions.state));
-		const node = sectionNode({ title, rows });
+		const node = sectionNode({ title, rows, caption: issue });
 		lines(node, 'Recorded positions', positions, p => `property ${p.property_index}, step ${p.step_index}: ${p.status}`);
 		return node;
 	}
