@@ -982,3 +982,50 @@ test('keeps redacted reports and mixed kinds out of measurement comparison', asy
   await expect(viewer(page)).toContainText('source_kind is incompatible');
   expect(errors).toEqual([]);
 });
+
+const program = 'CZ1fLMupi9EtD8tJ7fCDn6W9A3VMe4ZWzyHXrrKbDFUZ';
+const coverage = (change = {}) => ({
+  schema_version: 1, runtime: { state: 'observed', value: 'mock-svm 1' }, location_limit: 5, truncated: true,
+  binaries: [{ program_id: program, elf_sha256: 'ab852f66af893c8b201d1f6b20298d782e46fb84fe7a6e72068743131df1e71d', instruction_indices: [1, 2, 3, 9, 12] }],
+  ...change,
+});
+const withCoverage = record => {
+  const data = JSON.parse(evidence.samples['campaign-v1'].body);
+  data.runs[0].trace.instruction_coverage = record;
+  return data;
+};
+
+test('summarizes observed locations with identity and truncation, without a percentage', async ({ page }) => {
+  await openEvidence(page);
+  await openFiles(page, 'campaign', artifact('covered.json', withCoverage(coverage())));
+  await run(page, 0).locator('summary').first().click();
+  await expect(value(page, 'Retained locations')).toHaveText('5');
+  await expect(value(page, 'Truncated')).toContainText('further locations were omitted');
+  await expect(viewer(page)).toContainText('matches the recorded provenance. 5 location(s).');
+  for (const range of ['1-3', '9', '12']) await expect(viewer(page).locator('span.pill').getByText(range, { exact: true })).toBeVisible();
+  await expect(run(page, 0)).not.toContainText(/\d%|percent of/);
+  await openFiles(page, 'campaign', sampleFile('campaign-v1'));
+  await run(page, 0).locator('summary').first().click();
+  await expect(viewer(page)).toContainText('This does not mean that nothing executed.');
+});
+
+test('reads coverage from a report and flags another binary', async ({ page }) => {
+  await openEvidence(page);
+  const report = JSON.parse(evidence.samples['report-v1'].body);
+  report.runs[0].instruction_coverage = coverage({ truncated: false, binaries: [{ program_id: program, elf_sha256: 'f'.repeat(64), instruction_indices: [7] }] });
+  await openFiles(page, 'report', artifact('report.json', report));
+  await run(page, 0).locator('summary').first().click();
+  await expect(viewer(page)).toContainText('DIFFERS from the recorded provenance');
+});
+
+for (const [name, change, message] of [
+  ['unsorted indices', { binaries: [{ program_id: 'p', elf_sha256: 'a'.repeat(64), instruction_indices: [2, 1] }] }, 'strictly ascending'],
+  ['a false truncation flag', { location_limit: 9 }, 'truncated record must be at its limit'],
+  ['an unsupported version', { schema_version: 2 }, 'unsupported coverage schema_version'],
+]) {
+  test(`rejects coverage with ${name}`, async ({ page }) => {
+    await openEvidence(page);
+    await openFiles(page, 'campaign', artifact('bad.json', withCoverage(coverage(change))));
+    await expect(page.locator('#evidenceError')).toContainText(message);
+  });
+}

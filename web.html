@@ -1568,7 +1568,25 @@ function checkRuns(d, spec, extra) {
 		extra(run, at);
 	});
 }
+function checkCoverage(record, at) {
+	if (record === null || record === undefined) return;
+	check(record, 'schema_version:u runtime:o location_limit:u truncated:b binaries:a', at);
+	need(record.schema_version === 1, `${at}: unsupported coverage schema_version`);
+	let total = 0, previous = '';
+	record.binaries.forEach((binary, i) => {
+		check(binary, 'program_id:s elf_sha256:s instruction_indices:a', `${at}.binaries[${i}]`);
+		isDigest(binary.elf_sha256, `${at}.binaries[${i}].elf_sha256`);
+		const key = `${binary.program_id} ${binary.elf_sha256}`;
+		need(binary.program_id.trim() && key > previous, `${at}: binaries must be identified, unique and sorted`);
+		previous = key;
+		need(binary.instruction_indices.every((x, n, all) => TYPES.u(x) && (!n || x > all[n - 1])), `${at}: instruction indices must be strictly ascending`);
+		total += binary.instruction_indices.length;
+	});
+	need(total <= Number(record.location_limit), `${at}: more locations than the recorded limit`);
+	need(!record.truncated || total === Number(record.location_limit), `${at}: a truncated record must be at its limit`);
+}
 function checkTrace(trace, at) {
+	checkCoverage(trace.instruction_coverage, `${at}.instruction_coverage`);
 	check(trace, 'accounts:a steps:a initial:o observation_model:s? has_applicable_verdicts:b? provenance:o? required_property_evidence:o?', at);
 	trace.steps.forEach((st, i) => {
 		const step = `${at}.steps[${i}]`;
@@ -1814,7 +1832,7 @@ const READERS = {
 			check(d, 'campaign_id:s target:s seed:u totals:o runs:a findings:a', 'report');
 			check(d.totals, TOTALS, 'totals');
 			each(d.findings, FINDING, 'findings');
-			checkRuns(d, 'scenario_id:s name:s? outcome:s setup_error:s? finding_ids:a has_applicable_verdicts:b? expected_rejections:u? provenance:o?', () => {});
+			checkRuns(d, 'scenario_id:s name:s? outcome:s setup_error:s? finding_ids:a has_applicable_verdicts:b? expected_rejections:u? provenance:o? instruction_coverage:o?', (run, at) => checkCoverage(run.instruction_coverage, `${at}.instruction_coverage`));
 		}
 	},
 	redacted_campaign_report: {
@@ -2193,12 +2211,46 @@ function stepDetail(trace, st, position) {
 		body.append(card);
 	});
 }
+/* ---- Observed instruction locations -------------------------------- */
+function ranges(indices) {
+	const out = [];
+	indices.forEach(value => {
+		const last = out[out.length - 1];
+		if (last && Number(value) === Number(last[1]) + 1) last[1] = value;
+		else out.push([value, value]);
+	});
+	return out.map(([a, b]) => a === b ? `${a}` : `${a}-${b}`);
+}
+// provenance ties each observed binary to what the run says it loaded.
+function coverageNode(record, provenance) {
+	const card = cardNode('Observed Instruction Locations');
+	if (!record) {
+		card.append(note('Unavailable: no coverage is recorded here. This does not mean that nothing executed.'));
+		return card;
+	}
+	const count = record.binaries.reduce((n, b) => n + b.instruction_indices.length, 0);
+	card.append(sectionNode({ title: 'Collection', rows: [
+		record.runtime.state === 'observed' ? observed('Coverage runtime', record.runtime.value) : unknown('Coverage runtime', record.runtime.state),
+		observed('Retained locations', count),
+		observed('Location limit', record.location_limit),
+		observed('Truncated', record.truncated ? 'Yes: further locations were omitted' : 'No')
+	], caption: 'Instruction indices that executed. The record states no total, so no coverage percentage exists.' }));
+	group(card, 'Program binaries', record.binaries, binary => {
+		const loaded = ((provenance || {}).program_elf_sha256 || {})[binary.program_id];
+		const identity = !loaded ? 'not in the recorded provenance' : loaded === binary.elf_sha256 ? 'matches the recorded provenance' : 'DIFFERS from the recorded provenance';
+		const item = fromHtml(`<div class="finding"><div class="finding-title">${esc(binary.program_id)}</div><div class="finding-msg">ELF ${esc(binary.elf_sha256)}: ${identity}. ${binary.instruction_indices.length} location(s).</div></div>`);
+		group(item, 'Index ranges', ranges(binary.instruction_indices), r => fromHtml(`<span class="pill">${esc(r)}</span>`));
+		return item;
+	});
+	return card;
+}
+
 function traceNodes(trace) {
 	if (!trace) return [];
 	const card = cardNode(`Execution Trace (${trace.observation_model || 'escrow'} observations)`);
 	lines(card, 'Recorded accounts', trace.accounts, a => `${a.label} ${a.address}`);
 	group(card, 'Steps', trace.steps, (st, i) => stepDetail(trace, st, i));
-	return [card];
+	return [card, coverageNode(trace.instruction_coverage, trace.provenance)];
 }
 
 /* ---- Finding detail ----------------------------------------------- */
@@ -2246,7 +2298,7 @@ function runNodes(kind, facts) {
 		(st, i) => `step ${i}: ${st.succeeded ? 'succeeded' : 'failed'} · logs ${st.logs} · error ${st.error}`);
 	lines(card, 'Required positions', run.required_positions,
 		p => `property ${p.property_index}, step ${p.step_index}: ${p.status} · observation ${p.observation}`);
-	return [...scenarioNodes(facts), card, ...(kind === 'campaign' ? [requiredNode(facts.trace)] : []), ...traceNodes(facts.trace)];
+	return [...scenarioNodes(facts), card, ...(kind === 'campaign' ? [requiredNode(facts.trace)] : []), ...(kind === 'report' ? [coverageNode(run.instruction_coverage, run.provenance)] : traceNodes(facts.trace))];
 }
 
 // Completeness and satisfaction are counted separately.
@@ -2365,11 +2417,6 @@ function reportNodes(d) {
 /* ---- Regression corpus -------------------------------------------- */
 // Key order does not change a scenario's meaning.
 const sameScenario = (a, b) => stable(a) === stable(b);
-function stable(v) {
-	if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
-	if (v === null || typeof v !== 'object') return toJson(v, 0);
-	return `{${Object.keys(v).sort().map(k => `${k}:${stable(v[k])}`).join(',')}}`;
-}
 // Recorded results come from campaigns already opened. Nothing is replayed.
 function recordedRuns(d) {
 	const scenarioId = `sc_${d.id.slice(3)}`;
