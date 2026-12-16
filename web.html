@@ -596,6 +596,7 @@ footer {
 							<option value="issuer_policy_profile">Issuer policy profile</option>
 							<option value="campaign_property_catalog">Property catalog</option>
 							<option value="compatibility_report">Compatibility report</option>
+							<option value="corpus_case">Corpus case</option>
 							<option value="trace">Execution trace</option>
 							<option value="text_report">Text report</option>
 							<option value="markdown_report">Markdown report</option>
@@ -1681,6 +1682,19 @@ const READERS = {
 			checkTrace(d, 'trace');
 		}
 	},
+	corpus_case: {
+		ids: [['id', 'Case ID']],
+		check(d) {
+			check(d, 'id:s description:s scenario:o expect:o extended:b? target_spec:s?', 'corpus case');
+			need(/^rc_[0-9a-f]{16}$/.test(d.id), 'case id must be rc_ followed by 16 lowercase hex digits');
+			check(d.scenario, 'name:s seed:u target:s mint:o actions:a initial_balance:u', 'scenario');
+			each(d.scenario.actions, 'kind:s', 'scenario.actions');
+			check(d.expect, 'outcome:s violated:a', 'expect');
+			need(OUTCOMES_RUN.includes(d.expect.outcome) && d.expect.violated.every(TYPES.s), 'expect has an unknown outcome or identifier');
+			need(d.target_spec === undefined || d.target_spec === null
+				|| (d.target_spec.trim() && d.target_spec.length <= 512 && !d.target_spec.includes('\0')), 'invalid target_spec');
+		}
+	},
 	text_report: { parse: plainText },
 	markdown_report: { parse: plainText },
 	junit_report: {
@@ -2348,7 +2362,52 @@ function reportNodes(d) {
 	return [card, declarationNode(d.profile), ...(d.catalog ? [catalogNode(d.catalog)] : [note('No property catalog accompanies this report, so this page cannot check the disposition against property evidence.')])];
 }
 
+/* ---- Regression corpus -------------------------------------------- */
+// Key order does not change a scenario's meaning.
+const sameScenario = (a, b) => stable(a) === stable(b);
+function stable(v) {
+	if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+	if (v === null || typeof v !== 'object') return toJson(v, 0);
+	return `{${Object.keys(v).sort().map(k => `${k}:${stable(v[k])}`).join(',')}}`;
+}
+// Recorded results come from campaigns already opened. Nothing is replayed.
+function recordedRuns(d) {
+	const scenarioId = `sc_${d.id.slice(3)}`;
+	return [...library.values()].filter(e => e.kind === 'campaign').flatMap(e => e.data.runs
+		.map((run, position) => ({ entry: e, run, position }))
+		.filter(x => x.run.scenario_id === scenarioId));
+}
+function corpusResult(d, { entry, run, position }) {
+	const violated = [...new Set(run.findings.map(f => f.invariant_id))].sort();
+	const expected = [...d.expect.violated].sort();
+	const state = !sameScenario(d.scenario, run.scenario) ? 'NOT COMPARABLE'
+		: run.outcome === d.expect.outcome && violated.join() === expected.join() ? 'MATCHES' : 'DIFFERS';
+	const provenance = matchedTrace(run) && run.trace.provenance;
+	return sectionNode({ title: 'Recorded Result', rows: [
+		observed('Comparison', state),
+		observed('Source', `${entry.data.id}, run ${position}, file ${entry.name}`),
+		observed('Recorded outcome', run.outcome),
+		observed('Recorded violations', violated.join(', ') || 'None recorded'),
+		...(provenance ? [observed('Recorded program ELF SHA-256', Object.values(provenance.program_elf_sha256 || {}).join(', ') || 'None'),
+			optional('Recorded runtime lock', provenance.runtime_dependency_lock_sha256)] : [unknown('Provenance', 'Not recorded')])
+	], caption: state === 'NOT COMPARABLE' ? 'The recorded scenario differs from the case, so the outcomes are not compared.' : '' });
+}
+function corpusNodes(d) {
+	const card = sectionNode({ title: 'Corpus Case', rows: [
+		observed('Description', d.description),
+		observed('Expected outcome', d.expect.outcome),
+		observed('Expected violations', d.expect.violated.join(', ') || 'None'),
+		observed('Catalog', d.extended ? 'Extended (13 invariants)' : 'Core'),
+		d.target_spec ? observed('Target spec path (not read)', d.target_spec) : absent('Target spec path', 'None recorded')
+	], caption: 'A case states an expected result. Its scenario identity is not recomputed by this page.' });
+	const found = recordedRuns(d);
+	const results = found.length ? found.map(x => corpusResult(d, x))
+		: [cardNode('Recorded Result', note('No recorded result for this scenario is open. Open the campaign that ran it; this page does not replay cases.'))];
+	return [card, ...scenarioNodes({ run: d }), ...results];
+}
+
 const VIEWS = {
+	corpus_case: entry => [...corpusNodes(entry.data), originalNode(entry)],
 	trace: entry => [...traceNodes(entry.data), originalNode(entry)],
 	text_report: textNodes,
 	markdown_report: textNodes,
@@ -2392,6 +2451,7 @@ function showEntry(entry) {
 function summaryText(entry) {
 	const d = entry.data;
 	if (READERS[entry.kind].parse) return `${entry.bytes.length} bytes`;
+	if (entry.kind === 'corpus_case') return `${d.id} · ${d.scenario.target} · expects ${d.expect.outcome}`;
 	if (entry.kind === 'sarif') return `${d.runs.length} run(s)`;
 	if (entry.kind === 'portable_evidence') return `${d.audience} · ${d.entries.length} member(s)`;
 	if (entry.kind === 'trace') return `${d.scenario_id} · ${d.target} · ${d.steps.length} step(s)`;

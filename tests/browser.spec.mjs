@@ -870,3 +870,41 @@ for (const [name, audience, change, message] of [
     await expect(viewer(page)).toBeEmpty();
   });
 }
+
+// Framework corpus cases at df4d6e0, byte for byte, with their published digests.
+const corpus = {
+  corrected: { sha256: 'c09e8d127b9dc6cfad66224b9d4d351a8f1fd98d7dd9dae97fe3601d2b7f1366', body: "{\n  \"schema_version\": 1,\n  \"id\": \"rc_887f80cfe420065b\",\n  \"description\": \"Same minimized scenario on the corrected escrow must keep passing\",\n  \"scenario\": {\n    \"schema_version\": 1,\n    \"name\": \"noisy-min\",\n    \"seed\": 12,\n    \"target\": \"demo-escrow-corrected\",\n    \"mint\": {\n      \"decimals\": 0,\n      \"transfer_fee\": {\n        \"basis_points\": 1,\n        \"maximum_fee\": 1\n      }\n    },\n    \"initial_balance\": 1,\n    \"actions\": [\n      {\n        \"kind\": \"deposit\",\n        \"amount\": 1\n      }\n    ]\n  },\n  \"expect\": {\n    \"outcome\": \"pass\",\n    \"violated\": []\n  }\n}\n" },
+  vulnerable: { sha256: '73f8e4788034a92016da6aa4353268b98811b98bf4f97ce4488368cf1ac30109', body: "{\n  \"schema_version\": 1,\n  \"id\": \"rc_57eb493188fffb5c\",\n  \"description\": \"Minimized transfer-fee accounting bug: 1 unit at 1 bp (fee rounds up to 1) is credited as 1 but nothing arrives\",\n  \"scenario\": {\n    \"schema_version\": 1,\n    \"name\": \"noisy-min\",\n    \"seed\": 12,\n    \"target\": \"demo-escrow-vulnerable\",\n    \"mint\": {\n      \"decimals\": 0,\n      \"transfer_fee\": {\n        \"basis_points\": 1,\n        \"maximum_fee\": 1\n      }\n    },\n    \"initial_balance\": 1,\n    \"actions\": [\n      {\n        \"kind\": \"deposit\",\n        \"amount\": 1\n      }\n    ]\n  },\n  \"expect\": {\n    \"outcome\": \"invariant_violation\",\n    \"violated\": [\n      \"INV-ACCT-001\",\n      \"INV-SOLV-001\"\n    ]\n  }\n}\n" },
+};
+const caseFile = name => artifact(`${name}.json`, corpus[name].body);
+
+test('browses corpus cases and reports only recorded results', async ({ page }) => {
+  for (const item of Object.values(corpus)) expect(sha(item.body)).toBe(item.sha256);
+  const requests = await openEvidence(page);
+  await openFiles(page, 'corpus_case', caseFile('vulnerable'), caseFile('corrected'));
+  await expect(page.locator('#evidenceList .finding')).toHaveCount(2);
+  await expect(value(page, 'Case ID')).toHaveText('rc_887f80cfe420065b');
+  await expect(value(page, 'SHA-256 of file bytes')).toHaveText(corpus.corrected.sha256);
+  await expect(viewer(page)).toContainText('this page does not replay cases');
+  await openFiles(page, 'campaign', sampleFile('campaign-v1'));
+  await page.locator('#evidenceList .finding').filter({ hasText: 'corrected.json' }).getByRole('button', { name: 'Open' }).click();
+  await expect(value(page, 'Comparison')).toHaveText('MATCHES');
+  expect(requests).toEqual([]);
+});
+
+test('separates matching, differing and incomparable corpus results', async ({ page }) => {
+  await openEvidence(page);
+  const item = JSON.parse(corpus.corrected.body);
+  const campaign = JSON.parse(evidence.samples['campaign-v1'].body);
+  campaign.runs[0].scenario = item.scenario;
+  await openFiles(page, 'campaign', artifact('recorded.json', campaign));
+  await openFiles(page, 'corpus_case', caseFile('corrected'));
+  await expect(value(page, 'Comparison')).toHaveText('MATCHES');
+  await expect(value(page, 'Recorded violations')).toHaveText('None recorded');
+  await openFiles(page, 'corpus_case', artifact('expects-more.json', { ...item, expect: { outcome: 'invariant_violation', violated: ['INV-ACCT-001'] } }));
+  await expect(value(page, 'Comparison')).toHaveText('DIFFERS');
+  await openFiles(page, 'corpus_case', artifact('other-scenario.json', { ...item, scenario: { ...item.scenario, initial_balance: 2 } }));
+  await expect(value(page, 'Comparison')).toHaveText('NOT COMPARABLE');
+  await openFiles(page, 'corpus_case', artifact('bad-id.json', { ...item, id: 'rc_nope' }));
+  await expect(page.locator('#evidenceError')).toContainText('case id must be rc_');
+});
