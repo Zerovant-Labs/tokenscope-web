@@ -1182,50 +1182,112 @@ test('meets text contrast on the page, in results and in evidence', async ({ pag
   expect(await lowContrast(page)).toEqual([]);
 });
 
-/* ---- Known defects ---------------------------------------------------
-   Each is in web.html, which WEB21 does not claim. test.fail keeps the suite
-   green while the defect exists and fails it once the defect is fixed. */
-test('known defect: a slower earlier scan must not replace a later one', async ({ page }) => {
-  test.fail();
+/* ---- Request lifecycle ----------------------------------------------- */
+// Answers the first scan later than the second.
+async function outOfOrderScans(page) {
   let count = 0;
   await page.route('**/api/scan**', async route => {
     const mine = ++count;
     await new Promise(resolve => setTimeout(resolve, mine === 1 ? 500 : 20));
-    await route.fulfill({ json: { ...fixtures.scan, summary: `answer ${mine}` } });
+    await route.fulfill({ json: { ...fixtures.scan, summary: `answer ${mine}` } }).catch(() => {});
   });
+}
+
+test('a slower earlier scan cannot replace a later one', async ({ page }) => {
+  await outOfOrderScans(page);
   await page.goto('/');
   const chips = page.locator('button.chip[data-id]');
-  const address = await chips.nth(0).getAttribute('data-id');
-  const first = page.waitForResponse(response => response.url().includes(address));
+  const second = await chips.nth(1).getAttribute('data-id');
   await chips.nth(0).click();
   await chips.nth(1).click();
-  await first;
-  await expect(page.locator('#banner strong')).toHaveText('answer 2', { timeout: 1000 });
+  await expect(page.locator('#banner strong')).toHaveText('answer 2');
+  await page.waitForTimeout(700);
+  await expect(page.locator('#banner strong')).toHaveText('answer 2');
+  await expect(page.locator('#inputBox')).toHaveValue(second);
+  expect(new URL(page.url()).searchParams.get('input')).toBe(second);
+  await expect(scanButton(page)).toBeEnabled();
+  await expect(page.locator('#loadingBox')).toBeHidden();
 });
 
-test('known defect: custom IDL and spec uploads must be reachable by keyboard', async ({ page }) => {
-  test.fail();
+test('a batch run supersedes a pending scan and frees its control', async ({ page }) => {
+  await outOfOrderScans(page);
+  await serveBatch(page, fixtures.batch);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Attach Custom IDL' }).click();
-  await page.locator('#idlFileInput').focus();
-  await expect(page.locator('#idlFileInput')).toBeFocused({ timeout: 1000 });
+  await page.locator('button.chip[data-id]').first().click();
+  await page.getByRole('button', { name: 'Batch Spec (JSON)' }).click();
+  await page.getByRole('button', { name: 'Run Spec in SVM' }).click();
+  await expect(page.locator('#banner')).toContainText(fixtures.batch.output.target_id);
+  await page.waitForTimeout(700);
+  await expect(page.locator('#banner')).toContainText(fixtures.batch.output.target_id);
+  await expect(page.locator('#banner')).not.toContainText('answer 1');
+  await page.getByRole('button', { name: 'By Program ID' }).click();
+  await expect(scanButton(page)).toBeEnabled();
 });
 
-test('known defect: an unanswered scan must reach a timeout state', async ({ page }) => {
-  test.fail();
-  await page.clock.install();
-  await page.route('**/api/scan**', () => {});
+test('an invalid custom IDL error is not overwritten by a pending scan', async ({ page }) => {
+  await outOfOrderScans(page);
   await page.goto('/');
   await submitScan(page);
-  await page.clock.fastForward('10:00');
-  await expect(scanButton(page)).toBeEnabled({ timeout: 1000 });
+  await page.getByRole('button', { name: 'Attach Custom IDL' }).click();
+  await page.locator('#customIdlInput').fill('{');
+  await page.locator('button.chip[data-id]').first().click();
+  await page.waitForTimeout(700);
+  await expect(page.locator('#banner')).toContainText('Invalid Custom IDL JSON');
+  await expect(scanButton(page)).toBeEnabled();
 });
 
-test('known defect: loading and results must be announced to assistive technology', async ({ page }) => {
-  test.fail();
+for (const [name, pattern, start, control] of [
+  ['scan', '**/api/scan**', async page => submitScan(page), scanButton],
+  ['batch', '**/api/sbf-run', async page => {
+    await page.getByRole('button', { name: 'Batch Spec (JSON)' }).click();
+    await page.getByRole('button', { name: 'Run Spec in SVM' }).click();
+  }, page => page.getByRole('button', { name: 'Run Spec in SVM' })],
+]) {
+  test(`an unanswered ${name} times out after three minutes`, async ({ page }) => {
+    await page.clock.install();
+    await page.route(pattern, () => {});
+    await page.goto('/');
+    await start(page);
+    await page.clock.fastForward('02:59');
+    await expect(control(page)).toBeDisabled();
+    await page.clock.fastForward('00:02');
+    await expect(page.locator('#banner')).toContainText('No answer after 3 minutes');
+    await expect(page.locator('#loadingBox')).toBeHidden();
+    await expect(control(page)).toBeEnabled();
+  });
+}
+
+test('announces waiting, results and errors in a live region', async ({ page }) => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/scan**', async route => {
+    await held;
+    await route.fulfill({ json: fixtures.scan });
+  });
   await page.goto('/');
-  await expect(page.locator('#loadingBox[role="status"], #loadingBox[aria-live]')).toHaveCount(1, { timeout: 1000 });
-  await expect(page.locator('#banner[role="status"], #banner[aria-live]')).toHaveCount(1, { timeout: 1000 });
+  const status = page.locator('#announcer[role="status"]');
+  await expect(status).toBeEmpty();
+  await submitScan(page);
+  await expect(status).toHaveText('Request sent. Waiting for the server.');
+  release();
+  await expect(status).toContainText('Result ready.');
+  await expect(status).toContainText(fixtures.scan.summary);
+  await page.locator('#customIdlInput').evaluate(el => { el.value = '{'; });
+  await scanButton(page).click();
+  await expect(status).toContainText('Error. Invalid Custom IDL JSON');
+});
+
+test('opens both uploads from the keyboard', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Attach Custom IDL' }).click();
+  for (const [id, key] of [['#idlFileInput', 'Enter'], ['#specFileInput', 'Space']]) {
+    if (id === '#specFileInput') await page.getByRole('button', { name: 'Batch Spec (JSON)' }).click();
+    await page.locator(id).focus();
+    await expect(page.locator(id)).toBeFocused();
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press(key);
+    await chooser;
+  }
 });
 
 /* ---- V16 regression matrix ------------------------------------------ */
