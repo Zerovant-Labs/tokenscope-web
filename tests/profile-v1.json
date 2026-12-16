@@ -1,0 +1,109 @@
+{
+  "source_revision": "df4d6e09471a72a64b0621bd55d1bf4a126cff58",
+  "declaration": "{\n  \"kind\": \"compatibility_profile\",\n  \"schema_version\": 1,\n  \"profile\": {\"id\": \"synthetic-custody\", \"version\": \"1\"},\n  \"target\": {\n    \"target_id\": \"synthetic-target\",\n    \"program_id\": \"synthetic-program\",\n    \"elf_sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n  },\n  \"runtime\": {\n    \"name\": \"synthetic-runtime\",\n    \"version\": \"1\",\n    \"dependency_lock_sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n  },\n  \"issuer_policy\": {\n    \"declaration\": {\"id\": \"synthetic-issuer\", \"version\": \"1\"},\n    \"sha256\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n  },\n  \"scope\": {\n    \"kind\": \"campaign\",\n    \"observation_model\": \"generic\",\n    \"scenario_ids\": [\"sc_0123456789abcdef\"]\n  },\n  \"exclusions\": [\n    {\"subject\": \"batch transfers\", \"reason\": \"This scope covers single transfers.\"}\n  ],\n  \"validity\": {\"not_before\": 1700000000, \"expires_at\": 1900000000},\n  \"required_properties\": [\n    {\n      \"property\": {\n        \"producer_namespace\": \"campaign_registry\",\n        \"property_id\": \"INV-CUST-001\",\n        \"definition_version\": \"synthetic-catalog/1\"\n      },\n      \"positions\": [0],\n      \"allow_inapplicable\": false\n    }\n  ]\n}",
+  "issuerPolicy": {
+    "sha256": "7bd654edd59c15a8359a772e5d0116dadf549e8fe878ecd0918a9b4be9e7c8e6",
+    "body": "{\n  \"kind\": \"issuer_policy_profile\",\n  \"schema_version\": 1,\n  \"profile\": {\"id\": \"synthetic-issuer-policy\", \"version\": \"1\"},\n  \"issuer_policy\": {\n    \"declaration\": {\"id\": \"synthetic-issuer\", \"version\": \"1\"},\n    \"sha256\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n  },\n  \"declared_extensions\": [\n    {\"extension\": \"TransferFeeConfig\", \"stance\": \"required\"},\n    {\"extension\": \"Pausable\", \"stance\": \"permitted\"},\n    {\"extension\": \"PermanentDelegate\", \"stance\": \"prohibited\"}\n  ],\n  \"unlisted_extensions\": \"prohibited\",\n  \"prerequisites\": [\n    {\"id\": \"elf-identity\", \"statement\": \"The assessed program binary hash is among the supported versions.\"}\n  ],\n  \"supported_versions\": {\n    \"program_elf_sha256\": [\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\n    \"runtimes\": [{\"name\": \"synthetic-runtime\", \"versions\": [\"1\"]}]\n  },\n  \"assessment_scope\": {\n    \"kind\": \"campaign\",\n    \"observation_model\": \"generic\",\n    \"scenario_ids\": [\"sc_0123456789abcdef\"]\n  },\n  \"exclusions\": [\n    {\"subject\": \"batch transfers\", \"reason\": \"This scope covers single transfers.\"}\n  ],\n  \"validity\": {\"not_before\": 1700000000, \"expires_at\": 1900000000},\n  \"required_checks\": [\n    {\n      \"property\": {\n        \"producer_namespace\": \"campaign_registry\",\n        \"property_id\": \"INV-CUST-001\",\n        \"definition_version\": \"synthetic-catalog/1\"\n      },\n      \"positions\": [0],\n      \"allow_inapplicable\": false\n    }\n  ]\n}"
+  },
+  "catalog": {
+    "kind": "campaign_property_catalog",
+    "schema_version": 1,
+    "campaign_id": "cp_0123456789abcdef",
+    "target": "synthetic-target",
+    "source_campaign_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "runs": [
+      {
+        "run_position": 0,
+        "scenario_id": "sc_0123456789abcdef",
+        "outcome": "pass",
+        "trace": {
+          "state": "observed",
+          "value": null
+        },
+        "evidence_gap": null,
+        "findings": [],
+        "properties": {
+          "state": "observed",
+          "value": [
+            {
+              "property": {
+                "producer_namespace": "campaign_registry",
+                "property_id": "INV-CUST-001",
+                "definition_version": "synthetic-catalog/1"
+              },
+              "preconditions": [],
+              "expected": {
+                "state": "unknown"
+              },
+              "allow_inapplicable": false,
+              "counts": {
+                "required": 3,
+                "observed": 2,
+                "held": 1,
+                "violated": 0,
+                "inapplicable": 1,
+                "missing": 1,
+                "unknown": 0,
+                "excluded": 0
+              },
+              "positions": [
+                {
+                  "step_index": 0,
+                  "observation": {
+                    "state": "observed",
+                    "value": null
+                  },
+                  "applicability": "applicable",
+                  "outcome": {
+                    "status": "held"
+                  },
+                  "absence_reason": null,
+                  "excluded": false
+                },
+                {
+                  "step_index": 1,
+                  "observation": {
+                    "state": "observed",
+                    "value": null
+                  },
+                  "applicability": "inapplicable",
+                  "outcome": {
+                    "status": "inapplicable",
+                    "reason": "mock precondition unmet"
+                  },
+                  "absence_reason": null,
+                  "excluded": false
+                },
+                {
+                  "step_index": 2,
+                  "observation": {
+                    "state": "missing"
+                  },
+                  "applicability": "unknown",
+                  "outcome": {
+                    "status": "missing"
+                  },
+                  "absence_reason": "observation_missing",
+                  "excluded": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "run_position": 1,
+        "scenario_id": "sc_fedcba9876543210",
+        "outcome": "setup_error",
+        "trace": {
+          "state": "absent"
+        },
+        "evidence_gap": "setup_trace_absent",
+        "findings": [],
+        "properties": {
+          "state": "unavailable"
+        }
+      }
+    ]
+  }
+}

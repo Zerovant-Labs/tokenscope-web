@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 
 const fixtures = JSON.parse(await readFile(new URL('./http-v1.json', import.meta.url), 'utf8'));
 const evidence = JSON.parse(await readFile(new URL('./evidence-v1.json', import.meta.url), 'utf8'));
+const profiles = JSON.parse(await readFile(new URL('./profile-v1.json', import.meta.url), 'utf8'));
 const pageAsset = await readFile(new URL('../dist/web.html', import.meta.url));
 const batchSpec = {
   config: { target_id: fixtures.batch.output.target_id, program_id: fixtures.batch.program_id },
@@ -586,4 +587,43 @@ test('details findings by stable identity without inferring exploitability', asy
   await expect(viewer(page).getByRole('row', { name: /vault_amount .* 0 980/ })).toBeVisible();
   await openFiles(page, 'campaign', sampleFile('campaign-v1'));
   await expect(viewer(page)).toContainText('does not show that every property was checked');
+});
+
+test('shows versioned declarations without turning them into results', async ({ page }) => {
+  expect(createHash('sha256').update(profiles.issuerPolicy.body).digest('hex')).toBe(profiles.issuerPolicy.sha256);
+  const requests = await openEvidence(page);
+  await openFiles(page, 'compatibility_profile', artifact('profile.json', profiles.declaration));
+  await expect(value(page, 'Profile')).toHaveText('synthetic-custody@1');
+  await expect(value(page, 'Runtime')).toHaveText('synthetic-runtime 1');
+  await expect(value(page, 'Expires (exclusive)')).toHaveText('2030-03-17T17:46:40.000Z');
+  await expect(viewer(page)).toContainText('batch transfers: This scope covers single transfers.');
+  await expect(viewer(page)).toContainText('It is not a result.');
+  await openFiles(page, 'issuer_policy_profile', artifact('policy.json', profiles.issuerPolicy.body));
+  await expect(viewer(page)).toContainText('PermanentDelegate: prohibited');
+  await expect(viewer(page)).toContainText('not a result');
+  expect(requests).toEqual([]);
+});
+
+test('reports required property status with reasons and missing evidence', async ({ page }) => {
+  await openEvidence(page);
+  await openFiles(page, 'campaign_property_catalog', artifact('catalog.json', profiles.catalog));
+  await viewer(page).getByText(/^Run 0 ·/).click();
+  await expect(viewer(page)).toContainText('required 3, observed 2, held 1, violated 0, inapplicable 1, missing 1, unknown 0, excluded 0');
+  await expect(viewer(page)).toContainText('mock precondition unmet');
+  await expect(viewer(page)).toContainText('observation_missing · observation missing');
+  await viewer(page).getByText(/^Run 1 ·/).click();
+  await expect(viewer(page)).toContainText('missing evidence: setup_trace_absent');
+  const broken = structuredClone(profiles.catalog);
+  broken.runs[0].properties.value[0].counts.held = 3;
+  await openFiles(page, 'campaign_property_catalog', artifact('broken.json', broken));
+  await expect(page.locator('#evidenceError')).toContainText('counts do not add up to required');
+});
+
+test('lists the pinned extension matrix on request', async ({ page }) => {
+  await page.goto('/');
+  await page.getByText('All 28 extensions').click();
+  await expect(page.locator('#matrix tbody tr')).toHaveCount(25);
+  await page.locator('#matrix').getByRole('button').click();
+  await expect(page.locator('#matrix tbody tr')).toHaveCount(28);
+  await expect(page.locator('#matrix')).toContainText('PermissionedBurnUnsupported');
 });

@@ -592,6 +592,9 @@ footer {
 							<option value="report">Campaign report</option>
 							<option value="redacted_campaign_report">Redacted report</option>
 							<option value="batch">Batch result</option>
+							<option value="compatibility_profile">PROFILE-1 declaration</option>
+							<option value="issuer_policy_profile">Issuer policy profile</option>
+							<option value="campaign_property_catalog">Property catalog</option>
 						</select>
 					</label>
 					<label class="tab-btn">Open saved files <input id="evidenceFile" type="file" multiple accept=".json,application/json"></label>
@@ -637,6 +640,7 @@ footer {
 					<h4>Token-2022 behavior exercised by Framework tests</h4>
 					<p>Transfer fees, freeze and thaw, default account state, pausable mints, CPI Guard, permanent delegate, multisig authorities, required memos, and transfer hooks (fixture hook only).</p>
 					<p>Confidential transfers are unsupported. These tests describe the tool, not your program.</p>
+					<div id="matrix"></div>
 					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/df4d6e09471a72a64b0621bd55d1bf4a126cff58/docs/supported-extensions.md" target="_blank" rel="noopener">Extension matrix</a>
 				</article>
 				<article class="tile">
@@ -1569,9 +1573,66 @@ function checkTrace(trace, at) {
 	}
 }
 
+const isDigest = (v, at) => need(/^[0-9a-f]{64}$/.test(v), `${at} must be a lowercase SHA-256`);
+// Fields shared by PROFILE-1 declarations and issuer policy profiles.
+function checkDeclaration(d, scope, required) {
+	check(d.profile, 'id:s version:s', 'profile');
+	check(d.issuer_policy, 'declaration:o sha256:s', 'issuer_policy');
+	check(scope, 'kind:s scenario_ids:a? spec_sha256:s?', 'scope');
+	check(d.validity, 'not_before:u expires_at:u', 'validity');
+	each(d.exclusions, 'subject:s reason:s', 'exclusions');
+	need(required.length, 'required properties must be declared');
+	required.forEach((r, i) => {
+		check(r, 'property:o positions:a allow_inapplicable:b', `required[${i}]`);
+		check(r.property, 'producer_namespace:s property_id:s definition_version:s', `required[${i}].property`);
+	});
+}
+const COUNTS = ['held', 'violated', 'inapplicable', 'missing', 'unknown'];
+function checkCatalog(d) {
+	check(d, 'campaign_id:s target:s source_campaign_sha256:s runs:a', 'catalog');
+	d.runs.forEach((run, i) => {
+		const at = `runs[${i}]`;
+		check(run, 'run_position:u scenario_id:s outcome:s trace:o properties:o evidence_gap:s?', at);
+		each(run.properties.value, 'property:o counts:o positions:a', at);
+		(run.properties.value || []).forEach(x => {
+			check(x.counts, `required:u observed:u excluded:u ${COUNTS.map(k => `${k}:u`).join(' ')}`, `${at}.counts`);
+			need(COUNTS.reduce((n, k) => n + Number(x.counts[k]), 0) === Number(x.counts.required), `${at}.counts do not add up to required`);
+			each(x.positions, 'step_index:u applicability:s outcome:o observation:o', `${at}.positions`);
+		});
+	});
+}
+
 // tagged: the document must declare this kind. legacy: may omit its version.
 // ids: identity fields shown for the kind.
 const READERS = {
+	compatibility_profile: {
+		tagged: true, ids: [],
+		check(d) {
+			check(d, 'profile:o target:o runtime:o issuer_policy:o scope:o exclusions:a validity:o required_properties:a', 'profile');
+			checkDeclaration(d, d.scope, d.required_properties);
+			check(d.target, 'target_id:s program_id:s elf_sha256:s', 'target');
+			check(d.runtime, 'name:s version:s dependency_lock_sha256:s', 'runtime');
+			isDigest(d.target.elf_sha256, 'target.elf_sha256');
+			isDigest(d.runtime.dependency_lock_sha256, 'runtime.dependency_lock_sha256');
+			isDigest(d.issuer_policy.sha256, 'issuer_policy.sha256');
+		}
+	},
+	issuer_policy_profile: {
+		tagged: true, ids: [],
+		check(d) {
+			check(d, 'profile:o issuer_policy:o declared_extensions:a unlisted_extensions:s prerequisites:a supported_versions:o assessment_scope:o exclusions:a validity:o required_checks:a', 'policy');
+			checkDeclaration(d, d.assessment_scope, d.required_checks);
+			each(d.declared_extensions, 'extension:s stance:s', 'declared_extensions');
+			each(d.prerequisites, 'id:s statement:s', 'prerequisites');
+			check(d.supported_versions, 'program_elf_sha256:a runtimes:a', 'supported_versions');
+			each(d.supported_versions.runtimes, 'name:s versions:a', 'runtimes');
+		}
+	},
+	campaign_property_catalog: {
+		tagged: true,
+		ids: [['campaign_id', 'Campaign ID'], ['target', 'Target'], ['source_campaign_sha256', 'Source campaign SHA-256']],
+		check: checkCatalog
+	},
 	campaign: {
 		ids: [['id', 'Campaign ID'], ['target', 'Target'], ['seed', 'Seed']],
 		check(d) {
@@ -1829,7 +1890,55 @@ function runsNode(entry) {
 	];
 }
 
+/* ---- Properties and compatibility --------------------------------- */
+const when = seconds => Number(seconds) < 8e12 ? new Date(Number(seconds) * 1000).toISOString() : `Unix second ${seconds}`;
+const validityNow = v => Date.now() / 1000 < Number(v.not_before) ? 'Not yet valid'
+	: Date.now() / 1000 >= Number(v.expires_at) ? 'Expired' : 'Within its validity window';
+
+function declarationNode(d) {
+	const scope = d.scope || d.assessment_scope;
+	const t = d.target, r = d.runtime, v = d.validity;
+	const card = sectionNode({ title: 'Declared Scope', rows: [
+		observed('Profile', `${d.profile.id}@${d.profile.version}`),
+		...(t ? [observed('Target', t.target_id), observed('Program', t.program_id), observed('Program ELF SHA-256', t.elf_sha256),
+			observed('Runtime', `${r.name} ${r.version}`), observed('Runtime lock SHA-256', r.dependency_lock_sha256)] : []),
+		observed('Issuer policy', `${d.issuer_policy.declaration.id}@${d.issuer_policy.declaration.version}`),
+		observed('Issuer policy SHA-256', d.issuer_policy.sha256),
+		observed('Observation scope', toJson(scope, 0)),
+		observed('Valid from', when(v.not_before)),
+		observed('Expires (exclusive)', when(v.expires_at)),
+		observed('Validity now', validityNow(v))
+	] });
+	lines(card, 'Required properties', d.required_properties || d.required_checks, q =>
+		`${q.property.producer_namespace} ${q.property.property_id} (${q.property.definition_version}) · positions ${q.positions.join(', ')}${q.allow_inapplicable ? ' · inapplicable allowed' : ''}`);
+	lines(card, 'Exclusions', d.exclusions, x => `${x.subject}: ${x.reason}`);
+	lines(card, 'Declared extensions', d.declared_extensions, x => `${x.extension}: ${x.stance}`);
+	if (d.unlisted_extensions) card.append(note(`Unlisted extensions: ${d.unlisted_extensions}. A stance is a declaration, not a result.`));
+	lines(card, 'Prerequisites', d.prerequisites, x => `${x.id}: ${x.statement}`);
+	if (d.supported_versions) lines(card, 'Supported versions', d.supported_versions.runtimes, x => `${x.name}: ${x.versions.join(', ')}`);
+	return card;
+}
+
+function catalogNode(d) {
+	const card = cardNode('Required Property Status');
+	group(card, 'Runs', d.runs, run => lazyDetails(
+		`Run ${run.run_position} · ${run.scenario_id} · ${run.outcome} · ${run.properties.state === 'observed' ? `${run.properties.value.length} required` : `requirements ${run.properties.state}`}`,
+		body => {
+			const detail = cardNode('Run Coverage', note(`Trace ${run.trace.state}${run.evidence_gap ? ` · missing evidence: ${run.evidence_gap}` : ''}`));
+			group(detail, 'Properties', run.properties.value, x => {
+				const item = fromHtml(`<div class="finding"><div class="finding-title">${esc(`${x.property.property_id} (${x.property.definition_version})`)}</div><div class="finding-msg">${esc(['required', 'observed', ...COUNTS, 'excluded'].map(k => `${k} ${x.counts[k]}`).join(', '))}</div></div>`);
+				lines(item, 'Positions', x.positions, at => `step ${at.step_index}: ${at.applicability}, ${at.outcome.status} ${at.outcome.reason || at.outcome.observed || ''} ${at.absence_reason || ''} · observation ${at.observation.state}`);
+				return item;
+			});
+			body.append(detail);
+		}));
+	return card;
+}
+
 const VIEWS = {
+	compatibility_profile: entry => [declarationNode(entry.data), note('A declaration states what to assess. It is not a result.'), originalNode(entry)],
+	issuer_policy_profile: entry => [declarationNode(entry.data), originalNode(entry)],
+	campaign_property_catalog: entry => [catalogNode(entry.data), originalNode(entry)],
 	campaign: entry => [totalsNode(entry.data), ...runsNode(entry), originalNode(entry)],
 	report: entry => [totalsNode(entry.data), note('A report carries run summaries. Traces stay in its source campaign.'), ...runsNode(entry), originalNode(entry)],
 	redacted_campaign_report: entry => [totalsNode(entry.data), note('Quantities, identities and logs were withheld by the producer.'), ...runsNode(entry), originalNode(entry)],
@@ -1852,6 +1961,8 @@ function showEntry(entry) {
 }
 function summaryText(entry) {
 	const d = entry.data;
+	if (d.profile) return `${d.profile.id}@${d.profile.version}`;
+	if (entry.kind === 'campaign_property_catalog') return `${d.campaign_id} · ${d.target} · ${d.runs.length} run(s)`;
 	if (entry.kind === 'batch') return `${d.target_id} · ${d.steps.length} step(s), ${d.findings.length} finding(s)`;
 	const outcomes = {};
 	d.runs.forEach(r => { outcomes[r.outcome] = (outcomes[r.outcome] || 0) + 1; });
@@ -1899,6 +2010,13 @@ document.getElementById('evidenceFile').addEventListener('change', async e => {
 	if (last) showEntry(last);
 	else evidenceView.replaceChildren();
 });
+
+// X25 inventory in ExtensionType order at Framework df4d6e0; "-" is unsupported.
+const EXTENSIONS = 'TransferFeeConfig TransferFeeAmount MintCloseAuthority -ConfidentialTransferMint -ConfidentialTransferAccount DefaultAccountState ImmutableOwner MemoTransfer NonTransferable InterestBearingConfig CpiGuard PermanentDelegate NonTransferableAccount TransferHook TransferHookAccount -ConfidentialTransferFeeConfig -ConfidentialTransferFeeAmount MetadataPointer -TokenMetadata GroupPointer -TokenGroup GroupMemberPointer -TokenGroupMember -ConfidentialMintBurn ScaledUiAmount Pausable PausableAccount -PermissionedBurn'.split(' ');
+document.getElementById('matrix').append(lazyDetails('All 28 extensions, version df4d6e0', body => {
+	body.append(tableNode(['Extension', 'Disposition'], EXTENSIONS, x => x[0] === '-' ? [x.slice(1), 'Unsupported'] : [x, 'Supported']),
+		note('Supported covers only the tested behavior. X26: InterestBearingConfig with ScaledUiAmount, and TransferFeeConfig with ConfidentialTransferMint, are prohibited; NonTransferable with ConfidentialTransferMint is inconclusive; most larger combinations are untested.'));
+}));
 
 form.addEventListener('submit', e => {
 	e.preventDefault();
