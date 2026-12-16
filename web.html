@@ -1570,7 +1570,13 @@ function checkTrace(trace, at) {
 	if (required) {
 		check(required, 'properties:a', `${at}.required_property_evidence`);
 		each(required.properties, 'property_id:s definition_version:s positions:a', `${at}.required_property_evidence.properties`);
-		required.properties.forEach(prop => each(prop.positions, 'step_index:u outcome:o', `${at}.positions`));
+		check(required, 'producer_namespace:s profile_id:s profile_version:s observation_sha256:s', `${at}.required_property_evidence`);
+		need(required.producer_namespace === 'campaign_registry', `${at}: unknown property namespace`);
+		each(required.properties, 'preconditions:a allow_inapplicable:b expected:s?', `${at}.required_property_evidence.properties`);
+		required.properties.forEach(prop => {
+			each(prop.positions, 'step_index:u outcome:o', `${at}.positions`);
+			prop.positions.forEach(x => need(COUNTS.includes(x.outcome.status), `${at}: unknown position status`));
+		});
 	}
 }
 
@@ -1589,16 +1595,31 @@ function checkDeclaration(d, scope, required) {
 	});
 }
 const COUNTS = ['held', 'violated', 'inapplicable', 'missing', 'unknown'];
+function stable(v) {
+	if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+	if (v === null || typeof v !== 'object') return toJson(v, 0);
+	return `{${Object.keys(v).sort().map(k => `${k}:${stable(v[k])}`).join(',')}}`;
+}
+const catalogTally = x => tallyPositions(x.positions.map(pos => ({ status: pos.outcome.status, excluded: pos.excluded })), true);
 function checkCatalog(d) {
 	check(d, 'campaign_id:s target:s source_campaign_sha256:s runs:a', 'catalog');
 	d.runs.forEach((run, i) => {
 		const at = `runs[${i}]`;
 		check(run, 'run_position:u scenario_id:s outcome:s trace:o properties:o evidence_gap:s?', at);
 		each(run.properties.value, 'property:o counts:o positions:a', at);
+		need(!run.evidence_gap || run.properties.state !== 'observed', `${at}: properties are reported despite ${run.evidence_gap}`);
 		(run.properties.value || []).forEach(x => {
 			check(x.counts, `required:u observed:u excluded:u ${COUNTS.map(k => `${k}:u`).join(' ')}`, `${at}.counts`);
 			need(COUNTS.reduce((n, k) => n + Number(x.counts[k]), 0) === Number(x.counts.required), `${at}.counts do not add up to required`);
-			each(x.positions, 'step_index:u applicability:s outcome:o observation:o', `${at}.positions`);
+			each(x.positions, 'step_index:u applicability:s outcome:o observation:o excluded:b', `${at}.positions`);
+			check(x, 'allow_inapplicable:b', `${at}.properties`);
+			x.positions.forEach(pos => need(COUNTS.includes(pos.outcome.status)
+				&& (!pos.excluded || (pos.outcome.status === 'inapplicable' && x.allow_inapplicable && (pos.outcome.reason || '').trim())),
+				`${at}: a position status or exclusion is not permitted`));
+			const listed = catalogTally(x);
+			need(x.positions.length === Number(x.counts.required) && listed.counts.excluded === Number(x.counts.excluded)
+				&& COUNTS.every(k => x.positions.filter(pos => pos.outcome.status === k).length === Number(x.counts[k])),
+				`${at}.counts disagree with its positions`);
 		});
 	});
 }
@@ -1622,6 +1643,22 @@ function expectedDisposition(profile, a) {
 	return evidence === 'violated' ? 'failed' : evidence === 'unsupported' || evidence === 'untested' ? evidence : 'inconclusive';
 }
 
+// Whether an accompanying catalog can support a satisfied result for the declared scope.
+function catalogSupports(profile, catalog) {
+	let held = 0;
+	const complete = (profile.scope.scenario_ids || []).every(id => {
+		const runs = catalog.runs.filter(run => run.scenario_id === id);
+		return runs.length > 0 && runs.every(run => run.properties.state === 'observed' && profile.required_properties.every(required => {
+			const x = run.properties.value.find(v => stable(v.property) === stable(required.property));
+			if (!x || stable(x.positions.map(p => Number(p.step_index)).sort()) !== stable(required.positions.map(Number).sort())) return false;
+			const t = catalogTally(x);
+			held += t.counts.held;
+			return t.complete && !t.counts.violated && (required.allow_inapplicable || !t.counts.excluded);
+		}));
+	});
+	return complete && held > 0;
+}
+
 // tagged: the document must declare this kind. legacy: may omit its version.
 // ids: identity fields shown for the kind.
 const READERS = {
@@ -1637,7 +1674,10 @@ const READERS = {
 			check(a.scope, 'target:s runtime:s issuer_policy:s scope:s', 'assessment.scope');
 			need(a.profile.id === d.profile.profile.id && a.profile.version === d.profile.profile.version, 'assessment names another profile revision');
 			need(a.disposition === expectedDisposition(d.profile, a), 'disposition does not follow from the declaration and evidence');
-			if (d.catalog) checkCatalog(d.catalog);
+			if (d.catalog) {
+				checkCatalog(d.catalog);
+				need(a.evidence.value !== 'satisfied' || catalogSupports(d.profile, d.catalog), 'the property catalog does not support a satisfied result');
+			}
 		}
 	},
 	compatibility_profile: {
@@ -1678,6 +1718,9 @@ const READERS = {
 				each(run.findings, FINDING, `${at}.findings`);
 				if (matchedTrace(run)) checkTrace(run.trace, `${at}.trace`);
 			});
+		},
+		async verify(d) {
+			for (const run of d.runs) if (matchedTrace(run)) await bindLedger(run.trace);
 		}
 	},
 	report: {
@@ -1740,10 +1783,12 @@ async function openSource(kind, file) {
 		data = parseJson(text);
 	} catch (_) { need(false, 'not valid UTF-8 JSON'); }
 	readSource(kind, data);
-	const digest = crypto.subtle
-		? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
-		: '';
-	return { kind, data, text, digest, name: file.name };
+	if (READERS[kind].verify) await READERS[kind].verify(data);
+	return { kind, data, text, digest: await digestOf(bytes), name: file.name };
+}
+async function digestOf(bytes) {
+	if (!crypto.subtle) return '';
+	return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
 }
 
 const evidenceView = document.getElementById('evidenceView');
@@ -1774,6 +1819,189 @@ function campaignTotals(d) {
 		invariant_violations: count('invariant_violation') + count('suspected_vulnerability'),
 		setup_errors: count('setup_error'), findings: d.runs.reduce((n, r) => n + r.findings.length, 0) };
 }
+/* ---- Required-property evidence (PROPERTY-1) ----------------------
+	 The producer binds a ledger to its observations with a SHA-256 over the
+	 typed trace (Framework df4d6e0). It is recomputed here from the same
+	 fields; a verdict that cannot be tied to them is never shown as held. */
+const ACTIONS = { deposit: 'amount', withdraw: '', freeze_depositor: '', thaw_depositor: '', unauthorized_withdraw: '', pause: '',
+	resume: '', enable_cpi_guard: '', disable_cpi_guard: '', thaw_vault: '', approve_delegate: 'amount', revoke_delegate: '',
+	delegate_transfer: 'amount', permanent_delegate_drain: 'amount', mismatched_deposit: 'mismatch amount',
+	mismatched_withdraw: 'mismatch', reinit_escrow: '', generic: 'slot amount~ expects_rejection~' };
+// "key" is required, "key?" is null when omitted, "key~" is skipped, "key=x" has a default.
+function typed(value, spec) {
+	const out = {};
+	for (const item of spec.split(' ').filter(Boolean)) {
+		const [name, fallback] = item.split('=');
+		const mode = name.slice(-1);
+		const key = mode === '?' || mode === '~' ? name.slice(0, -1) : name;
+		let v = value[key];
+		if (v === undefined && fallback !== undefined) v = JSON.parse(fallback);
+		if (v === undefined || v === null) {
+			if (mode === '~') continue;
+			need(mode === '?', `${key} is missing`);
+			v = null;
+		}
+		out[key] = v;
+	}
+	return out;
+}
+// Byte order of UTF-8 keys, as the producer's sorted maps use.
+function byBytes(a, b) {
+	const x = [...a[0]], y = [...b[0]];
+	for (let i = 0; i < x.length && i < y.length; i++) {
+		if (x[i] !== y[i]) return x[i].codePointAt(0) - y[i].codePointAt(0);
+	}
+	return x.length - y.length;
+}
+const sortedMap = object => new Map(Object.entries(object).sort(byBytes));
+// Free-form state values. Floating-point text cannot be reproduced, so it is refused.
+function freeValue(v) {
+	if (v === null || typeof v === 'string' || typeof v === 'boolean' || Number.isSafeInteger(v)) return v;
+	if (typeof v === 'bigint') {
+		need(v >= -(2n ** 63n) && v < 2n ** 64n, 'number out of range');
+		return v;
+	}
+	need(typeof v === 'object', 'number is not an integer');
+	if (Array.isArray(v)) return v.map(freeValue);
+	return new Map(Object.entries(v).sort(byBytes).map(([k, x]) => [k, freeValue(x)]));
+}
+function serial(v) {
+	if (typeof v === 'bigint') return String(v);
+	if (Array.isArray(v)) return `[${v.map(serial)}]`;
+	if (v && typeof v === 'object') {
+		const entries = v instanceof Map ? [...v] : Object.entries(v);
+		return `{${entries.map(([k, x]) => `${JSON.stringify(k)}:${serial(x)}`)}}`;
+	}
+	return JSON.stringify(v);
+}
+const typedSnapshot = v => typed(v, 'vault_amount vault_withheld? escrow_recorded depositor_balance destination_balance depositor_frozen attacker_balance vault_frozen=false mint_paused? source_cpi_guard=false delegate_allowance=0 hook_invocations? issuer_balance=0');
+const typedRaw = v => v && { accounts: v.accounts.map(a => typed(a, 'address owner lamports executable data_hex data_len')), total_lamports: v.total_lamports };
+function typedObservation(o) {
+	const out = {};
+	const list = (key, map) => { if (o[key] && o[key].length) out[key] = o[key].map(map); };
+	list('value_flows', f => typed(f, 'asset account role owner="" before after delta kind'));
+	list('state_deltas', d => ({ ...typed(d, 'var_name contract'), before: freeValue(d.before), after: freeValue(d.after) }));
+	list('privilege_changes', c => typed(c, 'subject action actor actor_role target detail'));
+	if (o.instruction_count !== undefined && o.instruction_count !== 1) out.instruction_count = o.instruction_count;
+	list('invocations', i => typed(i, 'program_id program_label depth succeeded'));
+	list('privilege_violations', x => x);
+	return out;
+}
+function typedStep(st) {
+	const spec = Object.hasOwn(ACTIONS, st.action.kind) ? ACTIONS[st.action.kind] : null;
+	need(spec !== null, 'unrecognized action');
+	const action = typed(st.action, `kind ${spec}`);
+	if (action.expects_rejection === false) delete action.expects_rejection;
+	const out = {
+		index: st.index, action, before: typedSnapshot(st.before), after: typedSnapshot(st.after),
+		status: typed(st.status, st.status.status === 'failed' ? 'status error' : 'status'),
+		logs: st.logs, compute_units: st.compute_units
+	};
+	if (st.raw_before) out.raw_before = typedRaw(st.raw_before);
+	if (st.raw_after) out.raw_after = typedRaw(st.raw_after);
+	if (st.observation) out.observation = typedObservation(st.observation);
+	return out;
+}
+function observationBytes(t) {
+	const p = t.provenance;
+	const provenance = p ? typed(p, 'program_elf_sha256 scenario_config_sha256 adapter_config_sha256~ runtime_dependency_lock_sha256') : null;
+	if (provenance) provenance.program_elf_sha256 = sortedMap(provenance.program_elf_sha256);
+	return new TextEncoder().encode(serial([t.schema_version, t.target, t.scenario_id, t.observation_model || 'escrow',
+		typedSnapshot(t.initial), t.accounts.map(a => typed(a, 'label address')), t.steps.map(typedStep),
+		typedRaw(t.raw_initial) || null, provenance]));
+}
+
+// Completeness and satisfaction, counted as the producer counts them.
+function assessProperty(property, steps) {
+	const resolved = property.expected !== undefined && property.expected !== null;
+	const positions = property.positions.map(x => {
+		let { status, reason, observed: seenValue } = x.outcome;
+		if (!(Number(x.step_index) < steps)) status = 'missing';
+		else if (!resolved && ['held', 'violated', 'inapplicable'].includes(status)) {
+			status = 'unknown';
+			reason = 'definition_unresolved';
+		}
+		const excluded = status === 'inapplicable' && property.allow_inapplicable && !!(reason || '').trim();
+		return { step: x.step_index, status, excluded, detail: reason || seenValue || '' };
+	});
+	return { id: `${property.property_id} (${property.definition_version})`, resolved, positions, ...tallyPositions(positions, resolved) };
+}
+function tallyPositions(positions, resolved) {
+	const count = test => positions.filter(test).length;
+	const counts = {
+		held: count(x => x.status === 'held'), violated: count(x => x.status === 'violated'),
+		excluded: count(x => x.excluded), refused: count(x => x.status === 'inapplicable' && !x.excluded),
+		missing: count(x => x.status === 'missing'), unknown: count(x => x.status === 'unknown')
+	};
+	const complete = resolved && positions.length > 0 && counts.held + counts.violated + counts.excluded === positions.length;
+	const satisfied = resolved && counts.violated ? false : complete && counts.held + counts.violated ? true : null;
+	return { counts, complete, satisfied };
+}
+const completeness = x => x.complete ? 'Complete' : 'Incomplete';
+const satisfaction = x => x.satisfied === true ? 'Satisfied' : x.satisfied === false ? 'Violated'
+	: x.complete ? 'Unknown: no applicable position' : 'Unknown';
+const countText = x => `required ${x.positions.length}: held ${x.counts.held}, violated ${x.counts.violated}, permitted exclusion ${x.counts.excluded}, inapplicable not permitted ${x.counts.refused}, missing ${x.counts.missing}, unknown ${x.counts.unknown}`;
+
+const ledgers = new WeakMap();
+async function bindLedger(trace) {
+	const ledger = trace.required_property_evidence;
+	if (!ledger) return;
+	const identities = new Set();
+	const blank = v => !v.trim();
+	const invalid = blank(ledger.profile_id) || blank(ledger.profile_version) || !ledger.properties.length
+		|| ledger.properties.some(p => {
+			const key = JSON.stringify([p.property_id, p.definition_version]);
+			const repeated = identities.has(key);
+			identities.add(key);
+			return repeated || blank(p.property_id) || blank(p.definition_version) || !p.positions.length
+				|| new Set(p.positions.map(x => String(x.step_index))).size !== p.positions.length;
+		});
+	let result;
+	if (invalid) result = { state: 'invalid', reason: 'the declaration has blank or repeated identities or positions' };
+	else if (!crypto.subtle) result = { state: 'unverifiable', reason: 'SHA-256 cannot be computed outside a secure context' };
+	else {
+		let digest = null;
+		try { digest = await digestOf(observationBytes(trace)); } catch (_) { /* reported below */ }
+		if (digest === null) {
+			result = { state: 'unverifiable', reason: 'the observations hold a field or value this page cannot serialize as the producer does' };
+		} else if (digest !== ledger.observation_sha256) {
+			result = { state: 'stale', reason: 'the recorded observation digest does not match these observations' };
+		} else {
+			const properties = ledger.properties.map(p => assessProperty(p, trace.steps.length));
+			const complete = properties.every(p => p.complete);
+			const applicable = properties.some(p => p.counts.held + p.counts.violated);
+			result = { state: 'verified', properties, complete, profile: `${ledger.profile_id}@${ledger.profile_version}`,
+				satisfied: properties.some(p => p.satisfied === false) ? false : complete && applicable ? true : null };
+		}
+	}
+	ledgers.set(trace, result);
+}
+function ledgerOf(trace) {
+	if (!trace || !trace.required_property_evidence) return { state: 'undeclared' };
+	return ledgers.get(trace) || { state: 'unverifiable', reason: 'the binding was not checked' };
+}
+const BINDING = { verified: 'Verified: the observation digest matches', stale: 'Invalid: stale or mismatched observations',
+	invalid: 'Invalid declaration', unverifiable: 'Unavailable: the binding cannot be checked', undeclared: 'No declaration recorded' };
+
+function requiredNode(trace) {
+	const l = ledgerOf(trace);
+	const title = 'Required Properties';
+	if (l.state !== 'verified') {
+		const value = l.state === 'undeclared' ? 'Unknown' : 'Unavailable';
+		return sectionNode({ title, rows: [observed('Evidence binding', BINDING[l.state]),
+			...(l.reason ? [observed('Binding reason', l.reason)] : []),
+			unknown('Completeness', value), unknown('Satisfaction', value)],
+		caption: l.state === 'undeclared' ? 'Without a declared required set, neither can be established.'
+			: 'Recorded verdicts are withheld because they cannot be tied to these observations.' });
+	}
+	const card = sectionNode({ title, rows: [observed('Evidence binding', BINDING.verified), observed('Declared profile', l.profile),
+		observed('Completeness', completeness(l)), observed('Satisfaction', satisfaction(l)),
+		...l.properties.map(p => observed(p.id, `${completeness(p)} · ${satisfaction(p)} · ${countText(p)}`))] });
+	l.properties.forEach(p => lines(card, `${p.id} positions`, p.positions, x =>
+		`step ${x.step}: ${x.excluded ? 'permitted exclusion' : x.status === 'inapplicable' ? 'inapplicable, not permitted' : x.status}${x.detail ? ` (${x.detail})` : ''}`));
+	return card;
+}
+
 /* ---- Campaign detail and scenarios -------------------------------- */
 // One shape for campaign, report and redacted runs. Unknown stays unknown.
 function runFacts(kind, run, position) {
@@ -1781,24 +2009,15 @@ function runFacts(kind, run, position) {
 	const applicable = (kind === 'campaign' ? trace && trace.has_applicable_verdicts : run.has_applicable_verdicts) ?? null;
 	const traceState = kind === 'redacted_campaign_report' ? run.trace : kind === 'report' ? 'unavailable'
 		: trace ? 'observed' : run.trace ? 'unavailable' : run.outcome === 'setup_error' ? 'absent' : 'missing';
+	// A run whose declared ledger cannot be tied to its observations is never held.
+	const bound = ['verified', 'undeclared'].includes(ledgerOf(trace).state);
 	const status = run.outcome === 'execution_failure' ? 'rejected' : run.outcome !== 'pass' ? 'failed'
-		: applicable === true ? 'held' : applicable === false ? 'untested' : 'unavailable';
+		: applicable === true && bound ? 'held' : applicable === false ? 'untested' : 'unavailable';
 	return { run, trace, position, applicable, traceState, status,
 		label: `Run ${position} · ${run.scenario_id ?? 'ID withheld'} · ${run.scenario?.name ?? run.name ?? 'name not available'} · ${run.outcome} · ${status}` };
 }
 const tally = (title, keys, values, caption) => sectionNode({ title, caption,
 	rows: keys.map(key => observed(key, values.filter(v => v === key).length)) });
-
-function propertyRows(facts) {
-	const required = facts.trace && facts.trace.required_property_evidence;
-	if (!required) return [unknown('Required properties', 'No declaration recorded; completeness is unknown')];
-	return required.properties.map(prop => {
-		const found = prop.positions.map(p => p.outcome.status);
-		const counts = ['held', 'violated', 'inapplicable', 'missing', 'unknown']
-			.map(k => `${k} ${found.filter(f => f === k).length}`).join(', ');
-		return observed(`${prop.property_id} (${prop.definition_version})`, `required ${found.length}: ${counts}`);
-	});
-}
 
 function scenarioNodes(facts) {
 	const sc = facts.run.scenario;
@@ -1846,7 +2065,8 @@ function traceNodes(trace) {
 /* ---- Finding detail ----------------------------------------------- */
 function findingDetail(f, facts) {
 	return lazyDetails(`${facts ? `Run ${facts.position} · ` : ''}${f.severity} · ${f.invariant_id} · ${f.class} · ${f.id}`, body => {
-		const required = facts && facts.trace && facts.trace.required_property_evidence;
+		const trace = facts && facts.trace;
+		const required = trace && ledgerOf(trace).state === 'verified' ? trace.required_property_evidence : null;
 		const property = required && required.properties.find(x => x.property_id === f.invariant_id);
 		const card = sectionNode({ title: 'Finding', rows: [
 			observed('Finding ID', f.id), observed('Property', f.invariant_id),
@@ -1878,15 +2098,28 @@ function runNodes(kind, facts) {
 		optional('Applicable verdicts', facts.applicable === null ? null : facts.applicable ? 'At least one' : 'None', 'Unknown'),
 		observed('Trace', facts.traceState),
 		kind === 'redacted_campaign_report' ? observed('Setup error', run.setup_error)
-			: run.setup_error ? observed('Setup error', run.setup_error) : absent('Setup error', 'None recorded'),
-		...(kind === 'campaign' ? propertyRows(facts) : [])
-	] });
+			: run.setup_error ? observed('Setup error', run.setup_error) : absent('Setup error', 'None recorded')
+	], caption: 'Status reflects the run outcome and applicability. It does not state required completeness or satisfaction.' });
+	if (kind === 'redacted_campaign_report') card.append(note('Recorded position statuses cannot be checked: the observations are withheld. Completeness and satisfaction are not established.'));
+	if (kind === 'report') card.append(note('A report carries no required-property evidence. Completeness and satisfaction are unknown.'));
 	lines(card, 'Finding IDs', run.finding_ids, id => id);
 	lines(card, 'Recorded steps', kind === 'redacted_campaign_report' ? run.steps : [],
 		(st, i) => `step ${i}: ${st.succeeded ? 'succeeded' : 'failed'} · logs ${st.logs} · error ${st.error}`);
 	lines(card, 'Required positions', run.required_positions,
 		p => `property ${p.property_index}, step ${p.step_index}: ${p.status} · observation ${p.observation}`);
-	return [...scenarioNodes(facts), card, ...traceNodes(facts.trace)];
+	return [...scenarioNodes(facts), card, ...(kind === 'campaign' ? [requiredNode(facts.trace)] : []), ...traceNodes(facts.trace)];
+}
+
+// Completeness and satisfaction are counted separately.
+function requiredTallies(runs) {
+	const ledger = runs.map(f => ledgerOf(f.trace));
+	const unproven = l => l.state === 'undeclared' ? 'undeclared' : 'unavailable';
+	return [
+		tally('Required Completeness', ['complete', 'incomplete', 'unavailable', 'undeclared'],
+			ledger.map(l => l.state === 'verified' ? completeness(l).toLowerCase() : unproven(l))),
+		tally('Required Satisfaction', ['satisfied', 'violated', 'unknown', 'unavailable', 'undeclared'],
+			ledger.map(l => l.state !== 'verified' ? unproven(l) : l.satisfied === null ? 'unknown' : l.satisfied ? 'satisfied' : 'violated'))
+	];
 }
 
 function runsNode(entry) {
@@ -1920,6 +2153,7 @@ function runsNode(entry) {
 	return [
 		tally('Status Counts', statuses, runs.map(f => f.status)),
 		tally('Trace Completeness', traces, runs.map(f => f.traceState)),
+		...(entry.kind === 'campaign' ? requiredTallies(runs) : []),
 		card,
 		findingsNode(entry.kind, entry.data, runs)
 	];
@@ -1955,13 +2189,14 @@ function declarationNode(d) {
 }
 
 function catalogNode(d) {
-	const card = cardNode('Required Property Status');
+	const card = cardNode('Required Property Status', note('This file carries no observations, so this page cannot recompute their digest. Statuses are as the producer recorded them.'));
 	group(card, 'Runs', d.runs, run => lazyDetails(
 		`Run ${run.run_position} · ${run.scenario_id} · ${run.outcome} · ${run.properties.state === 'observed' ? `${run.properties.value.length} required` : `requirements ${run.properties.state}`}`,
 		body => {
 			const detail = cardNode('Run Coverage', note(`Trace ${run.trace.state}${run.evidence_gap ? ` · missing evidence: ${run.evidence_gap}` : ''}`));
 			group(detail, 'Properties', run.properties.value, x => {
-				const item = fromHtml(`<div class="finding"><div class="finding-title">${esc(`${x.property.property_id} (${x.property.definition_version})`)}</div><div class="finding-msg">${esc(['required', 'observed', ...COUNTS, 'excluded'].map(k => `${k} ${x.counts[k]}`).join(', '))}</div></div>`);
+				const t = catalogTally(x);
+				const item = fromHtml(`<div class="finding"><div class="finding-title">${esc(`${x.property.property_id} (${x.property.definition_version})`)}</div><div class="finding-msg">${esc(`Completeness: ${completeness(t)} · Satisfaction: ${satisfaction(t)}`)}</div><div class="finding-msg">${esc(`${countText({ ...t, positions: x.positions })} · observed ${x.counts.observed}`)}</div></div>`);
 				lines(item, 'Positions', x.positions, at => `step ${at.step_index}: ${at.applicability}, ${at.outcome.status} ${at.outcome.reason || at.outcome.observed || ''} ${at.absence_reason || ''} · observation ${at.observation.state}`);
 				return item;
 			});
@@ -1985,7 +2220,7 @@ function reportNodes(d) {
 	card.querySelector('h3').after(fromHtml(`<div class="trace">${pill(a.disposition.toUpperCase(), tone)}</div>`));
 	if (validity !== 'Within its validity window') card.append(note(`${validity}. Do not treat this recorded disposition as current.`));
 	card.append(note('Digests are shown as recorded. This page does not re-evaluate the assessment or its sources.'));
-	return [card, declarationNode(d.profile), ...(d.catalog ? [catalogNode(d.catalog)] : [note('No property catalog accompanies this report.')])];
+	return [card, declarationNode(d.profile), ...(d.catalog ? [catalogNode(d.catalog)] : [note('No property catalog accompanies this report, so this page cannot check the disposition against property evidence.')])];
 }
 
 const VIEWS = {
