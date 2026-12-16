@@ -60,8 +60,8 @@ test('serves the generated page and exposes the initial scanner on mobile', asyn
     expect(response.headers()['content-type']).toContain('text/html');
     expect(await response.body()).toEqual(pageAsset);
   }
-  await expect(page).toHaveTitle('TokenScope Scanner — SVM Security Studio');
-  await expect(page.getByRole('heading', { name: 'Audit Any Program Live' })).toBeVisible();
+  await expect(page).toHaveTitle('TokenScope — Evidence-based testing for Solana programs');
+  await expect(page.getByRole('heading', { name: 'Program scanner' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Cluster', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Scan Program' })).toBeEnabled();
   await expect(page.locator('#resultsWrap')).toBeHidden();
@@ -214,4 +214,30 @@ test('delivers exact integer digits to the page', async ({ page }) => {
   const text = await page.evaluate(async () => (await fetch('/api/sbf-run', { method: 'POST' })).text());
   expect(text).toBe(fixtures.exactBatchBody);
   expect(text).toContain('18446744073709551615');
+});
+
+test('separates available capabilities from planned services', async ({ page }) => {
+  await page.goto('/');
+  const available = page.locator('#availableServices article');
+  const planned = page.locator('#plannedServices article');
+  await expect(available).toHaveCount(5);
+  await expect(planned).toHaveCount(4);
+  for (const tile of await available.all()) await expect(tile.getByText('Available', { exact: true })).toBeVisible();
+  for (const tile of await planned.all()) {
+    await expect(tile.getByText('Planned', { exact: true })).toBeVisible();
+    await expect(tile.getByText('Available', { exact: true })).toHaveCount(0);
+  }
+  await expect(page.locator('#plannedServices a, #plannedServices button')).toHaveCount(0);
+});
+
+test('backs every headline figure with a source and offers a public contact', async ({ page }) => {
+  await page.goto('/');
+  const figures = page.locator('.facts li');
+  await expect(figures).toHaveCount(4);
+  for (const figure of await figures.all()) {
+    await expect(figure.getByRole('link')).toHaveAttribute('href', /^https:\/\/github\.com\/Zerovant-Labs\//);
+  }
+  await expect(page.getByRole('link', { name: 'Open a project issue' }))
+    .toHaveAttribute('href', 'https://github.com/Zerovant-Labs/tokenscope/issues');
+  await expect(page.locator('body')).not.toContainText(/CAUGHT|SCORE 75|any program/i);
 });

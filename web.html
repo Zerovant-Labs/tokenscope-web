@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>TokenScope Scanner — SVM Security Studio</title>
-  <meta name="description" content="TokenScope executes un-mocked Solana SBF programs in Mollusk SVM to catch Token-2022 transfer-fee and policy vulnerabilities before deploy." />
+  <title>TokenScope — Evidence-based testing for Solana programs</title>
+  <meta name="description" content="TokenScope records how Solana SBF programs behave in a pinned local Mollusk SVM and reports scoped evidence for declared Token-2022 checks." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Cpath fill='%23ff8f5a' d='M23 0C24.6 13.8 32.2 21.4 46 23C32.2 24.6 24.6 32.2 23 46C21.4 32.2 13.8 24.6 0 23C13.8 21.4 21.4 13.8 23 0Z'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@200;400;500;600;700&family=Oswald:wght@500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
 
   <script>
     /* TokenScope ASCII Robot Camera-Eye Loader (fast, unclipped, once per session) */
@@ -536,6 +536,7 @@
       --red: #f87171;
       --amber: #fbbf24;
       --blue: #38bdf8;
+      --sans: Inter, system-ui, -apple-system, sans-serif;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
@@ -549,27 +550,26 @@
         radial-gradient(960px 440px at 50% -120px, rgba(255, 143, 90, 0.08), transparent 70%),
         var(--bg);
       color: var(--ink);
-      font-family: Inter, system-ui, -apple-system, sans-serif;
+      font-family: var(--sans);
       -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
+      overflow-x: clip;
       line-height: 1.5;
     }
 
     /* Fixed Top Bar */
     .topbar {
-      position: fixed;
+      position: sticky;
       top: 0;
-      left: 0;
-      right: 0;
       z-index: 40;
       background: var(--head);
       backdrop-filter: blur(14px);
       border-bottom: 1px solid rgba(243, 234, 216, 0.08);
       padding: 12px clamp(16px, 3vw, 40px);
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 8px 16px;
       opacity: 0;
       transform: translateY(-16px);
       transition: opacity 0.6s ease 0.15s, transform 0.6s cubic-bezier(.16,1,.3,1) 0.15s;
@@ -615,233 +615,32 @@
       color: var(--accent);
     }
 
-    /* Section 1: Compact Hero (UNIT/0 inspired editorial typography + 3 dossier cards) */
+    /* Landing */
+    section[id], main[id] { scroll-margin-top: 80px; }
     .hero {
-      position: relative;
-      z-index: 2;
-      min-height: 100svh;
-      width: 100%;
-      max-width: 1380px;
-      margin: 0 auto;
-      padding: clamp(68px, 8.5svh, 96px) clamp(16px, 3vw, 40px) clamp(24px, 3.5svh, 42px);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
+      max-width: 1200px; margin: 0 auto;
+      padding: clamp(3rem, 7vw, 6rem) 1.25rem clamp(2rem, 4vw, 3.5rem);
+      display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 2.5rem; align-items: center;
     }
-
-    .hero-sub {
-      display: inline-flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      font-family: var(--mono);
-      font-size: clamp(10px, 0.95vw, 12px);
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--muted);
-      text-align: center;
-      margin-bottom: clamp(8px, 1.2svh, 16px);
-      opacity: 0;
-      transition: opacity 0.6s ease 0.25s;
+    .eyebrow {
+      font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.1em;
+      text-transform: uppercase; color: var(--accent); margin-bottom: 0.9rem;
     }
-    html.eye-loaded .hero-sub { opacity: 1; }
-    .dot-live {
-      width: 7px; height: 7px; border-radius: 50%; background: var(--green);
-      box-shadow: 0 0 10px var(--green); display: inline-block; flex: none;
-    }
-
-    .word {
-      width: 100%;
-      text-align: center;
-      font-family: Anton, Oswald, Impact, sans-serif;
-      font-weight: 400;
-      text-transform: uppercase;
-      line-height: 0.94;
-      letter-spacing: 0.015em;
-      font-size: clamp(40px, min(11.8vw, 18.5svh), 156px);
-      color: var(--accent);
-      z-index: 1;
-      pointer-events: none;
-      white-space: nowrap;
-      text-shadow: 0 0 42px rgba(255, 143, 90, 0.14);
-      user-select: none;
-    }
-    .word span {
-      display: inline-block;
-      clip-path: inset(-5% 100% -5% 0);
-      transition: clip-path 0.45s cubic-bezier(.65, 0, .35, 1);
-    }
-    .word span:nth-child(1) { transition-delay: 0.00s; }
-    .word span:nth-child(2) { transition-delay: 0.04s; }
-    .word span:nth-child(3) { transition-delay: 0.08s; }
-    .word span:nth-child(4) { transition-delay: 0.12s; }
-    .word span:nth-child(5) { transition-delay: 0.16s; }
-    .word span:nth-child(6) { transition-delay: 0.20s; }
-    .word span:nth-child(7) { transition-delay: 0.24s; }
-    .word span:nth-child(8) { transition-delay: 0.28s; }
-    .word span:nth-child(9) { transition-delay: 0.32s; }
-    .word span:nth-child(10) { transition-delay: 0.36s; }
-    html.eye-loaded .word span { clip-path: inset(-5% -2% -5% 0); }
-    html.eye-static .word span { transition: none !important; clip-path: inset(-5% -2% -5% 0); }
-
-    /* Three Compact Tilted Crypto Editorial Covers overlapping bottom edge of TOKENSCOPE */
-    .covers {
-      position: relative;
-      z-index: 2;
-      width: 100%;
-      margin-top: clamp(-24px, -2.5svh, -8px);
-      display: flex;
-      justify-content: center;
-      align-items: flex-end;
-      gap: clamp(14px, 2.2vw, 34px);
-    }
-    .cover {
-      cursor: pointer;
-      position: relative;
-      flex: 0 0 auto;
-      width: clamp(190px, min(22.5vw, 33svh), 280px);
-      aspect-ratio: 872 / 1060;
-      transform-origin: 50% 50%;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.68);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      --drop: 42vh;
-      transform: translateY(var(--drop)) rotate(var(--tilt, 0deg));
-      opacity: 0;
-      transition: transform 0.85s cubic-bezier(.16, 1, .3, 1) var(--delay, 0.35s), opacity 0.6s ease var(--delay, 0.35s), filter 0.25s ease, box-shadow 0.25s ease;
-    }
-    .cover:hover {
-      filter: brightness(1.06);
-      box-shadow: 0 22px 54px rgba(255, 143, 90, 0.22);
-    }
-    html.eye-loaded .cover { --drop: 0px; opacity: 1; }
-    html.eye-static .cover { transition: none !important; --drop: 0px; opacity: 1; }
-
-    .cover.c-exploit {
-      --tilt: -5.5deg;
-      --delay: 0.36s;
-      z-index: 1;
-      background: linear-gradient(155deg, #f3ead8 0%, #dcd0ba 100%);
-      color: #0c0907;
-    }
-    .cover.c-scan {
-      --tilt: -1.5deg;
-      --delay: 0.46s;
-      z-index: 3;
-      transform: translateY(calc(var(--drop) - 10px)) rotate(var(--tilt));
-      background: linear-gradient(155deg, #ff7e42 0%, #df5017 100%);
-      color: #fff6ed;
-    }
-    .cover.c-audit {
-      --tilt: 5deg;
-      --delay: 0.56s;
-      z-index: 2;
-      background: radial-gradient(circle at 75% 28%, rgba(255, 143, 90, 0.32), transparent 55%), linear-gradient(160deg, #271a13 0%, #100b08 100%);
-      color: #f3ead8;
-    }
-
-    .cover-inner {
-      height: 100%;
-      width: 100%;
-      padding: clamp(12px, 1.4vw, 18px);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      position: relative;
-    }
-    .cover-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 6px;
-      font-family: var(--mono);
-      font-size: clamp(9px, 0.78vw, 11px);
-      font-weight: 700;
-      opacity: 0.86;
-    }
-    .cover-title {
-      font-family: Anton, Oswald, sans-serif;
-      font-size: clamp(28px, min(3.4vw, 4.8svh), 48px);
-      line-height: 0.9;
-      letter-spacing: -0.02em;
-      text-transform: uppercase;
-      margin-top: 4px;
-    }
-    .cover.c-exploit .cover-title {
-      background: linear-gradient(180deg, #1b1714 0%, #5a4c42 52%, #0c0907 100%);
-      -webkit-background-clip: text;
-      color: transparent;
-    }
-    .cover.c-scan .cover-title, .cover.c-audit .cover-title {
-      background: linear-gradient(180deg, #ffffff 0%, #ffd5be 60%, #ff8f5a 100%);
-      -webkit-background-clip: text;
-      color: transparent;
-    }
-    .cover-art {
-      position: relative;
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 0;
-    }
-    .cover-art svg {
-      width: 64%;
-      max-height: 100%;
-      height: auto;
-      opacity: 0.92;
-    }
-    .cover-lines {
-      font-family: Oswald, sans-serif;
-      font-weight: 700;
-      font-size: clamp(13px, min(1.3vw, 2svh), 18px);
-      line-height: 1;
-      text-transform: uppercase;
-      position: relative;
-      z-index: 2;
-    }
-    .cover-cta {
-      margin-top: 6px;
-      font-family: var(--mono);
-      font-size: clamp(8.5px, 0.72vw, 10px);
-      opacity: 0.85;
-      display: flex;
-      justify-content: space-between;
-      gap: 6px;
-      border-top: 1px solid currentColor;
-      padding-top: 6px;
-    }
-    .cover-cta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .cover-cta span:last-child { white-space: nowrap; }
-
+    .hero h1 { font-size: clamp(2.1rem, 4.6vw, 3.5rem); line-height: 1.08; letter-spacing: -0.025em; }
+    .lede { margin-top: 1.1rem; max-width: 60ch; color: #e4d9c8; font-size: 1.05rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 1.6rem; }
+    .btn { display: inline-block; padding: 11px 20px; border-radius: 8px; border: 1px solid var(--border); font-weight: 600; font-size: 0.92rem; }
+    .btn.solid { background: var(--accent); border-color: var(--accent); color: #0c0907; }
+    .btn:hover { border-color: var(--accent); }
+    .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .facts li { background: var(--surface-solid); padding: 16px; }
+    .facts b { display: block; font-size: 1.7rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .facts span { display: block; color: var(--muted); font-size: 0.8rem; }
+    a.src { color: var(--accent); font-family: var(--mono); font-size: 0.74rem; text-decoration: underline; text-underline-offset: 3px; }
+    @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } }
     @media (max-width: 767px) {
       .topbar { padding: 10px 14px; }
-      .logo span { font-size: 12px; letter-spacing: 0.08em; }
-      .nav { gap: 12px; font-size: 12px; }
-      .hero {
-        min-height: auto;
-        padding-top: 72px;
-        padding-bottom: 32px;
-        justify-content: flex-start;
-      }
-      .hero-sub { font-size: 9.5px; letter-spacing: 0.04em; margin-bottom: 10px; }
-      .word { font-size: clamp(32px, 12vw, 56px); margin-bottom: 16px; }
-      .covers {
-        margin-top: 0;
-        flex-wrap: wrap;
-        gap: 14px;
-      }
-      .cover {
-        width: min(74vw, 240px);
-        transform: translateY(var(--drop)) rotate(0deg) !important;
-      }
-      .cover.c-scan { transform: translateY(var(--drop)) !important; }
-      .cover-title { font-size: 32px; }
-      .cover-lines { font-size: 14px; }
+      .nav { gap: 14px; font-size: 12.5px; flex-wrap: wrap; }
     }
 
     /* Section Styling + UI Glow */
@@ -857,22 +656,16 @@
       padding: 0 1.25rem;
     }
 
-    .text-outline {
-      color: transparent;
-      -webkit-text-stroke: 1.5px var(--ink);
-    }
-
     /* Glow Scanner Shell */
     .scanner-header {
       max-width: 780px;
       margin-bottom: 1.75rem;
     }
     .scanner-header h2 {
-      font-family: Oswald, sans-serif;
-      font-weight: 600;
-      font-size: clamp(34px, 4.4vw, 62px);
-      line-height: 1;
-      text-transform: uppercase;
+      font-weight: 700;
+      font-size: clamp(1.7rem, 3vw, 2.4rem);
+      line-height: 1.15;
+      letter-spacing: -0.02em;
       margin-bottom: 0.75rem;
     }
     .scanner-header p {
@@ -930,7 +723,7 @@
       color: #0c0907;
       border-radius: 10px;
       padding: 13px 26px;
-      font-family: Oswald, sans-serif;
+      font-family: var(--sans);
       font-weight: 700;
       font-size: 1rem;
       letter-spacing: 0.06em;
@@ -1010,7 +803,7 @@
       background: rgba(12, 9, 7, 0.9); border: 1px solid var(--border); border-radius: 12px;
       box-shadow: 0 0 24px rgba(255, 143, 90, 0.12);
     }
-    .score-num { font-size: 2rem; font-weight: 700; font-family: Oswald, sans-serif; line-height: 1.05; }
+    .score-num { font-size: 2rem; font-weight: 700; font-family: var(--sans); line-height: 1.05; }
     .score-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-family: var(--mono); }
 
     .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
@@ -1027,7 +820,7 @@
       padding: 18px; display: flex; flex-direction: column; gap: 12px;
     }
     .card h3 {
-      margin: 0; font-family: Oswald, sans-serif; font-size: 1.15rem;
+      margin: 0; font-family: var(--sans); font-size: 1.15rem;
       letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink);
     }
     .kv { display: grid; grid-template-columns: 142px 1fr; gap: 7px 12px; font-size: 0.85rem; }
@@ -1083,92 +876,18 @@
     .muted { color: var(--muted); font-size: 0.86rem; }
     details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font-family: var(--mono); }
 
-    /* 4-Column Wipe Invariant Matrix + Extensions Grid */
-    .cols {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 2.2rem;
-      margin-top: 2.5rem;
-    }
-    @media (min-width: 768px) { .cols { grid-template-columns: repeat(2, 1fr); gap: 2.5rem 3.5rem; } }
-    @media (min-width: 1024px) { .cols { grid-template-columns: repeat(4, 1fr); } }
-
-    .col h3 {
-      font-family: Oswald, sans-serif;
-      font-weight: 600;
-      font-size: 1.65rem;
-      line-height: 1.15;
-      border-bottom: 1px solid var(--ink);
-      padding-bottom: 0.65rem;
-      margin-bottom: 0.8rem;
-      text-transform: uppercase;
-    }
-    .col li {
-      position: relative;
-      z-index: 5;
-      padding: 0.35rem 0;
-      font-size: 0.95rem;
-      color: var(--muted);
-    }
-    .col li::before {
-      content: "";
-      position: absolute;
-      left: -0.5rem;
-      right: -0.5rem;
-      bottom: 0.25rem;
-      top: 100%;
-      background: var(--ink);
-      transition: top 0.45s cubic-bezier(0, 0, .2, 1);
-      z-index: 0;
-    }
-    .col li:hover::before { top: 0.15rem; }
-    .col li div {
-      position: relative;
-      z-index: 2;
-      mix-blend-mode: difference;
-      color: var(--ink);
-    }
-
-    .ext-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
-      margin-top: 2.5rem;
-    }
-    .ext-item {
-      background: rgba(20, 15, 11, 0.72);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 16px;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }
-    .ext-item:hover {
-      border-color: var(--border-hot);
-      box-shadow: 0 0 24px -10px rgba(255, 143, 90, 0.28);
-    }
-    .ext-name {
-      font-family: Oswald, sans-serif;
-      font-size: 1.12rem;
-      text-transform: uppercase;
-      color: var(--ink);
-      letter-spacing: 0.02em;
-    }
-    .ext-desc {
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      color: var(--muted);
-      margin-top: 3px;
-    }
-
+    /* Catalog, scope and contact */
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-top: 1.25rem; }
+    .tile { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-solid); padding: 18px; display: flex; flex-direction: column; gap: 8px; }
+    .tile h4 { font-size: 1rem; line-height: 1.35; }
+    .tile p, .tile li { color: var(--muted); font-size: 0.88rem; }
+    .tile.planned { background: transparent; border-style: dashed; }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+    .group { margin-top: 2rem; font-size: 0.8rem; font-family: var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+    .ids { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); }
     footer {
-      position: relative;
-      z-index: 2;
-      padding: 2.5rem 1.25rem 3.5rem;
-      text-align: center;
-      color: var(--muted);
-      font-family: var(--mono);
-      font-size: 0.82rem;
-      border-top: 1px solid rgba(243, 234, 216, 0.08);
+      padding: 2rem 1.25rem 3rem; text-align: center; color: var(--muted);
+      font-family: var(--mono); font-size: 0.8rem; border-top: 1px solid rgba(243, 234, 216, 0.08);
     }
   </style>
 </head>
@@ -1181,86 +900,105 @@
       <span>TOKENSCOPE</span>
     </a>
     <nav class="nav" aria-label="Main">
-      <a href="#home" aria-current="page">Home</a>
+      <a href="#capabilities">Capabilities</a>
       <a href="#scanner">Scanner</a>
-      <a href="#invariants">Invariants</a>
+      <a href="#scope">Scope</a>
+      <a href="#contact">Contact</a>
     </nav>
   </header>
 
   <main id="home" class="hero">
-    <div class="hero-sub">
-      <span class="dot-live"></span>
-      <span>MOLLUSK SVM RUNTIME // REAL TOKEN-2022 BYTECODE AUDIT</span>
-    </div>
-
-    <h1 class="word" aria-label="TOKENSCOPE">
-      <span aria-hidden="true">T</span><span aria-hidden="true">O</span><span aria-hidden="true">K</span><span aria-hidden="true">E</span><span aria-hidden="true">N</span><span aria-hidden="true">S</span><span aria-hidden="true">C</span><span aria-hidden="true">O</span><span aria-hidden="true">P</span><span aria-hidden="true">E</span>
-    </h1>
-
-    <div class="covers">
-      <div class="cover c-exploit" role="button" tabindex="0" data-scan-id="BYNHabimxQiTqDbRwvjMxvdQsHZfEq2Em8A1BcMah258" data-scan-cluster="devnet" aria-label="Scan Devnet Vulnerable Escrow">
-        <div class="cover-inner">
-          <div class="cover-top"><span>ISSUE 01 // DEVNET</span><span>SCORE 75</span></div>
-          <div class="cover-title">FEE BUG</div>
-          <div class="cover-art">
-            <svg viewBox="0 0 200 200" fill="none">
-              <circle cx="100" cy="100" r="72" stroke="#0c0907" stroke-width="3" stroke-dasharray="6 4"/>
-              <rect x="44" y="54" width="112" height="92" rx="10" stroke="#0c0907" stroke-width="4"/>
-              <path d="M56 84H144" stroke="#0c0907" stroke-width="3"/>
-              <text x="100" y="114" text-anchor="middle" fill="#0c0907" font-family="monospace" font-weight="700" font-size="22">1000-&gt;980</text>
-              <text x="100" y="135" text-anchor="middle" fill="#b4410d" font-family="monospace" font-weight="700" font-size="13">-20 WITHHELD</text>
-            </svg>
-          </div>
-          <div>
-            <div class="cover-lines">CREDITED<br/>1000 / LOST<br/>20 IN VAULT</div>
-            <div class="cover-cta"><span>BYNHab...Mah258</span><span>AUDIT -&gt;</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="cover c-scan" role="button" tabindex="0" data-scroll="#scanner" aria-label="Open Live Program ID Scanner">
-        <div class="cover-inner">
-          <div class="cover-top"><span>ENGINE // LIVE SVM</span><span>UN-MOCKED</span></div>
-          <div class="cover-title">SCAN SVM</div>
-          <div class="cover-art">
-            <svg viewBox="0 0 200 200" fill="none">
-              <path d="M100 18C105 68 132 95 182 100C132 105 105 132 100 182C95 132 68 105 18 100C68 95 95 68 100 18Z" stroke="#fff6ed" stroke-width="3.5"/>
-              <circle cx="100" cy="100" r="34" stroke="#fff6ed" stroke-width="4"/>
-              <circle cx="100" cy="100" r="14" fill="#0c0907"/>
-            </svg>
-          </div>
-          <div>
-            <div class="cover-lines">PASTE ANY<br/>SOLANA ID<br/>CATCH BUGS</div>
-            <div class="cover-cta"><span>ANCHOR 0.30+ &amp; PINOCCHIO</span><span>SCANNER -&gt;</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="cover c-audit" role="button" tabindex="0" data-scan-id="LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn" data-scan-cluster="mainnet" aria-label="Scan Mainnet Meteora Locker">
-        <div class="cover-inner">
-          <div class="cover-top"><span>MAINNET // LOCKER</span><span>SCORE 75</span></div>
-          <div class="cover-title">CLAIM V2</div>
-          <div class="cover-art">
-            <svg viewBox="0 0 200 200" fill="none">
-              <polygon points="100,20 170,60 170,140 100,180 30,140 30,60" stroke="#ff8f5a" stroke-width="3"/>
-              <polygon points="100,45 148,72 148,128 100,155 52,128 52,72" stroke="#f3ead8" stroke-width="2" stroke-dasharray="4 4"/>
-              <text x="100" y="106" text-anchor="middle" fill="#ff8f5a" font-family="monospace" font-weight="700" font-size="16">T22-FEE</text>
-            </svg>
-          </div>
-          <div>
-            <div class="cover-lines">CAUGHT<br/>ON LIVE<br/>MAINNET</div>
-            <div class="cover-cta"><span>LocpQg...hQQqjn</span><span>AUDIT -&gt;</span></div>
-          </div>
-        </div>
+    <div>
+      <p class="eyebrow">TokenScope · Solana SBF testing</p>
+      <h1>Evidence for how your program handles <span style="white-space:nowrap">Token-2022</span></h1>
+      <p class="lede">TokenScope executes program bytecode in a pinned local Mollusk SVM with the bundled Token-2022 program, records account state and execution outcomes, and reports each applicable check with the scope it covers.</p>
+      <div class="actions">
+        <a class="btn solid" href="#scanner">Open the scanner</a>
+        <a class="btn" href="https://github.com/Zerovant-Labs/tokenscope" target="_blank" rel="noopener">View the source</a>
       </div>
     </div>
+    <ul class="facts" aria-label="Documented scope figures">
+      <li><b>6 + 7</b><span>core and extended campaign invariants</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/df4d6e09471a72a64b0621bd55d1bf4a126cff58/docs/invariants.md" target="_blank" rel="noopener">Invariant catalog</a></li>
+      <li><b>2%</b><span>transfer-fee configuration used by scanner comparisons</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/ca429554cfc4ffd270457cdb3877fe0850f3baea/docs/scanner.md" target="_blank" rel="noopener">Scanner notes</a></li>
+      <li><b>32 / 16 / 64</b><span>calls, setup calls and checks per web batch</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/c16361513074e8c3ea5c94d7800f0ef88317a436/docs/http-contract.md" target="_blank" rel="noopener">HTTP contract</a></li>
+      <li><b>3</b><span>cluster names: mainnet, devnet, testnet</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/c16361513074e8c3ea5c94d7800f0ef88317a436/docs/http-contract.md" target="_blank" rel="noopener">HTTP contract</a></li>
+    </ul>
   </main>
+
+  <section id="capabilities" class="stage">
+    <div class="container">
+      <div class="scanner-header">
+        <h2>Capability catalog</h2>
+        <p>What the product does today, where to use it, and what is only planned.</p>
+      </div>
+
+      <h3 class="group">Available in the product</h3>
+      <div class="cards" id="availableServices">
+          <article class="tile">
+            <h4>Program profile and metadata</h4>
+            <p>Resolves an address on a public cluster and reports loader, upgrade state, bytecode size and SHA-256, IDL summary and static bytecode references.</p>
+            <div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span><span class="pill purple">CLI</span></div>
+          </article>
+          <article class="tile">
+            <h4>Token-2022 transfer-fee comparisons</h4>
+            <p>For recognized IDLs and layouts, replays reachable instructions with a plain mint and a 2% fee mint and compares observed accounting.</p>
+            <div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span><span class="pill purple">CLI</span></div>
+          </article>
+          <article class="tile">
+            <h4>Declared batch checks</h4>
+            <p>Executes the calls in a batch specification and evaluates its checks, recording step status, value flows, logs and SARIF 2.1.0.</p>
+            <div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span><span class="pill purple">CLI</span></div>
+          </article>
+          <article class="tile">
+            <h4>Campaigns and regression</h4>
+            <p>Runs, replays, minimizes and stores invariant campaigns for the built-in escrow targets and registered generic specs.</p>
+            <div class="tags"><span class="pill green">Available</span><span class="pill purple">CLI</span></div>
+          </article>
+          <article class="tile">
+            <h4>Saved reports and terminal UI</h4>
+            <p>Renders saved campaigns as text, JSON, Markdown, JUnit or SARIF, with a terminal viewer.</p>
+            <div class="tags"><span class="pill green">Available</span><span class="pill purple">CLI</span></div>
+          </article>
+      </div>
+
+      <h3 class="group">Planned · not available</h3>
+      <div class="cards" id="plannedServices">
+          <article class="tile planned">
+            <h4>Saved evidence in the browser</h4>
+            <p>Read-only import of saved campaign, report and batch files.</p>
+            <div class="tags"><span class="pill amber">Planned</span></div>
+          </article>
+          <article class="tile planned">
+            <h4>Compatibility profiles</h4>
+            <p>Scoped dispositions for declared properties, with identity and validity.</p>
+            <div class="tags"><span class="pill amber">Planned</span></div>
+          </article>
+          <article class="tile planned">
+            <h4>Report comparison</h4>
+            <p>Differences between saved reports after checking that their inputs match.</p>
+            <div class="tags"><span class="pill amber">Planned</span></div>
+          </article>
+          <article class="tile planned">
+            <h4>Engagement workspace and monitoring</h4>
+            <p>No customer accounts, hosted assessment or monitoring service is offered.</p>
+            <div class="tags"><span class="pill amber">Planned</span></div>
+          </article>
+      </div>
+
+      <h3 class="group">How the evidence is kept honest</h3>
+      <div class="cards">
+        <article class="tile"><h4>The bytes are executed</h4><p>Comparisons and batches run the program's SBF bytes and the bundled Token-2022 program in a local SVM. Nothing is sent as a transaction to a cluster.</p></article>
+        <article class="tile"><h4>Unknown stays unknown</h4><p>An unreachable RPC, a skipped check or a missing field is shown as such. It is not counted as a pass.</p></article>
+        <article class="tile"><h4>Scope travels with results</h4><p>Every result applies to the recorded paths, input states and checks. A finding is an observed violation, not proof of exploitability.</p></article>
+      </div>
+    </div>
+  </section>
 
   <section id="scanner" class="stage">
     <div class="container">
       <div class="scanner-header">
-        <h2>Audit <span class="text-outline">Any Program</span> Live</h2>
-        <p>TokenScope fetches live <strong>SBF bytecode</strong> &amp; <strong>Anchor 0.30+ IDLs</strong> from Solana RPC, mounts them inside an isolated <strong>Mollusk SVM sandbox</strong>, and probes Token-2022 fee &amp; custody invariants.</p>
+        <h2>Program scanner</h2>
+        <p>Profiles a deployed program from read-only Solana RPC data and, where the IDL or layout is supported, runs transfer-fee comparisons in a local SVM. It uses the TokenScope server that serves this page.</p>
       </div>
 
       <div class="glow-panel">
@@ -1336,7 +1074,7 @@
           <div class="spinner"></div>
           <div>
             <strong>Fetching account, bytecode, and IDL from Solana RPC...</strong>
-            <div class="muted">Loading un-mocked SBF ELF into Mollusk SVM and executing Token-2022 transfer-fee scenarios.</div>
+            <div class="muted">When checks apply, the server runs the program bytes in a local Mollusk SVM.</div>
           </div>
         </div>
 
@@ -1358,93 +1096,71 @@
     </div>
   </section>
 
-  <section id="invariants" class="stage">
+  <section id="scope" class="stage">
     <div class="container">
       <div class="scanner-header">
-        <h2>13 <span class="text-outline">Invariant</span> Matrix</h2>
-        <p>Decoded straight from post-instruction <strong>on-chain account bytes</strong>, catching withheld fees, dilution, CPI leaks and zero-value truncation.</p>
+        <h2>Supported scope and limits</h2>
+        <p>Campaign invariants run in the command-line product. The web scanner runs transfer-fee comparisons only, and a batch evaluates only the checks its specification declares.</p>
       </div>
-
-      <div class="cols">
-        <div class="col">
-          <h3>Core Accounting</h3>
-          <ul>
-            <li><div>INV-ACCT-001 Balance Delta</div></li>
-            <li><div>INV-SOLV-001 Vault Solvency</div></li>
-            <li><div>INV-CONS-001 Fee Conservation</div></li>
+      <div class="cards">
+        <article class="tile">
+          <h4>Core campaign invariants</h4>
+          <ul class="ids">
+            <li>INV-ACCT-001 deposit credit</li>
+            <li>INV-SOLV-001 vault solvency</li>
+            <li>INV-ATOM-001 failure atomicity</li>
+            <li>INV-CONS-001 fee conservation</li>
+            <li>INV-AUTH-001 rejected adversarial operations</li>
+            <li>INV-CUST-001 authorized withdrawal</li>
           </ul>
-        </div>
-        <div class="col">
-          <h3>Atomic &amp; Auth</h3>
-          <ul>
-            <li><div>INV-ATOM-001 Rollback Check</div></li>
-            <li><div>INV-AUTH-001 Signer Bounds</div></li>
-            <li><div>INV-CUST-001 Custody Guard</div></li>
+        </article>
+        <article class="tile">
+          <h4>Extended invariants (<code>--extended</code>)</h4>
+          <ul class="ids">
+            <li>INV-ZERO-001 zero truncation</li>
+            <li>INV-DILUT-001 share dilution</li>
+            <li>INV-SYMM-001 symmetric clamps</li>
+            <li>INV-PAUSE-001 paused mint</li>
+            <li>INV-FREEZE-001 frozen account</li>
+            <li>INV-CPI-001 CPI Guard</li>
+            <li>INV-HOOK-001 transfer hook</li>
           </ul>
-        </div>
-        <div class="col">
-          <h3>DeFi Math</h3>
-          <ul>
-            <li><div>INV-ZERO-001 Dust Truncation</div></li>
-            <li><div>INV-DILUT-001 Share Dilution</div></li>
-            <li><div>INV-SYMM-001 Symmetric Clamps</div></li>
-          </ul>
-        </div>
-        <div class="col">
-          <h3>Token-2022 Policy</h3>
-          <ul>
-            <li><div>INV-PAUSE-001 Pausable Mint</div></li>
-            <li><div>INV-FREEZE-001 Frozen Guard</div></li>
-            <li><div>INV-CPI-001 &amp; INV-HOOK-001</div></li>
-          </ul>
-        </div>
-      </div>
-
-      <div class="ext-grid" aria-label="Supported Token-2022 Extensions">
-        <div class="ext-item"><div class="ext-name">Transfer Fee</div><div class="ext-desc">Epoch lag, withheld &amp; harvest accounting</div></div>
-        <div class="ext-item"><div class="ext-name">CPI Guard</div><div class="ext-desc">Owner-signed CPI transfer boundary</div></div>
-        <div class="ext-item"><div class="ext-name">Transfer Hook</div><div class="ext-desc">Extra account metas forwarding check</div></div>
-        <div class="ext-item"><div class="ext-name">Pausable Mint</div><div class="ext-desc">Mint halt &amp; atomic revert semantics</div></div>
-        <div class="ext-item"><div class="ext-name">Permanent Delegate</div><div class="ext-desc">Custody drain &amp; vault overwrite checks</div></div>
-        <div class="ext-item"><div class="ext-name">Default Frozen</div><div class="ext-desc">Initial account freeze gate probes</div></div>
-        <div class="ext-item"><div class="ext-name">Multisig Mint</div><div class="ext-desc">M-of-N signer &amp; lock verification</div></div>
-        <div class="ext-item"><div class="ext-name">Memo Transfer</div><div class="ext-desc">Required memo &amp; rollback behavior</div></div>
+        </article>
+        <article class="tile">
+          <h4>Token-2022 behavior exercised by Framework tests</h4>
+          <p>Transfer fees, freeze and thaw, default account state, pausable mints, CPI Guard, permanent delegate, multisig authorities, required memos, and transfer hooks (fixture hook only).</p>
+          <p>Confidential transfers are unsupported. These tests describe the tool, not your program.</p>
+          <a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/df4d6e09471a72a64b0621bd55d1bf4a126cff58/docs/supported-extensions.md" target="_blank" rel="noopener">Extension matrix</a>
+        </article>
+        <article class="tile">
+          <h4>Limits</h4>
+          <p>Scanner comparisons depend on a supported IDL or recognized layout and on the instructions that can be reached. A bytecode reference is a static observation, not proof of use. This is testing tooling, not an audit of your program.</p>
+          <a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/ca429554cfc4ffd270457cdb3877fe0850f3baea/docs/scanner.md" target="_blank" rel="noopener">Interpreting results</a>
+        </article>
       </div>
     </div>
   </section>
 
+  <section id="contact" class="stage">
+    <div class="container">
+      <div class="scanner-header">
+        <h2>Contact</h2>
+        <p>Questions about scope or fit start in the public tracker. No assessment service is offered through this page, and nothing here authorizes testing of a third party's program.</p>
+      </div>
+      <div class="actions">
+        <a class="btn solid" href="https://github.com/Zerovant-Labs/tokenscope/issues" target="_blank" rel="noopener">Open a project issue</a>
+        <a class="btn" href="https://github.com/Zerovant-Labs/tokenscope/security/policy" target="_blank" rel="noopener">Report a security issue</a>
+      </div>
+      <p class="muted" style="margin-top:12px">Issues are public. Do not include vulnerability details, keys or private program data.</p>
+    </div>
+  </section>
+
   <footer>
-    TokenScope v0.1.0 // Runs real SBF ELF bytecodes inside Mollusk SVM with mainnet Token-2022 binaries
+    TokenScope · Apache-2.0 · Results apply only to the recorded paths, inputs and checks
   </footer>
 
   <script>
-    /* 1. Responsive Title Fit (Guarantees full TOKENSCOPE fits any viewport width cleanly) */
-    (function () {
-      const word = document.querySelector('.word');
-      if (!word) return;
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-
-      function fitWord() {
-        const hero = document.querySelector('.hero');
-        const availW = Math.max(260, (hero ? hero.clientWidth : window.innerWidth) - 48);
-        const maxH = Math.min(window.innerHeight * 0.185, 152, availW * 0.22);
-        ctx.font = '400 100px Anton, Oswald, Impact, sans-serif';
-        const m = ctx.measureText('TOKENSCOPE');
-        const measuredW = Math.max(200, m.width + 20);
-        const byWidth = (availW / measuredW) * 100;
-        const size = Math.max(30, Math.min(maxH, byWidth));
-        word.style.fontSize = size.toFixed(1) + 'px';
-      }
-
-      if (document.fonts && document.fonts.load) {
-        document.fonts.load('100px Anton').then(fitWord).catch(fitWord);
-      }
-      fitWord();
-      window.addEventListener('resize', fitWord);
-    })();
-
-    /* 2. Live Scanner API Wiring (100% Real TokenScope Backend) */
+    /* Scanner API wiring */
     const form = document.getElementById('scanForm');
     const specForm = document.getElementById('specForm');
     const specEditor = document.getElementById('specEditor');
@@ -2029,27 +1745,6 @@
       form.classList.toggle('hidden', isSpec);
       specForm.classList.toggle('hidden', !isSpec);
     }
-
-    document.querySelectorAll('.cover').forEach(card => {
-      const activate = () => {
-        setScannerMode('id');
-        document.getElementById('scanner').scrollIntoView({ behavior: 'smooth' });
-        if (card.dataset.scanId) {
-          inputBox.value = card.dataset.scanId;
-          clusterSel.value = card.dataset.scanCluster || '';
-          runScan(card.dataset.scanId, clusterSel.value, profileOnly.checked);
-        } else {
-          setTimeout(() => inputBox.focus(), 450);
-        }
-      };
-      card.addEventListener('click', activate);
-      card.addEventListener('keydown', e => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          activate();
-        }
-      });
-    });
 
     document.querySelectorAll('.mode-btn').forEach(btn => {
       btn.addEventListener('click', () => {
