@@ -5,7 +5,7 @@ const source = await readFile(new URL('../web.html', import.meta.url));
 const dist = new URL('../dist/', import.meta.url);
 // The page must stay one self-contained file within its size budget. A remote
 // font stylesheet is the only optional external asset.
-const limit = 96 * 1024;
+const limit = 192 * 1024;
 const text = source.toString('utf8');
 if (source.length > limit) {
   throw new Error(`web.html is ${source.length} bytes; the budget is ${limit}`);

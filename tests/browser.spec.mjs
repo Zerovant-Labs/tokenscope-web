@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 
 const fixtures = JSON.parse(await readFile(new URL('./http-v1.json', import.meta.url), 'utf8'));
 const evidence = JSON.parse(await readFile(new URL('./evidence-v1.json', import.meta.url), 'utf8'));
+const profiles = JSON.parse(await readFile(new URL('./profile-v1.json', import.meta.url), 'utf8'));
 const pageAsset = await readFile(new URL('../dist/web.html', import.meta.url));
 const batchSpec = {
   config: { target_id: fixtures.batch.output.target_id, program_id: fixtures.batch.program_id },
@@ -221,8 +222,8 @@ test('separates available capabilities from planned services', async ({ page }) 
   await page.goto('/');
   const available = page.locator('#availableServices article');
   const planned = page.locator('#plannedServices article');
-  await expect(available).toHaveCount(6);
-  await expect(planned).toHaveCount(3);
+  await expect(available).toHaveCount(7);
+  await expect(planned).toHaveCount(2);
   for (const tile of await available.all()) await expect(tile.getByText('Available', { exact: true })).toBeVisible();
   for (const tile of await planned.all()) {
     await expect(tile.getByText('Planned', { exact: true })).toBeVisible();
@@ -586,4 +587,77 @@ test('details findings by stable identity without inferring exploitability', asy
   await expect(viewer(page).getByRole('row', { name: /vault_amount .* 0 980/ })).toBeVisible();
   await openFiles(page, 'campaign', sampleFile('campaign-v1'));
   await expect(viewer(page)).toContainText('does not show that every property was checked');
+});
+
+test('shows versioned declarations without turning them into results', async ({ page }) => {
+  expect(createHash('sha256').update(profiles.issuerPolicy.body).digest('hex')).toBe(profiles.issuerPolicy.sha256);
+  const requests = await openEvidence(page);
+  await openFiles(page, 'compatibility_profile', artifact('profile.json', profiles.declaration));
+  await expect(value(page, 'Profile')).toHaveText('synthetic-custody@1');
+  await expect(value(page, 'Runtime')).toHaveText('synthetic-runtime 1');
+  await expect(value(page, 'Expires (exclusive)')).toHaveText('2030-03-17T17:46:40.000Z');
+  await expect(viewer(page)).toContainText('batch transfers: This scope covers single transfers.');
+  await expect(viewer(page)).toContainText('It is not a result.');
+  await openFiles(page, 'issuer_policy_profile', artifact('policy.json', profiles.issuerPolicy.body));
+  await expect(viewer(page)).toContainText('PermanentDelegate: prohibited');
+  await expect(viewer(page)).toContainText('not a result');
+  expect(requests).toEqual([]);
+});
+
+test('reports required property status with reasons and missing evidence', async ({ page }) => {
+  await openEvidence(page);
+  await openFiles(page, 'campaign_property_catalog', artifact('catalog.json', profiles.catalog));
+  await viewer(page).getByText(/^Run 0 ·/).click();
+  await expect(viewer(page)).toContainText('required 3, observed 2, held 1, violated 0, inapplicable 1, missing 1, unknown 0, excluded 0');
+  await expect(viewer(page)).toContainText('mock precondition unmet');
+  await expect(viewer(page)).toContainText('observation_missing · observation missing');
+  await viewer(page).getByText(/^Run 1 ·/).click();
+  await expect(viewer(page)).toContainText('missing evidence: setup_trace_absent');
+  const broken = structuredClone(profiles.catalog);
+  broken.runs[0].properties.value[0].counts.held = 3;
+  await openFiles(page, 'campaign_property_catalog', artifact('broken.json', broken));
+  await expect(page.locator('#evidenceError')).toContainText('counts do not add up to required');
+});
+
+test('lists the pinned extension matrix on request', async ({ page }) => {
+  await page.goto('/');
+  await page.getByText('All 28 extensions').click();
+  await expect(page.locator('#matrix tbody tr')).toHaveCount(25);
+  await page.locator('#matrix').getByRole('button').click();
+  await expect(page.locator('#matrix tbody tr')).toHaveCount(28);
+  await expect(page.locator('#matrix')).toContainText('PermissionedBurnUnsupported');
+});
+
+const reportFile = (name, report = profiles.reports[name]) => artifact(`${name}.json`, report);
+
+test('presents all six scoped dispositions with identity and validity', async ({ page }) => {
+  const requests = await openEvidence(page);
+  await openFiles(page, 'compatibility_report', ...Object.keys(profiles.reports).map(name => reportFile(name)));
+  const list = page.locator('#evidenceList');
+  await expect(list).toContainText('verified 1 · restricted 1 · unsupported 1 · untested 1 · inconclusive 1 · failed 1');
+  for (const name of Object.keys(profiles.reports)) {
+    await list.locator('.finding').filter({ hasText: `${name}.json` }).getByRole('button', { name: 'Open' }).click();
+    await expect(value(page, 'Disposition')).toHaveText(name);
+    await expect(value(page, 'Runtime')).toHaveText('synthetic-runtime 1');
+    await expect(value(page, 'Program ELF SHA-256')).toHaveText('a'.repeat(64));
+    await expect(value(page, 'Validity now')).toHaveText('Within its validity window');
+    await expect(viewer(page)).toContainText('not a general safety statement');
+    await expect(viewer(page)).not.toContainText(/score|\/ ?100/i);
+  }
+  await expect(viewer(page)).toContainText('Required Property Status');
+  expect(requests).toEqual([]);
+});
+
+test('warns about expiry and rejects unsupported dispositions', async ({ page }) => {
+  await openEvidence(page);
+  const expired = structuredClone(profiles.reports.verified);
+  expired.profile.validity.expires_at = 1750000000;
+  expired.assessment.assessed_at = 1720000000;
+  await openFiles(page, 'compatibility_report', reportFile('expired', expired));
+  await expect(value(page, 'Validity now')).toHaveText('Expired');
+  await expect(viewer(page)).toContainText('Do not treat this recorded disposition as current.');
+  const overstated = structuredClone(profiles.reports.inconclusive);
+  overstated.assessment.disposition = 'verified';
+  await openFiles(page, 'compatibility_report', reportFile('overstated', overstated));
+  await expect(page.locator('#evidenceError')).toContainText('disposition does not follow');
 });
