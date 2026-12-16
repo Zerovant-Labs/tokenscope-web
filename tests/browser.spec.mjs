@@ -954,13 +954,15 @@ for (const [name, change, state, field] of [
   });
 }
 
-test('compares scoped reports by profile and runtime and flags stale ones', async ({ page }) => {
-  const expired = structuredClone(profiles.reports.failed);
-  expired.catalog = null;
+test('never compares compatibility reports, whose identity cannot be established', async ({ page }) => {
   const passed = structuredClone(profiles.reports.verified);
-  await compare(page, 'compatibility_report', passed, expired);
-  await expect(value(page, 'Eligibility')).toHaveText('eligible');
-  await expect(viewer(page).getByRole('row', { name: /disposition verified failed/ })).toBeVisible();
+  const failed = structuredClone(profiles.reports.failed);
+  failed.catalog = null;
+  await compare(page, 'compatibility_report', passed, failed);
+  await expect(value(page, 'Eligibility')).toHaveText('unavailable');
+  await expect(viewer(page)).toContainText('authoritative_identity is unavailable');
+  await expect(viewer(page)).toContainText('Measurements are not compared');
+  await expect(viewer(page).getByRole('table')).toHaveCount(0);
   const old = structuredClone(passed);
   old.profile.validity.expires_at = 1750000001;
   await compare(page, 'compatibility_report', passed, old);
@@ -1338,3 +1340,84 @@ for (const width of [320, 390, 768, 1280]) {
     await fits('extension matrix');
   });
 }
+
+/* ---- Comparison identity and evidence import ------------------------- */
+for (const [name, change, field] of [
+  ['a scenario ID that its scenario does not produce', (trace, data) => {
+    data.runs[0].scenario_id = trace.scenario_id = 'sc_0000000000000000';
+  }, 'scenario_id_binding'],
+  ['a scenario digest that does not match', trace => { trace.provenance.scenario_config_sha256 = 'c'.repeat(64); }, 'scenario_config_binding'],
+]) {
+  test(`does not compare campaigns with ${name}`, async ({ page }) => {
+    // Both sides agree with each other, so only recomputation can catch it.
+    const left = identifiedCampaign(change);
+    const right = identifiedCampaign((trace, data) => { change(trace, data); trace.steps[0].compute_units = 1; });
+    await compare(page, 'campaign', left, right);
+    await expect(value(page, 'Eligibility')).toHaveText('incompatible');
+    await expect(viewer(page)).toContainText(`${field} is incompatible`);
+    await expect(viewer(page).getByRole('table')).toHaveCount(0);
+  });
+}
+
+test('marks comparison unavailable when a scenario cannot be identified', async ({ page }) => {
+  const unknown = trace => { trace.steps[0].compute_units = 2; };
+  const withExtension = change => identifiedCampaign((trace, data) => {
+    data.runs[0].scenario.extensions = [{ kind: 'mock_extension' }];
+    change(trace);
+  });
+  await compare(page, 'campaign', withExtension(() => {}), withExtension(unknown));
+  await expect(value(page, 'Eligibility')).toHaveText('unavailable');
+  await expect(viewer(page)).toContainText('scenario_identity is unavailable');
+});
+
+test('does not match a corpus case whose ID or recorded scenario ID is not derived', async ({ page }) => {
+  await openEvidence(page);
+  const item = JSON.parse(corpus.corrected.body);
+  const campaign = JSON.parse(evidence.samples['campaign-v1'].body);
+  campaign.runs[0].scenario = item.scenario;
+  await openFiles(page, 'campaign', artifact('recorded.json', campaign));
+  const renamed = { ...item, scenario: { ...item.scenario, initial_balance: 2 } };
+  await openFiles(page, 'corpus_case', artifact('renamed.json', renamed));
+  await expect(value(page, 'Comparison')).toHaveText('NOT COMPARABLE');
+  await expect(viewer(page)).toContainText('The case ID does not match its scenario.');
+});
+
+test('gives every form control an accessible name', async ({ page }) => {
+  await page.goto('/');
+  for (const name of ['Program ID or explorer link', 'Cluster', 'Expected SHA-256']) {
+    await expect(page.getByLabel(name, { exact: true })).toHaveCount(1);
+  }
+  await page.getByRole('button', { name: 'Attach Custom IDL' }).click();
+  await expect(page.getByRole('textbox', { name: 'Custom IDL JSON' })).toBeVisible();
+  const unnamed = await page.evaluate(() => [...document.querySelectorAll('input, select, textarea')]
+    .filter(el => !el.getAttribute('aria-label') && !el.labels.length).map(el => el.id));
+  expect(unnamed).toEqual([]);
+});
+
+test('a slower earlier import cannot replace a later one', async ({ page }) => {
+  await openEvidence(page);
+  await page.evaluate(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    let held = true;
+    crypto.subtle.digest = async (...args) => {
+      if (held) { held = false; await new Promise(resolve => { window.releaseImport = resolve; }); }
+      return digest(...args);
+    };
+  });
+  await openFiles(page, 'campaign', sampleFile('campaign-v1'));
+  await openFiles(page, 'report', sampleFile('report-v1'));
+  await expect(value(page, 'Kind')).toHaveText('report');
+  await page.evaluate(() => window.releaseImport());
+  await expect(page.locator('#evidenceList .finding')).toHaveCount(2);
+  await expect(value(page, 'Kind')).toHaveText('report');
+});
+
+test('derives the producer scenario IDs and digests of the F01 campaigns', async ({ page }) => {
+  // legacy has three runs with fee mints; exact-amounts has a u64 seed and a generic action.
+  for (const name of ['campaign-v1', 'legacy', 'exact-amounts']) {
+    const left = evidence.samples[name].body;
+    await compare(page, 'campaign', left, `${left}\n`);
+    await expect(value(page, 'Eligibility')).toBeVisible();
+    await expect(viewer(page), name).not.toContainText(/scenario_identity|scenario_id_binding|scenario_config_binding/);
+  }
+});

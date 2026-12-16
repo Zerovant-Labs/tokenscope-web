@@ -494,7 +494,7 @@ footer {
 
 				<form id="scanForm">
 					<div class="search-row">
-						<input id="inputBox" type="text" placeholder="Paste Solana Program ID or Explorer / Solscan / SolanaFM link..." autocomplete="off" />
+						<input id="inputBox" type="text" aria-label="Program ID or explorer link" placeholder="Paste Solana Program ID or Explorer / Solscan / SolanaFM link..." autocomplete="off" />
 						<select id="clusterSel" aria-label="Cluster">
 							<option value="">Auto cluster</option>
 							<option value="mainnet">Mainnet</option>
@@ -528,7 +528,7 @@ footer {
 								<button type="button" class="tab-btn" id="clearIdlBtn" style="padding:4px 10px;font-size:0.78rem">Clear</button>
 							</div>
 						</div>
-						<textarea id="customIdlInput" class="code-box" style="min-height:120px" placeholder='{ "address": "...", "metadata": { "name": "...", "spec": "0.1.0" }, "instructions": [...] }'></textarea>
+						<textarea id="customIdlInput" aria-label="Custom IDL JSON" class="code-box" style="min-height:120px" placeholder='{ "address": "...", "metadata": { "name": "...", "spec": "0.1.0" }, "instructions": [...] }'></textarea>
 					</div>
 				</form>
 
@@ -1740,6 +1740,7 @@ const READERS = {
 	},
 	corpus_case: {
 		ids: [['id', 'Case ID']],
+		verify: d => bindScenario(d.scenario),
 		check(d) {
 			check(d, 'id:s description:s scenario:o expect:o extended:b? target_spec:s?', 'corpus case');
 			need(/^rc_[0-9a-f]{16}$/.test(d.id), 'case id must be rc_ followed by 16 lowercase hex digits');
@@ -1861,7 +1862,10 @@ const READERS = {
 			});
 		},
 		async verify(d) {
-			for (const run of d.runs) if (matchedTrace(run)) await bindLedger(run.trace);
+			for (const run of d.runs) {
+				await bindScenario(run.scenario);
+				if (matchedTrace(run)) await bindLedger(run.trace);
+			}
 		}
 	},
 	report: {
@@ -2082,11 +2086,43 @@ function typedObservation(o) {
 	list('privilege_violations', x => x);
 	return out;
 }
-function typedStep(st) {
-	const spec = Object.hasOwn(ACTIONS, st.action.kind) ? ACTIONS[st.action.kind] : null;
+function typedAction(value) {
+	const spec = Object.hasOwn(ACTIONS, value.kind) ? ACTIONS[value.kind] : null;
 	need(spec !== null, 'unrecognized action');
-	const action = typed(st.action, `kind ${spec}`);
+	const action = typed(value, `kind ${spec}`);
 	if (action.expects_rejection === false) delete action.expects_rejection;
+	return action;
+}
+// Scenario identity as the producer derives it from the serialized scenario.
+const EXTENSION_FIELDS = { default_account_state: 'kind frozen', pausable: 'kind', permanent_delegate: 'kind', transfer_hook: 'kind' };
+function typedScenario(value) {
+	const out = typed(value, 'schema_version name seed target mint');
+	const fee = value.mint.transfer_fee;
+	out.mint = { ...typed(value.mint, 'decimals'), transfer_fee: fee ? typed(fee, 'basis_points maximum_fee') : null };
+	if (value.extensions && value.extensions.length) {
+		out.extensions = value.extensions.map(x => {
+			need(Object.hasOwn(EXTENSION_FIELDS, x.kind), 'unrecognized extension');
+			return typed(x, EXTENSION_FIELDS[x.kind]);
+		});
+	}
+	Object.assign(out, typed(value, 'initial_balance'));
+	out.actions = value.actions.map(typedAction);
+	return out;
+}
+const scenarioIds = new WeakMap();
+async function bindScenario(value) {
+	if (!crypto.subtle) return;
+	try {
+		const out = typedScenario(value);
+		const encoder = new TextEncoder();
+		scenarioIds.set(value, {
+			id: `sc_${(await digestOf(encoder.encode(serial(out)))).slice(0, 16)}`,
+			config: await digestOf(encoder.encode(toJson(out, 2)))
+		});
+	} catch (_) { /* identity stays unestablished */ }
+}
+function typedStep(st) {
+	const action = typedAction(st.action);
 	const out = {
 		index: st.index, action, before: typedSnapshot(st.before), after: typedSnapshot(st.after),
 		status: typed(st.status, st.status.status === 'failed' ? 'status error' : 'status'),
@@ -2465,7 +2501,12 @@ function recordedRuns(d) {
 function corpusResult(d, { entry, run, position }) {
 	const violated = [...new Set(run.findings.map(f => f.invariant_id))].sort();
 	const expected = [...d.expect.violated].sort();
-	const state = !sameScenario(d.scenario, run.scenario) ? 'NOT COMPARABLE'
+	const mine = scenarioIds.get(d.scenario), theirs = scenarioIds.get(run.scenario);
+	const unproven = !mine || !theirs ? 'Scenario identity cannot be established here.'
+		: d.id !== `rc_${mine.id.slice(3)}` ? 'The case ID does not match its scenario.'
+		: run.scenario_id !== theirs.id ? 'The recorded scenario ID does not match its scenario.'
+		: !sameScenario(d.scenario, run.scenario) ? 'The recorded scenario differs from the case.' : '';
+	const state = unproven ? 'NOT COMPARABLE'
 		: run.outcome === d.expect.outcome && violated.join() === expected.join() ? 'MATCHES' : 'DIFFERS';
 	const provenance = matchedTrace(run) && run.trace.provenance;
 	return sectionNode({ title: 'Recorded Result', rows: [
@@ -2475,7 +2516,7 @@ function corpusResult(d, { entry, run, position }) {
 		observed('Recorded violations', violated.join(', ') || 'None recorded'),
 		...(provenance ? [observed('Recorded program ELF SHA-256', Object.values(provenance.program_elf_sha256 || {}).join(', ') || 'None'),
 			optional('Recorded runtime lock', provenance.runtime_dependency_lock_sha256)] : [unknown('Provenance', 'Not recorded')])
-	], caption: state === 'NOT COMPARABLE' ? 'The recorded scenario differs from the case, so the outcomes are not compared.' : '' });
+	], caption: unproven ? `${unproven} The outcomes are not compared.` : '' });
 }
 function corpusNodes(d) {
 	const card = sectionNode({ title: 'Corpus Case', rows: [
@@ -2484,7 +2525,7 @@ function corpusNodes(d) {
 		observed('Expected violations', d.expect.violated.join(', ') || 'None'),
 		observed('Catalog', d.extended ? 'Extended (13 invariants)' : 'Core'),
 		d.target_spec ? observed('Target spec path (not read)', d.target_spec) : absent('Target spec path', 'None recorded')
-	], caption: 'A case states an expected result. Its scenario identity is not recomputed by this page.' });
+	], caption: 'A case states an expected result.' });
 	const found = recordedRuns(d);
 	const results = found.length ? found.map(x => corpusResult(d, x))
 		: [cardNode('Recorded Result', note('No recorded result for this scenario is open. Open the campaign that ran it; this page does not replay cases.'))];
@@ -2530,7 +2571,9 @@ const VIEWS = {
 /* ---- Library: held in memory, cleared on reload ------------------- */
 const library = new Map();
 const evidenceList = document.getElementById('evidenceList');
+let shownView = 0;
 function showEntry(entry) {
+	shownView++;
 	evidenceView.replaceChildren(identityNode(entry), ...(entry ? VIEWS[entry.kind](entry) : []));
 }
 function summaryText(entry) {
@@ -2638,6 +2681,15 @@ function compareEvidence(left, right) {
 		a.runs.slice(0, b.runs.length).forEach((x, i) => {
 			const y = b.runs[i];
 			if (x.scenario_id !== y.scenario_id || stable(x.scenario) !== stable(y.scenario)) issue(i, 'scenario_scope', 'incompatible');
+			for (const run of [x, y]) {
+				const identity = scenarioIds.get(run.scenario);
+				if (!identity) issue(i, 'scenario_identity', 'unavailable');
+				else {
+					if (run.scenario_id !== identity.id) issue(i, 'scenario_id_binding', 'incompatible');
+					const recorded = run.trace && run.trace.provenance && hex64(run.trace.provenance.scenario_config_sha256);
+					if (recorded && recorded !== identity.config) issue(i, 'scenario_config_binding', 'incompatible');
+				}
+			}
 			if (!x.trace || !y.trace) return issue(i, 'trace', 'missing');
 			if (!matchedTrace(x) || !matchedTrace(y)) return issue(i, 'trace_schema', 'unavailable');
 			if (x.trace.target !== x.scenario.target || y.trace.target !== y.scenario.target) issue(i, 'trace_scope', 'incompatible');
@@ -2653,22 +2705,19 @@ function compareEvidence(left, right) {
 		for (const k of ['target', 'profile', 'runtime', 'issuer_policy', 'scope', 'required_properties', 'exclusions']) {
 			if (stable(l[k]) !== stable(r[k])) issue('', k, 'incompatible');
 		}
-		if ([a, b].some(d => Object.values(d.assessment.scope).some(v => v !== 'matched'))) issue('', 'scope_checks', 'unavailable');
+		// PROVENANCE-1 compares no compatibility reports, and a report file cannot
+		// prove the identity it states, so eligibility is never established.
+		issue('', 'authoritative_identity', 'unavailable');
 	}
 	const eligibility = RANK[Math.max(0, ...issues.map(x => RANK.indexOf(x.state)))];
 	if (eligibility === 'eligible') {
-		if (left.kind === 'campaign') {
-			a.runs.forEach((run, i) => {
-				const l = measures(run), r = measures(b.runs[i]);
-				for (const key of new Set([...l.keys(), ...r.keys()])) {
-					const [step, ...field] = key.split('|');
-					changed(i, step, field.join('|'), l.get(key) ?? 'missing', r.get(key) ?? 'missing');
-				}
-			});
-		} else {
-			for (const k of ['disposition', 'reason', 'assessed_at']) changed('', '', k, a.assessment[k], b.assessment[k]);
-			changed('', '', 'evidence', a.assessment.evidence.value ?? a.assessment.evidence.state, b.assessment.evidence.value ?? b.assessment.evidence.state);
-		}
+		a.runs.forEach((run, i) => {
+			const l = measures(run), r = measures(b.runs[i]);
+			for (const key of new Set([...l.keys(), ...r.keys()])) {
+				const [step, ...field] = key.split('|');
+				changed(i, step, field.join('|'), l.get(key) ?? 'missing', r.get(key) ?? 'missing');
+			}
+		});
 	}
 	return { eligibility, issues, differences };
 }
@@ -2681,7 +2730,7 @@ function comparisonNodes(left, right) {
 		observed('Right', `${right.name} · ${right.kind} · sha256 ${right.digest}`),
 		observed('Eligibility', result.eligibility),
 		observed('Freshness', stale.length ? `Stale: the declaration in ${stale.map(e => e.name).join(' and ')} is not currently valid` : 'Not established by saved data')
-	], caption: 'Property ledgers are checked against their observations; other content hashes are compared as recorded. Equal fields do not certify behavior or portability.' });
+	], caption: 'Ledger, scenario and configuration digests are recomputed; program, runtime and producer identities are as recorded. Equal fields do not certify behavior or portability.' });
 	const card = cardNode(`Differences (${result.differences.length})`);
 	if (result.eligibility !== 'eligible') card.append(note('Measurements are not compared because the inputs are not shown to be comparable.'));
 	else if (!result.differences.length) card.append(note('No differences in the compared fields of the eligible scope.'));
@@ -2696,7 +2745,10 @@ function compareControls() {
 	const row = fromHtml(`<div class="search-row"><select aria-label="Compare left">${options}</select><select aria-label="Compare right">${options}</select></div>`);
 	const [l, r] = row.querySelectorAll('select');
 	r.value = '1';
-	row.append(actionButton('Compare', () => evidenceView.replaceChildren(...comparisonNodes(entries[l.value], entries[r.value]))));
+	row.append(actionButton('Compare', () => {
+		shownView++;
+		evidenceView.replaceChildren(...comparisonNodes(entries[l.value], entries[r.value]));
+	}));
 	return [row];
 }
 
@@ -2727,6 +2779,7 @@ function showEvidenceError(message) {
 }
 document.getElementById('evidenceFile').addEventListener('change', async e => {
 	const kind = document.getElementById('evidenceKind').value;
+	const mine = ++shownView;
 	const errors = [];
 	let last;
 	for (const file of [...e.target.files]) {
@@ -2738,8 +2791,9 @@ document.getElementById('evidenceFile').addEventListener('change', async e => {
 		}
 	}
 	e.target.value = '';
-	showEvidenceError(errors.join(' | '));
 	renderLibrary();
+	if (mine !== shownView) return;
+	showEvidenceError(errors.join(' | '));
 	if (last) showEntry(last);
 	else evidenceView.replaceChildren();
 });
