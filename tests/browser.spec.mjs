@@ -484,3 +484,106 @@ test('keeps one entry per file and reports each rejected file', async ({ page })
   await expect(page.locator('#evidenceError')).toContainText('batch-v1.json: Invalid artifact: the declared kind');
   await expect(page.locator('#evidenceError')).toContainText('outcome.json: Invalid artifact: runs[0].outcome');
 });
+
+const openSample = async (page, kind, name) => {
+  await openEvidence(page);
+  await openFiles(page, kind, sampleFile(name));
+};
+const scenarios = page => viewer(page).locator('.card').filter({ has: page.getByRole('heading', { name: 'Scenarios' }) });
+const run = (page, index) => scenarios(page).locator('.items > details').nth(index);
+const value = (page, name) => viewer(page).locator(`[data-field="${name}"]`);
+
+test('filters ordered campaign runs and keeps unknown counts visible', async ({ page }) => {
+  await openSample(page, 'campaign', 'legacy');
+  for (const [name, count] of [['held', '0'], ['unavailable', '1'], ['failed', '2'], ['observed', '3'], ['redacted', '0']]) {
+    await expect(value(page, name).first()).toHaveText(count);
+  }
+  await expect(scenarios(page).locator('.items > details')).toHaveCount(3);
+  await page.getByLabel('Filter by status').selectOption('failed');
+  await expect(scenarios(page)).toContainText('2 of 3 run(s) shown, in source order');
+  await page.getByLabel('Filter by scenario').fill('control');
+  await expect(scenarios(page)).toContainText('0 of 3 run(s) shown');
+  await page.getByLabel('Filter by status').selectOption('');
+  await run(page, 0).locator('summary').first().click();
+  await expect(value(page, 'Scenario ID')).toHaveText('sc_18483a733e61e886');
+  await expect(value(page, 'Applicable verdicts')).toHaveText('Unknown');
+  await expect(value(page, 'Required properties')).toContainText('completeness is unknown');
+  await expect(value(page, 'Transfer fee')).toHaveText('None configured');
+});
+
+test('shows required property coverage and exact scenario quantities', async ({ page }) => {
+  await openSample(page, 'campaign', 'campaign-v1');
+  await run(page, 0).locator('summary').first().click();
+  await expect(value(page, 'INV-ACCT-001 (tokenscope-framework/escrow/v1)')).toHaveText('required 1: held 1, violated 0, inapplicable 0, missing 0, unknown 0');
+  await expect(value(page, 'Status').first()).toHaveText('held');
+  await openFiles(page, 'campaign', sampleFile('exact-amounts'));
+  await run(page, 0).locator('summary').first().click();
+  await expect(value(page, 'Scenario seed')).toHaveText('18446744073709551615');
+  await expect(run(page, 0)).toContainText('"amount":9007199254740993');
+});
+
+test('keeps redacted and report-only run evidence bounded', async ({ page }) => {
+  await openSample(page, 'redacted_campaign_report', 'missing');
+  await run(page, 2).locator('summary').first().click();
+  await expect(value(page, 'Setup error')).toHaveText('redacted');
+  await expect(value(page, 'Trace')).toHaveText('absent');
+  await openFiles(page, 'report', sampleFile('report-v1'));
+  await expect(value(page, 'unavailable').last()).toHaveText('1');
+  await expect(viewer(page)).toContainText('Traces stay in its source campaign.');
+});
+
+const openStep = async (page, index = 0) => {
+  await run(page, index).locator('summary').first().click();
+  await run(page, index).getByText(/^Step 0 ·/).click();
+};
+
+test('presents a saved escrow trace with its recorded snapshots', async ({ page }) => {
+  await openSample(page, 'campaign', 'campaign-v1');
+  await openStep(page);
+  await expect(viewer(page)).toContainText('Execution Trace (escrow observations)');
+  await expect(viewer(page).getByRole('row', { name: /^vault_withheld 0 1$/ })).toBeVisible();
+  await expect(viewer(page).getByRole('row', { name: /^mint_paused not recorded not recorded$/ })).toBeVisible();
+  await expect(viewer(page)).toContainText('Raw accounts before: not recorded.');
+  await viewer(page).getByText('SVM Runtime Logs (7)').click();
+  await expect(viewer(page).locator('pre.raw')).toContainText('invoke [2]');
+  await expect(viewer(page)).not.toContainText('Observed invocations');
+});
+
+test('reads generic observations without fabricating escrow metrics', async ({ page }) => {
+  await openSample(page, 'campaign', 'exact-amounts');
+  await openStep(page);
+  await expect(viewer(page)).toContainText('Execution Trace (generic observations)');
+  await expect(viewer(page)).toContainText('-170141183460469231731687303715884105727');
+  await expect(viewer(page)).toContainText('No privilege changes or invocations recorded.');
+  await expect(viewer(page)).not.toContainText(/Escrow field|vault_amount/);
+  await viewer(page).getByText('Raw accounts before (1)').click();
+  await expect(viewer(page)).toContainText('total 18446744073709551615 lamports');
+});
+
+test('keeps a missing trace distinct from an empty one', async ({ page }) => {
+  await openEvidence(page);
+  const campaign = JSON.parse(evidence.samples['campaign-v1'].body);
+  campaign.runs[0].trace = null;
+  await openFiles(page, 'campaign', artifact('untraced.json', campaign));
+  await run(page, 0).locator('summary').first().click();
+  await expect(value(page, 'Trace')).toHaveText('missing');
+  await expect(value(page, 'Required properties')).toContainText('completeness is unknown');
+  await expect(viewer(page)).not.toContainText('Execution Trace');
+});
+
+test('details findings by stable identity without inferring exploitability', async ({ page }) => {
+  await openSample(page, 'campaign', 'legacy');
+  const campaign = JSON.parse(evidence.samples.legacy.body);
+  const all = campaign.runs.flatMap(r => r.findings);
+  await expect(viewer(page).getByRole('heading', { name: `Findings (${all.length})` })).toBeVisible();
+  await viewer(page).getByText(all[0].id).click();
+  await expect(value(page, 'Finding ID')).toHaveText(all[0].id);
+  await expect(value(page, 'Property')).toHaveText(all[0].invariant_id);
+  await expect(value(page, 'Definition version')).toHaveText('Unknown');
+  await expect(value(page, 'Observed')).toHaveText(all[0].observed);
+  await expect(value(page, 'Review status')).toHaveText('Not recorded in this artifact');
+  await expect(viewer(page)).toContainText('not proof of exploitability');
+  await expect(viewer(page).getByRole('row', { name: /vault_amount .* 0 980/ })).toBeVisible();
+  await openFiles(page, 'campaign', sampleFile('campaign-v1'));
+  await expect(viewer(page)).toContainText('does not show that every property was checked');
+});
