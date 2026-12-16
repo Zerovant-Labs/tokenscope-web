@@ -36,7 +36,22 @@ The provider limits requests to 1 MiB and batches to 32 calls, 16 setup
 calls, and 64 checks. It resolves executable bytecode by program ID,
 ignores client-supplied ELF paths, and rejects extra local programs.
 Keep request bodies, response fields, and these limits aligned with the
+[product HTTP contract at the accepted composition](https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/http-contract.md).
+For history, the page was extracted against the
 [provider implementation at extraction](https://github.com/Zerovant-Labs/tokenscope/blob/fa7ab7eaa9c4ec49e2824dbb6528609cb955a835/crates/tokenscope-cli/src/serve.rs).
+
+## Deployment boundary
+
+The provider is a local tool. By default it has no authentication, allows any
+origin and serves the execution route. The
+[service boundary](https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/decisions/service-boundary.md)
+keeps `POST /api/sbf-run` off any listener an untrusted caller can reach; owner
+acceptance of that decision is pending. An operator can set the optional
+[access policy](https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/operations/service-access.md),
+which adds `401`, `403` and `429` denials without changing request or response
+shapes. The embedded page holds no token, so with a token set its own API calls
+receive `401`. The page shows the returned error. It does not authenticate
+users or separate tenants.
 
 ## Consumer fixture adapters
 
@@ -56,8 +71,10 @@ program.
 
 The SCAN-V1 samples are copied from
 [tokenscope-scan `ca42955`](https://github.com/Zerovant-Labs/tokenscope-scan/tree/ca429554cfc4ffd270457cdb3877fe0850f3baea/fixtures/responses),
-the Scan revision the product pins. Each keeps the SHA-256 from that
-revision's manifest. They are mock or synthetic records and are evidence for
+where they were adopted. They are byte-identical at
+[`258fa46`](https://github.com/Zerovant-Labs/tokenscope-scan/tree/258fa46487c68e9142856b6c29874eddecff7f1a/fixtures/responses),
+the Scan revision the product now pins. Each keeps the SHA-256 from the
+manifest. They are mock or synthetic records and are evidence for
 the wire shape only. The product's contract tests do not yet compare them with
 the running provider.
 
@@ -65,7 +82,7 @@ the running provider.
 
 - **Missing and null.** An omitted optional field is unknown. Interpret a
   present `null` using the status, loader and diagnostics, as described in the
-  [SCAN-V1 metadata notes](https://github.com/Zerovant-Labs/tokenscope-scan/blob/ca429554cfc4ffd270457cdb3877fe0850f3baea/docs/scanner.md#scan-v1-metadata).
+  [SCAN-V1 metadata notes](https://github.com/Zerovant-Labs/tokenscope-scan/blob/258fa46487c68e9142856b6c29874eddecff7f1a/docs/scanner.md#scan-v1-metadata).
   Neither form supplies a zero, `false` or a passing result.
 - **Safe text.** Every provider string is untrusted text. It is never
   interpreted as markup.
@@ -81,12 +98,12 @@ the running provider.
 | --- | --- |
 | Profiled, unreachable RPC and unscored scan reports | SC03 samples, adopted above |
 | Scored comparisons, skipped checks, other statuses | No SC03 sample. Tests use synthetic records that follow the SC01 and SC02 field semantics. |
-| Saved campaign, report and batch import; exact-quantity display projection | The F01 sample pack. None is adopted here. |
+| Saved campaign, report and batch import; exact quantities | Read from local files, outside HTTP v1. See the [saved evidence guide](guides/web-evidence.md). |
 
-## Saved-campaign boundary
+## Saved-evidence boundary
 
-The page imports no saved campaign, and HTTP v1 has no route that serves one.
-A later adapter for saved evidence reads a local file with `kind` and
-`schema_version` checked before the payload, preserves the original IDs,
-and only validates and renders. Importing never starts a scan, batch or
-replay. Its accepted shapes come from F01; this document does not define them.
+HTTP v1 has no route that serves saved evidence. The page reads local files the
+user selects, checks the declared kind and schema version, and renders them.
+Importing never starts a scan, batch or replay and sends no request. The
+accepted files and their limits are in the
+[saved evidence guide](guides/web-evidence.md).

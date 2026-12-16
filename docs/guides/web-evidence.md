@@ -23,11 +23,14 @@ Open only evidence you are authorized to view.
 | Campaign report | Report JSON | `schema_version` 1, totals, run summaries and findings |
 | Redacted report | Q22 redacted report | Declared kind, `schema_version` 1 and availability fields |
 | Batch result | Batch output | `schema_version` 1, or an unversioned legacy result |
-| Execution trace | Saved trace | `schema_version` 1, steps and accounts |
 | PROFILE-1 declaration | Compatibility profile | Identity, digests, scope, validity and required properties |
 | Issuer policy profile | Policy profile | Declaration, stances, checks and supported versions |
 | Property catalog | Campaign property catalog | Per-property counts that add up to the required total |
 | Compatibility report | Scoped report | A disposition that follows from its declaration and evidence |
+| Framework assessment | Campaign compatibility assessment | Recorded assessment and property catalog; the declaration is not included |
+| Corpus case | Regression case | Case and scenario fields; compared only with campaigns already open |
+| Execution trace | Saved trace | `schema_version` 1, steps, accounts and coverage |
+| VIEW-1 property projection | Saved projection | Recorded summary and positions; contradictions are flagged |
 | Text report, Markdown report | Report export | Text content only |
 | JUnit XML | Report export | Well-formed XML without a document type declaration |
 | SARIF 2.1.0 | Report export | Version, runs and results |
@@ -68,6 +71,67 @@ the producer's observation digest from the saved trace.
 
 Redacted reports, campaign reports and catalog files do not carry the
 observations, so their statuses cannot be checked this way.
+
+## Declaration identity
+
+A required-property ledger can record the SHA-256 of the declaration it was run
+against and a binding state.
+
+| Shown | Meaning |
+| --- | --- |
+| Bound | The producer recorded that program, binary and build lock match. It is a recorded claim, not an acceptance. |
+| Mismatched | A recorded identity differs from the declaration. |
+| Unestablished | The identity needed for a binding is absent, ambiguous, unsupported or not recognized. |
+| Historical | The ledger records no declaration. It does not acquire one. |
+
+Mismatched and unestablished evidence is never shown as complete or satisfied. A recorded violation stays visible. For a trace, opening the exact
+PROFILE-1 file first lets the page report a known conflict with it. The page
+cannot run Framework validation, so it cannot accept a campaign.
+
+## Saved observations and coverage
+
+A trace shows the recorded steps, accounts, observations and logs. Observed
+instruction locations are the indices that executed, per program binary. The
+record states no total, so no coverage percentage exists. A binary whose digest
+differs from the recorded provenance is marked. A truncated record says so, and
+an absent record does not mean that nothing executed.
+
+## VIEW-1 projections
+
+A VIEW-1 file is a projection of another source. The page shows its recorded
+values and replaces a positive summary with Unavailable when the recorded
+positions contradict it. A consistent projection is still not authoritative
+campaign acceptance. Check the source artifact against its declaration with the
+product.
+
+## Comparing saved files
+
+Only two campaigns can be established as comparable, and only when their
+recorded identities show it. Otherwise the page lists the identity issues and
+shows no differences. Campaign reports, redacted reports, batch results and
+compatibility reports are never established as eligible.
+
+## Acceptance and limits
+
+The product accepted its V08 and V09 evidence checks across CLI, TUI and Web,
+using Web revision `d406fa4`
+([record](https://github.com/Zerovant-Labs/tokenscope/blob/d60152337fc9b123d66d13ff27ffb353e7671ae1/docs/development-status.md)). A later Web revision
+is not covered until the product adopts it. The recorded limits include:
+
+- Legacy JUnit and the text report are not property gates.
+- The browser comparison covers Chromium only, had no manual screen-reader pass
+  and does not run in the product's hosted CI.
+
+Importing a large file parses and checks it on the page's main thread, so the
+tab does not respond until it finishes.
+
+## Public and private use
+
+The page is static and can be read by anyone who is given it. The files you open
+are not part of it: they stay in your browser tab and are not uploaded. This is
+not an evidence workspace with accounts, access control or tenant separation.
+The server that delivers the page is a local tool; see the
+[deployment boundary](../http-contract-v1.md#deployment-boundary).
 
 ## Safe viewing
 
