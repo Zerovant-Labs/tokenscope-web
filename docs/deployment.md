@@ -10,6 +10,13 @@ It rests on two accepted product decisions:
 and
 [O13, request authentication, quotas and CORS](https://github.com/Zerovant-Labs/tokenscope/blob/94804eef984f7baf368bd83e8c03bfdcd9d8d437/docs/operations/service-access.md).
 
+## Acceptance
+
+The owner accepted WEB23 on 2026-12-17, within its deployment-policy scope and
+with the limitations stated here. The acceptance does not establish production
+deployment readiness, implemented security headers, tenant isolation, customer
+identity, TLS or workload containment.
+
 ## Parts
 
 | Part | State today | Data | May be public |
