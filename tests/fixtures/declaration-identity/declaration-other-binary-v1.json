@@ -1,0 +1,50 @@
+{
+  "kind": "compatibility_profile",
+  "schema_version": 1,
+  "profile": {
+    "id": "synthetic-declaration-identity",
+    "version": "1"
+  },
+  "target": {
+    "target_id": "demo-escrow-corrected",
+    "program_id": "CZ1fLMupi9EtD8tJ7fCDn6W9A3VMe4ZWzyHXrrKbDFUZ",
+    "elf_sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "runtime": {
+    "name": "synthetic-local",
+    "version": "1",
+    "dependency_lock_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "issuer_policy": {
+    "declaration": {
+      "id": "synthetic-issuer",
+      "version": "1"
+    },
+    "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "scope": {
+    "kind": "campaign",
+    "observation_model": "escrow",
+    "scenario_ids": [
+      "sc_887f80cfe420065b"
+    ]
+  },
+  "exclusions": [],
+  "validity": {
+    "not_before": 1,
+    "expires_at": 4102444800
+  },
+  "required_properties": [
+    {
+      "property": {
+        "producer_namespace": "campaign_registry",
+        "property_id": "INV-ACCT-001",
+        "definition_version": "tokenscope-framework/escrow/v1"
+      },
+      "positions": [
+        0
+      ],
+      "allow_inapplicable": false
+    }
+  ]
+}

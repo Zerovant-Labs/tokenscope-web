@@ -600,8 +600,10 @@ footer {
 							<option value="issuer_policy_profile">Issuer policy profile</option>
 							<option value="campaign_property_catalog">Property catalog</option>
 							<option value="compatibility_report">Compatibility report</option>
+							<option value="campaign_compatibility_assessment">Framework assessment</option>
 							<option value="corpus_case">Corpus case</option>
 							<option value="trace">Execution trace</option>
+							<option value="evidence_view">VIEW-1 property projection</option>
 							<option value="text_report">Text report</option>
 							<option value="markdown_report">Markdown report</option>
 							<option value="junit_report">JUnit XML</option>
@@ -1647,7 +1649,9 @@ function checkTrace(trace, at) {
 	}
 }
 
-const isDigest = (v, at) => need(/^[0-9a-f]{64}$/.test(v), `${at} must be a lowercase SHA-256`);
+const seen = e => e && e.state === 'observed' ? e.value : undefined;
+const hex64 = v => TYPES.s(v) && /^[0-9a-f]{64}$/.test(v) ? v : undefined;
+const isDigest = (v, at) => need(hex64(v), `${at} must be a lowercase SHA-256`);
 // Fields shared by PROFILE-1 declarations and issuer policy profiles.
 function checkDeclaration(d, scope, required) {
 	check(d.profile, 'id:s version:s', 'profile');
@@ -1667,12 +1671,59 @@ function stable(v) {
 	if (v === null || typeof v !== 'object') return toJson(v, 0);
 	return `{${Object.keys(v).sort().map(k => `${k}:${stable(v[k])}`).join(',')}}`;
 }
+// Framework 2f14789c5fb161cd155032805d57f07c7d0a1b3b, docs/specifications/declaration-identity.md.
+// A recorded binding is independent of the observation hash and of campaign acceptance.
+function declarationState(record, gap) {
+	if (gap === 'identity_mismatched' || record.identity === 'mismatched') return 'Mismatched';
+	if (gap === 'identity_unestablished') return 'Unestablished';
+	if (!Object.hasOwn(record, 'identity') && !Object.hasOwn(record, 'declaration_sha256')) return 'Historical';
+	return record.identity === 'bound' && hex64(record.declaration_sha256) ? 'Bound' : 'Unestablished';
+}
+const unresolved = state => state === 'Mismatched' || state === 'Unestablished';
+const validationLimit = 'Standalone Web cannot validate the source and exact declaration with Framework. Campaign disposition is unavailable.';
+
+function declarationRows(record, state) {
+	const digest = hex64(record.declaration_sha256);
+	const rows = [observed('Declaration identity', state),
+		optional('Declaration SHA-256', digest, state === 'Historical' ? 'Not recorded' : 'Unavailable or malformed')];
+	if (state === 'Historical') rows.push(unknown('Declaration binding', 'Historical evidence has no declaration binding.'));
+	else if (unresolved(state)) rows.push(unknown('Declaration binding', 'Ineligible for declaration-bound evidence.'));
+	else rows.push(observed('Declaration binding', 'Recorded claim only. Framework validation is unavailable.'));
+	for (const file of library.values()) {
+		if (file.kind !== 'compatibility_profile') continue;
+		const match = !digest || !file.digest ? 'Unavailable' : digest === file.digest ? 'Matching' : 'Mismatched';
+		rows.push(observed('Declaration bytes', `${file.name} · ${match}`));
+	}
+	return rows;
+}
+
+// Only the primary built-in escrow program can support a saved bound claim.
+// When the exact file is open, a known conflict overrides missing provenance.
+function traceDeclarationState(trace) {
+	const record = trace.required_property_evidence;
+	const state = declarationState(record);
+	if (state === 'Historical' || state === 'Mismatched' || !hex64(record.declaration_sha256)) return state;
+	if (!['demo-escrow-vulnerable', 'demo-escrow-corrected'].includes(trace.target)
+		|| (trace.observation_model ?? 'escrow') !== 'escrow') return 'Unestablished';
+	const programs = trace.accounts.filter(a => a?.label === 'program');
+	const id = programs.length === 1 && TYPES.s(programs[0].address) && programs[0].address.trim() ? programs[0].address : null;
+	const elf = id && hex64(trace.provenance?.program_elf_sha256?.[id]);
+	const lock = hex64(trace.provenance?.runtime_dependency_lock_sha256);
+	const file = library.get(`compatibility_profile ${record.declaration_sha256}`);
+	const profile = file?.digest === record.declaration_sha256 ? file.data : null;
+	if (profile && (trace.target !== profile.target.target_id || (id && id !== profile.target.program_id)
+		|| (elf && elf !== profile.target.elf_sha256) || (lock && lock !== profile.runtime.dependency_lock_sha256))) return 'Mismatched';
+	return id && elf && lock ? state : 'Unestablished';
+}
+
 const catalogTally = x => tallyPositions(x.positions.map(pos => ({ status: pos.outcome.status, excluded: pos.excluded })), true);
 function checkCatalog(d) {
 	check(d, 'campaign_id:s target:s source_campaign_sha256:s runs:a', 'catalog');
 	d.runs.forEach((run, i) => {
 		const at = `runs[${i}]`;
 		check(run, 'run_position:u scenario_id:s outcome:s trace:o properties:o evidence_gap:s?', at);
+		check(run.properties, 'state:s value:a?', at);
+		need(run.properties.state !== 'observed' || Array.isArray(run.properties.value), `${at}: missing observed properties`);
 		each(run.properties.value, 'property:o counts:o positions:a', at);
 		need(!run.evidence_gap || run.properties.state !== 'observed', `${at}: properties are reported despite ${run.evidence_gap}`);
 		(run.properties.value || []).forEach(x => {
@@ -1711,19 +1762,60 @@ function expectedDisposition(profile, a) {
 }
 
 // Whether an accompanying catalog can support a satisfied result for the declared scope.
-function catalogSupports(profile, catalog) {
-	let held = 0;
-	const complete = (profile.scope.scenario_ids || []).every(id => {
-		const runs = catalog.runs.filter(run => run.scenario_id === id);
-		return runs.length > 0 && runs.every(run => run.properties.state === 'observed' && profile.required_properties.every(required => {
-			const x = run.properties.value.find(v => stable(v.property) === stable(required.property));
-			if (!x || stable(x.positions.map(p => Number(p.step_index)).sort()) !== stable(required.positions.map(Number).sort())) return false;
-			const t = catalogTally(x);
-			held += t.counts.held;
-			return t.complete && !t.counts.violated && (required.allow_inapplicable || !t.counts.excluded);
-		}));
+function catalogSupports(profile, catalog, digest) {
+	const ids = profile.scope.scenario_ids || [];
+	const scoped = catalog.runs.filter(run => ids.includes(run.scenario_id));
+	const declared = scoped.some(run => declarationState(run, run.evidence_gap) !== 'Historical');
+	return catalog.target === profile.target.target_id && ids.length && ids.every(id => {
+		let held = false;
+		const runs = scoped.filter(run => run.scenario_id === id);
+		const complete = runs.every(run => {
+			if (declared && (declarationState(run, run.evidence_gap) !== 'Bound' || run.declaration_sha256 !== digest)) return false;
+			const properties = seen(run.properties);
+			return properties?.length === profile.required_properties.length && profile.required_properties.every(required => {
+				const x = properties.find(v => stable(v.property) === stable(required.property));
+				if (!x || x.allow_inapplicable !== required.allow_inapplicable
+					|| stable(x.positions.map(p => p.step_index).sort()) !== stable([...required.positions].sort())) return false;
+				const t = catalogTally(x);
+				if (t.counts.held) held = true;
+				return t.complete && !t.counts.violated;
+			});
+		});
+		return complete && held;
 	});
-	return complete && held > 0;
+}
+
+function checkAssessment(a) {
+	check(a, 'profile:o assessed_at:u disposition:s reason:s scope:o evidence:o', 'assessment');
+	check(a.profile, 'id:s version:s', 'assessment.profile');
+	check(a.scope, 'target:s runtime:s issuer_policy:s scope:s', 'assessment.scope');
+	need(Object.hasOwn(DISPOSITIONS, a.disposition), 'unknown disposition');
+	viewValue(a.evidence, 'assessment.evidence', 's');
+}
+
+// VIEW-1 uses tagged availability for both the execution and its property fields.
+function viewValue(field, at, type) {
+	check(field, 'state:s', at);
+	if (field.state === 'observed') {
+		need(TYPES[type](field.value), `${at}: invalid observed value`);
+		return field.value;
+	}
+	need(['absent', 'missing', 'unknown', 'unavailable', 'redacted'].includes(field.state)
+		&& field.value === undefined, `${at}: invalid availability`);
+}
+
+function checkViewExecution(field, redacted) {
+	const execution = viewValue(field, 'execution', 'o');
+	if (!execution) return;
+	const required = viewValue(execution.required_properties, 'required_properties', 'o');
+	if (required) {
+		need(!redacted, 'redacted source cannot supply declaration details');
+		check(required, 'profile_id:s profile_version:s complete:b satisfied:o', 'required_properties');
+		viewValue(required.satisfied, 'satisfied', 'b');
+	}
+	const positions = viewValue(execution.required_positions, 'required_positions', 'a');
+	each(positions, 'property_index:u step_index:u status:s', 'required_positions');
+	positions?.forEach(p => need(COUNTS.includes(p.status), 'unknown position status'));
 }
 
 // tagged: the document must declare this kind. legacy: may omit its version.
@@ -1733,6 +1825,7 @@ const plainText = text => { need(!text.includes('\0'), 'not a text document'); r
 const READERS = {
 	trace: {
 		ids: [['scenario_id', 'Scenario ID'], ['target', 'Target']],
+		verify: trace => bindLedger(trace),
 		check(d) {
 			check(d, 'scenario_id:s target:s', 'trace');
 			checkTrace(d, 'trace');
@@ -1804,6 +1897,26 @@ const READERS = {
 			}
 		}
 	},
+	evidence_view: {
+		ids: [],
+		check(d) {
+			check(d.source, 'kind:s sha256:s', 'source');
+			need(MEMBER_KINDS.includes(d.source.kind), 'unknown projection source');
+			isDigest(d.source.sha256, 'source.sha256');
+			const redacted = d.source.kind === 'redacted_campaign_report';
+			checkViewExecution(d.execution, redacted);
+			const runs = viewValue(d.runs, 'runs', 'a');
+			each(runs, 'position:u outcome:s execution:o', 'runs');
+			runs?.forEach(run => checkViewExecution(run.execution, redacted));
+		}
+	},
+	campaign_compatibility_assessment: {
+		tagged: true,
+		check(d) {
+			checkAssessment(d.assessment);
+			readSource('campaign_property_catalog', d.catalog);
+		}
+	},
 	compatibility_report: {
 		unversioned: true,
 		ids: [['profile_sha256', 'Profile SHA-256'], ['issuer_policy_profile_sha256', 'Issuer policy profile SHA-256'], ['evidence_sha256', 'Evidence SHA-256']],
@@ -1812,13 +1925,12 @@ const READERS = {
 			need(d.profile.kind === 'compatibility_profile' && d.profile.schema_version === 1, 'profile must be a PROFILE-1 v1 declaration');
 			READERS.compatibility_profile.check(d.profile);
 			const a = d.assessment;
-			check(a, 'profile:o assessed_at:u disposition:s reason:s scope:o evidence:o', 'assessment');
-			check(a.scope, 'target:s runtime:s issuer_policy:s scope:s', 'assessment.scope');
+			checkAssessment(a);
 			need(a.profile.id === d.profile.profile.id && a.profile.version === d.profile.profile.version, 'assessment names another profile revision');
 			need(a.disposition === expectedDisposition(d.profile, a), 'disposition does not follow from the declaration and evidence');
 			if (d.catalog) {
 				checkCatalog(d.catalog);
-				need(a.evidence.value !== 'satisfied' || catalogSupports(d.profile, d.catalog), 'the property catalog does not support a satisfied result');
+				need(a.evidence.value !== 'satisfied' || catalogSupports(d.profile, d.catalog, d.profile_sha256), 'the property catalog does not support a satisfied result');
 			}
 		}
 	},
@@ -1966,7 +2078,7 @@ const originalNode = entry => lazyDetails(READERS[entry.kind].parse ? 'Original 
 });
 function redactionRow(entry) {
 	const label = 'Redaction';
-	if (entry.kind === 'redacted_campaign_report') return observed(label, 'Redacted by the producer');
+	if (entry.kind === 'redacted_campaign_report' || (entry.kind === 'evidence_view' && entry.data.source.kind === 'redacted_campaign_report')) return observed(label, 'Redacted by the producer');
 	if (entry.kind === 'portable_evidence') return observed(label, entry.data.audience === 'shareable'
 		? 'Every member is a redacted report' : 'Private: members can hold unredacted sources');
 	if (MEMBER_KINDS.includes(entry.kind)) return observed(label, 'Source as saved, not redacted');
@@ -2209,7 +2321,10 @@ async function bindLedger(trace) {
 }
 function ledgerOf(trace) {
 	if (!trace || !trace.required_property_evidence) return { state: 'undeclared' };
-	return ledgers.get(trace) || { state: 'unverifiable', reason: 'the binding was not checked' };
+	const ledger = ledgers.get(trace) || { state: 'unverifiable', reason: 'the binding was not checked' };
+	const identity = traceDeclarationState(trace);
+	if (ledger.state !== 'verified' || !unresolved(identity)) return { ...ledger, identity };
+	return { ...ledger, identity, complete: false, satisfied: ledger.satisfied === false ? false : null };
 }
 const BINDING = { verified: 'Verified: the observation digest matches', stale: 'Invalid: stale or mismatched observations',
 	invalid: 'Invalid declaration', unverifiable: 'Unavailable: the binding cannot be checked', undeclared: 'No declaration recorded' };
@@ -2217,17 +2332,19 @@ const BINDING = { verified: 'Verified: the observation digest matches', stale: '
 function requiredNode(trace) {
 	const l = ledgerOf(trace);
 	const title = 'Required Properties';
+	const identity = l.identity ? declarationRows(trace.required_property_evidence, l.identity) : [];
 	if (l.state !== 'verified') {
 		const value = l.state === 'undeclared' ? 'Unknown' : 'Unavailable';
-		return sectionNode({ title, rows: [observed('Evidence binding', BINDING[l.state]),
+		return sectionNode({ title, rows: [...identity, observed('Evidence binding', BINDING[l.state]),
 			...(l.reason ? [observed('Binding reason', l.reason)] : []),
 			unknown('Completeness', value), unknown('Satisfaction', value)],
 		caption: l.state === 'undeclared' ? 'Without a declared required set, neither can be established.'
 			: 'Recorded verdicts are withheld because they cannot be tied to these observations.' });
 	}
-	const card = sectionNode({ title, rows: [observed('Evidence binding', BINDING.verified), observed('Declared profile', l.profile),
+	const binding = l.identity === 'Historical' ? observed('Evidence binding', BINDING.verified) : observed('Observation digest', 'Matches');
+	const card = sectionNode({ title, rows: [...identity, binding, observed('Declared profile', l.profile),
 		observed('Completeness', completeness(l)), observed('Satisfaction', satisfaction(l)),
-		...l.properties.map(p => observed(p.id, `${completeness(p)} · ${satisfaction(p)} · ${countText(p)}`))] });
+		...l.properties.map(p => observed(p.id, unresolved(l.identity) ? countText(p) : `${completeness(p)} · ${satisfaction(p)} · ${countText(p)}`))] });
 	l.properties.forEach(p => lines(card, `${p.id} positions`, p.positions, x =>
 		`step ${x.step}: ${x.excluded ? 'permitted exclusion' : x.status === 'inapplicable' ? 'inapplicable, not permitted' : x.status}${x.detail ? ` (${x.detail})` : ''}`));
 	return card;
@@ -2241,7 +2358,8 @@ function runFacts(kind, run, position) {
 	const traceState = kind === 'redacted_campaign_report' ? run.trace : kind === 'report' ? 'unavailable'
 		: trace ? 'observed' : run.trace ? 'unavailable' : run.outcome === 'setup_error' ? 'absent' : 'missing';
 	// A run whose declared ledger cannot be tied to its observations is never held.
-	const bound = ['verified', 'undeclared'].includes(ledgerOf(trace).state);
+	const ledger = ledgerOf(trace);
+	const bound = ['verified', 'undeclared'].includes(ledger.state) && !unresolved(ledger.identity);
 	const status = run.outcome === 'execution_failure' ? 'rejected' : run.outcome !== 'pass' ? 'failed'
 		: applicable === true && bound ? 'held' : applicable === false ? 'untested' : 'unavailable';
 	return { run, trace, position, applicable, traceState, status,
@@ -2380,6 +2498,7 @@ function requiredTallies(runs) {
 	const ledger = runs.map(f => ledgerOf(f.trace));
 	const unproven = l => l.state === 'undeclared' ? 'undeclared' : 'unavailable';
 	return [
+		note(validationLimit),
 		tally('Required Completeness', ['complete', 'incomplete', 'unavailable', 'undeclared'],
 			ledger.map(l => l.state === 'verified' ? completeness(l).toLowerCase() : unproven(l))),
 		tally('Required Satisfaction', ['satisfied', 'violated', 'unknown', 'unavailable', 'undeclared'],
@@ -2453,14 +2572,57 @@ function declarationNode(d) {
 	return card;
 }
 
+function projectionNode(d) {
+	const card = sectionNode({ title: 'VIEW-1 Required Properties', rows: [
+		observed('Source kind', d.source.kind), observed('Source SHA-256', d.source.sha256)
+	], caption: `Recorded projection only. ${validationLimit}` });
+	function detail(field, title) {
+		const execution = seen(field);
+		if (!execution) return cardNode(title, note(`Execution ${field.state}`));
+		const required = seen(execution.required_properties);
+		const rows = [];
+		if (required) {
+			const state = declarationState(required);
+			const result = seen(required.satisfied);
+			const complete = required.complete && !unresolved(state);
+			rows.push(observed('Declared profile', `${required.profile_id}@${required.profile_version}`),
+				...declarationRows(required, state), observed('Completeness', completeness({ complete })),
+				observed('Satisfaction', result === false ? 'Violated' : result === undefined ? required.satisfied.state
+					: complete ? 'Satisfied' : 'Unknown'));
+		} else rows.push(unknown('Required properties', execution.required_properties.state));
+		const positions = seen(execution.required_positions);
+		if (!positions) rows.push(unknown('Recorded positions', execution.required_positions.state));
+		const node = sectionNode({ title, rows });
+		lines(node, 'Recorded positions', positions, p => `property ${p.property_index}, step ${p.step_index}: ${p.status}`);
+		return node;
+	}
+	if (d.execution.state !== 'absent') card.append(detail(d.execution, 'Execution'));
+	group(card, 'Runs', seen(d.runs), run => lazyDetails(`Run ${run.position} · ${run.outcome}`,
+		body => body.append(detail(run.execution, 'Run Evidence'))));
+	if (!seen(d.runs) && d.execution.state === 'absent') card.append(note(`Runs ${d.runs.state}`));
+	return card;
+}
+
 function catalogNode(d) {
-	const card = cardNode('Required Property Status', note('This file carries no observations, so this page cannot recompute their digest. Statuses are as the producer recorded them.'));
+	const card = cardNode('Required Property Status', note('This file carries no observations, so this page cannot recompute their digest. Statuses are as the producer recorded them.'), note(validationLimit));
 	group(card, 'Runs', d.runs, run => lazyDetails(
 		`Run ${run.run_position} · ${run.scenario_id} · ${run.outcome} · ${run.properties.state === 'observed' ? `${run.properties.value.length} required` : `requirements ${run.properties.state}`}`,
 		body => {
-			const detail = cardNode('Run Coverage', note(`Trace ${run.trace.state}${run.evidence_gap ? ` · missing evidence: ${run.evidence_gap}` : ''}`));
-			group(detail, 'Properties', run.properties.value, x => {
+			const state = declarationState(run, run.evidence_gap);
+			const rows = [observed('Outcome', run.outcome), observed('Properties', run.properties.state)];
+			if (state !== 'Historical' || run.properties.state === 'observed') rows.push(...declarationRows(run, state));
+			if (unresolved(state)) {
+				const violated = seen(run.properties)?.some(x => x.counts.violated > 0);
+				rows.push(observed('Completeness', 'Incomplete'), violated ? observed('Satisfaction', 'Violated') : unknown('Satisfaction', 'Unknown'));
+			}
+			const detail = sectionNode({ title: 'Run Coverage', rows,
+				caption: `Trace ${run.trace.state}${run.evidence_gap ? ` · missing evidence: ${run.evidence_gap}` : ''}` });
+			group(detail, 'Properties', seen(run.properties), x => {
 				const t = catalogTally(x);
+				if (unresolved(state)) {
+					t.complete = false;
+					if (t.satisfied) t.satisfied = null;
+				}
 				const item = fromHtml(`<div class="finding"><div class="finding-title">${esc(`${x.property.property_id} (${x.property.definition_version})`)}</div><div class="finding-msg">${esc(`Completeness: ${completeness(t)} · Satisfaction: ${satisfaction(t)}`)}</div><div class="finding-msg">${esc(`${countText({ ...t, positions: x.positions })} · observed ${x.counts.observed}`)}</div></div>`);
 				lines(item, 'Positions', x.positions, at => `step ${at.step_index}: ${at.applicability}, ${at.outcome.status} ${at.outcome.reason || at.outcome.observed || ''} ${at.absence_reason || ''} · observation ${at.observation.state}`);
 				return item;
@@ -2472,17 +2634,19 @@ function catalogNode(d) {
 
 function reportNodes(d) {
 	const a = d.assessment;
-	const tone = a.disposition === 'verified' ? 'blue' : a.disposition === 'failed' ? 'red' : 'amber';
-	const validity = validityNow(d.profile.validity);
-	const card = sectionNode({ title: 'Scoped Disposition', caption: 'This applies to the declared target, runtime, policy, properties and scope only. It is not a general safety statement.', rows: [
+	const card = sectionNode({ title: 'Recorded Framework Assessment', caption: 'This applies to the declared target, runtime, policy, properties and scope only. It is not a general safety statement.', rows: [
+		observed('Assessed profile', `${a.profile.id}@${a.profile.version}`),
 		observed('Disposition', a.disposition),
+		unknown('Declaration acceptance', 'Unavailable without a Framework-validated source and the exact declaration'),
 		observed('Meaning', DISPOSITIONS[a.disposition]),
 		observed('Assessed at', when(a.assessed_at)),
 		observed('Reason', a.reason),
 		...Object.entries(a.scope).map(([k, v]) => observed(`Scope check: ${k}`, v)),
 		observed('Evidence state', a.evidence.state === 'observed' ? a.evidence.value : a.evidence.state)
 	] });
-	card.querySelector('h3').after(fromHtml(`<div class="trace">${pill(a.disposition.toUpperCase(), tone)}</div>`));
+	card.append(note(validationLimit));
+	if (d.kind === 'campaign_compatibility_assessment') return [card, note('This assessment omits the original declaration. Its declared scenarios and verdicts cannot be independently checked here.'), catalogNode(d.catalog)];
+	const validity = validityNow(d.profile.validity);
 	if (validity !== 'Within its validity window') card.append(note(`${validity}. Do not treat this recorded disposition as current.`));
 	card.append(note('Digests are shown as recorded. This page does not re-evaluate the assessment or its sources.'));
 	return [card, declarationNode(d.profile), ...(d.catalog ? [catalogNode(d.catalog)] : [note('No property catalog accompanies this report, so this page cannot check the disposition against property evidence.')])];
@@ -2534,7 +2698,7 @@ function corpusNodes(d) {
 
 const VIEWS = {
 	corpus_case: entry => [...corpusNodes(entry.data), originalNode(entry)],
-	trace: entry => [...traceNodes(entry.data), originalNode(entry)],
+	trace: entry => [note(validationLimit), requiredNode(entry.data), ...traceNodes(entry.data), originalNode(entry)],
 	text_report: textNodes,
 	markdown_report: textNodes,
 	junit_report(entry) {
@@ -2550,6 +2714,8 @@ const VIEWS = {
 		return [card, originalNode(entry)];
 	},
 	portable_evidence: entry => [packageNode(entry.data), originalNode(entry)],
+	evidence_view: entry => [projectionNode(entry.data), originalNode(entry)],
+	campaign_compatibility_assessment: entry => [...reportNodes(entry.data), originalNode(entry)],
 	compatibility_report: entry => [...reportNodes(entry.data), originalNode(entry)],
 	compatibility_profile: entry => [declarationNode(entry.data), note('A declaration states what to assess. It is not a result.'), originalNode(entry)],
 	issuer_policy_profile: entry => [declarationNode(entry.data), originalNode(entry)],
@@ -2583,7 +2749,9 @@ function summaryText(entry) {
 	if (entry.kind === 'sarif') return `${d.runs.length} run(s)`;
 	if (entry.kind === 'portable_evidence') return `${d.audience} · ${d.entries.length} member(s)`;
 	if (entry.kind === 'trace') return `${d.scenario_id} · ${d.target} · ${d.steps.length} step(s)`;
-	if (entry.kind === 'compatibility_report') return `${d.assessment.disposition} · ${d.profile.profile.id}@${d.profile.profile.version} · ${d.profile.target.target_id}`;
+	if (entry.kind === 'evidence_view') return `VIEW-1 · ${d.source.kind} · ${d.source.sha256}`;
+	if (entry.kind === 'campaign_compatibility_assessment') return `Recorded ${d.assessment.disposition} · ${d.catalog.campaign_id}`;
+	if (entry.kind === 'compatibility_report') return `Recorded ${d.assessment.disposition} · ${d.profile.profile.id}@${d.profile.profile.version} · ${d.profile.target.target_id}`;
 	if (d.profile) return `${d.profile.id}@${d.profile.version}`;
 	if (entry.kind === 'campaign_property_catalog') return `${d.campaign_id} · ${d.target} · ${d.runs.length} run(s)`;
 	if (entry.kind === 'batch') return `${d.target_id} · ${d.steps.length} step(s), ${d.findings.length} finding(s)`;
@@ -2597,8 +2765,6 @@ function summaryText(entry) {
 	 compared as recorded, and nothing is replayed. */
 const COMPARABLE = ['campaign', 'report', 'redacted_campaign_report', 'batch', 'compatibility_report'];
 const RANK = ['eligible', 'unavailable', 'missing', 'redacted', 'incompatible'];
-const seen = e => e && e.state === 'observed' ? e.value : undefined;
-const hex64 = v => /^[0-9a-f]{64}$/.test(v) ? v : undefined;
 const known = (a, b) => a === undefined || a === null || b === undefined || b === null ? 'unavailable'
 	: stable(a) === stable(b) ? 'equal' : 'incompatible';
 function evidenceMatch(a, b) {
@@ -2698,10 +2864,17 @@ function compareEvidence(left, right) {
 			for (const k of Object.keys(l.stated)) { const m = evidenceMatch(l.stated[k], r.stated[k]); if (m !== 'equal') issue(i, k, m); }
 			if (stable(x.trace.steps.map(st => st.action)) !== stable(y.trace.steps.map(st => st.action))) issue(i, 'step_scope', 'incompatible');
 			const p = x.trace.required_property_evidence, q = y.trace.required_property_evidence;
-			if (p && q && stable(requiredScope(p)) !== stable(requiredScope(q))) issue(i, 'required_properties', 'incompatible');
+			const pair = [ledgerOf(x.trace), ledgerOf(y.trace)];
+			if (pair.some(v => v.identity && v.identity !== 'Historical')) {
+				const match = known(hex64(p?.declaration_sha256), hex64(q?.declaration_sha256));
+				if (match !== 'equal') issue(i, 'declaration_sha256', match);
+				if (pair.some(v => v.identity !== 'Bound' || v.state !== 'verified')) issue(i, 'declaration_identity', 'unavailable');
+			}
+			if (p && q && !pair.some(v => unresolved(v.identity)) && stable(requiredScope(p)) !== stable(requiredScope(q))) issue(i, 'required_properties', 'incompatible');
 		});
 	} else if (left.kind === 'compatibility_report') {
 		const l = a.profile, r = b.profile;
+		if (known(hex64(a.profile_sha256), hex64(b.profile_sha256)) === 'incompatible') issue('', 'declaration_sha256', 'incompatible');
 		for (const k of ['target', 'profile', 'runtime', 'issuer_policy', 'scope', 'required_properties', 'exclusions']) {
 			if (stable(l[k]) !== stable(r[k])) issue('', k, 'incompatible');
 		}
@@ -2754,7 +2927,7 @@ function compareControls() {
 
 function renderLibrary() {
 	evidenceList.replaceChildren(...compareControls());
-	const found = [...library.values()].filter(e => e.kind === 'compatibility_report').map(e => e.data.assessment.disposition);
+	const found = [...library.values()].filter(e => ['compatibility_report', 'campaign_compatibility_assessment'].includes(e.kind)).map(e => e.data.assessment.disposition);
 	if (found.length) evidenceList.append(note(`Recorded dispositions: ${Object.keys(DISPOSITIONS).map(k => `${k} ${found.filter(f => f === k).length}`).join(' · ')}`));
 	renderList(evidenceList, [...library], ([key, entry]) => {
 		const row = fromHtml(`

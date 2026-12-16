@@ -1299,7 +1299,7 @@ test('rejects malformed input in every saved-file reader without a page error', 
   await openEvidence(page);
   await page.getByLabel('Expected SHA-256').fill('');
   const kinds = await page.getByLabel('Read as').locator('option').evaluateAll(options => options.map(o => o.value));
-  expect(kinds.length).toBe(15);
+  expect(kinds.length).toBe(17);
   const textKinds = ['text_report', 'markdown_report'];
   const bodies = ['', '{', '[]', 'null', '{}', '{"schema_version":1}', '{"schema_version":1,"runs":[null],"steps":[null]}', 'PK\u0000\u0001'];
   for (const kind of kinds) {
@@ -1419,5 +1419,220 @@ test('derives the producer scenario IDs and digests of the F01 campaigns', async
     await compare(page, 'campaign', left, `${left}\n`);
     await expect(value(page, 'Eligibility')).toBeVisible();
     await expect(viewer(page), name).not.toContainText(/scenario_identity|scenario_id_binding|scenario_config_binding/);
+  }
+});
+
+/* ---- Declaration identity v1, Framework 2f14789c5fb161cd155032805d57f07c7d0a1b3b ---- */
+const identityDir = new URL('./fixtures/declaration-identity/', import.meta.url);
+const manifest = await readFile(new URL('SHA256SUMS', identityDir), 'utf8');
+const controls = new Map();
+for (const line of manifest.trimEnd().split('\n')) {
+  const [sha256, file] = line.split('  ');
+  const body = await readFile(new URL(file, identityDir), 'utf8');
+  controls.set(file.split('/').pop(), { sha256, body });
+}
+const controlFile = name => artifact(name, controls.get(name).body);
+const boundCampaign = () => JSON.parse(controls.get('campaign-bound-v1.json').body);
+const declarationDigest = controls.get('declaration-v1.json').sha256;
+
+test('declaration identity: preserves the reviewed Framework manifest and seven exact inputs', () => {
+  expect(createHash('sha256').update(manifest).digest('hex')).toBe('b42d7ec9218f7725d3098a4d8ed284514f939a5b5a54e546f4c21e74bfd24f9d');
+  expect(controls.size).toBe(7);
+  for (const { body, sha256 } of controls.values()) {
+    expect(createHash('sha256').update(body).digest('hex')).toBe(sha256);
+  }
+});
+
+for (const [campaign, declaration, identity, match] of [
+  ['campaign-bound-v1.json', 'declaration-v1.json', 'Bound', 'Matching'],
+  ['campaign-bound-v1.json', 'declaration-edited-v1.json', 'Bound', 'Mismatched'],
+  ['campaign-mismatched-v1.json', 'declaration-other-binary-v1.json', 'Mismatched', 'Matching'],
+  ['campaign-unbound-v1.json', 'declaration-v1.json', 'Unestablished', 'Matching'],
+  ['campaign-v1.json', 'declaration-v1.json', 'Historical', 'Unavailable'],
+]) {
+  test(`declaration identity: ${campaign} with ${declaration}`, async ({ page }) => {
+    const requests = await openEvidence(page);
+    await openFiles(page, 'compatibility_profile', controlFile(declaration));
+    await expect(value(page, 'SHA-256 of file bytes')).toHaveText(controls.get(declaration).sha256);
+    await openFiles(page, 'campaign', controlFile(campaign));
+    await run(page, 0).locator('summary').first().click();
+    await expect(value(page, 'Declaration identity')).toHaveText(identity);
+    await expect(value(page, 'Declaration bytes')).toHaveText(`${declaration} · ${match}`);
+    await expect(value(page, 'Outcome')).toHaveText('pass');
+    await expect(viewer(page)).toContainText('step 0: held');
+    await expect(viewer(page)).toContainText('Campaign disposition is unavailable');
+    await expect(value(page, 'Disposition')).toHaveCount(0);
+    const eligibleLedger = ['Historical', 'Bound'].includes(identity);
+    await expect(value(page, 'Completeness')).toHaveText(eligibleLedger ? 'Complete' : 'Incomplete');
+    await expect(value(page, 'Satisfaction')).toHaveText(eligibleLedger ? 'Satisfied' : 'Unknown');
+    await expect(value(page, 'satisfied')).toHaveText(eligibleLedger ? '1' : '0');
+    await expect(value(page, 'held')).toHaveText(eligibleLedger ? '1' : '0');
+    if (!eligibleLedger) {
+      await expect(value(page, 'Observation digest')).toHaveText('Matches');
+      await expect(run(page, 0)).not.toContainText(/Satisfied|Verified/);
+    }
+    if (identity === 'Bound') await expect(value(page, 'Declaration binding')).toContainText('Recorded claim only');
+    expect(requests).toEqual([]);
+  });
+}
+
+test('declaration identity: trace refuses partial and malformed bindings and keeps violations', async ({ page }) => {
+  await openEvidence(page);
+  for (const [index, fields] of [
+    { identity: null }, { declaration_sha256: undefined }, { identity: undefined },
+    { identity: 'verified' }, { declaration_sha256: 'A'.repeat(64) }, { declaration_sha256: [declarationDigest] },
+  ].entries()) {
+    const trace = boundCampaign().runs[0].trace;
+    Object.assign(trace.required_property_evidence, fields);
+    trace.required_property_evidence.properties[0].positions[0].outcome = { status: 'violated', observed: 'synthetic' };
+    await openFiles(page, 'trace', artifact(`invalid-${index}`, trace));
+    await expect(value(page, 'File')).toHaveText(`invalid-${index}`);
+    await expect(value(page, 'Declaration identity')).toHaveText('Unestablished');
+    await expect(value(page, 'Completeness')).toHaveText('Incomplete');
+    await expect(value(page, 'Satisfaction')).toHaveText('Violated');
+  }
+  const trace = JSON.parse(controls.get('campaign-unbound-v1.json').body).runs[0].trace;
+  trace.required_property_evidence.identity = 'bound';
+  await openFiles(page, 'trace', artifact('missing-lock', trace));
+  await expect(value(page, 'File')).toHaveText('missing-lock');
+  await expect(value(page, 'Declaration identity')).toHaveText('Unestablished');
+  await expect(value(page, 'Satisfaction')).toHaveText('Unknown');
+});
+
+test('declaration identity: a companion ELF cannot stand in for the primary program', async ({ page }) => {
+  await openEvidence(page);
+  const trace = boundCampaign().runs[0].trace;
+  const profile = JSON.parse(controls.get('declaration-v1.json').body);
+  const [program, digest] = Object.entries(trace.provenance.program_elf_sha256).find(([id]) => id !== profile.target.program_id);
+  Object.assign(profile.target, { program_id: program, elf_sha256: digest });
+  const file = artifact('companion.json', profile);
+  trace.required_property_evidence.declaration_sha256 = createHash('sha256').update(file.buffer).digest('hex');
+  await openFiles(page, 'compatibility_profile', file);
+  await expect(value(page, 'File')).toHaveText(file.name);
+  await openFiles(page, 'trace', artifact('trace', trace));
+  await expect(value(page, 'Declaration bytes')).toContainText('Matching');
+  await expect(value(page, 'Declaration identity')).toHaveText('Mismatched');
+  await expect(value(page, 'Satisfaction')).toHaveText('Unknown');
+});
+
+test('declaration identity: PROPERTY-1 gaps preserve the outcome and separate the Framework assessment', async ({ page }) => {
+  await openEvidence(page);
+  for (const identity of ['mismatched', 'unestablished']) {
+    const { catalog, assessment } = structuredClone(profiles.reports.failed);
+    Object.assign(catalog.runs[0], { outcome: 'pass', identity, declaration_sha256: declarationDigest,
+      evidence_gap: `identity_${identity}`, properties: { state: 'unavailable' } });
+    await openFiles(page, 'campaign_property_catalog', artifact(identity, catalog));
+    await expect(value(page, 'File')).toHaveText(identity);
+    await viewer(page).getByText(/^Run 0 ·/).click();
+    await expect(value(page, 'Outcome')).toHaveText('pass');
+    await expect(value(page, 'Declaration SHA-256')).toHaveText(declarationDigest);
+    await expect(value(page, 'Declaration identity')).toHaveText(new RegExp(identity, 'i'));
+    await expect(viewer(page)).toContainText(`missing evidence: identity_${identity}`);
+    await expect(value(page, 'Properties')).toHaveText('unavailable');
+    const kind = 'campaign_compatibility_assessment';
+    Object.assign(assessment, { disposition: 'inconclusive', reason: 'evidence_incomplete', evidence: { state: 'unavailable' } });
+    await openFiles(page, kind, artifact(`assessment-${identity}`, { kind, schema_version: 1, assessment, catalog }));
+    await expect(value(page, 'Disposition')).toHaveText('inconclusive');
+    await expect(viewer(page)).toContainText('Campaign disposition is unavailable');
+  }
+});
+
+test('declaration identity: satisfied compatibility reports require matching identity and a held verdict per scenario', async ({ page }) => {
+  await openEvidence(page);
+  const report = reportWithCatalog('held');
+  const first = report.catalog.runs[0];
+  Object.assign(first, { identity: 'bound', declaration_sha256: report.profile_sha256 });
+  await openFiles(page, 'compatibility_report', artifact('bound', report));
+  await expect(value(page, 'Disposition')).toHaveText('verified');
+  await expect(value(page, 'Declaration acceptance')).toContainText('Unavailable');
+  await expect(viewer(page)).toContainText('Campaign disposition is unavailable');
+  for (const [name, fields] of [['unbound', { identity: 'unestablished' }], ['mismatch', { declaration_sha256: declarationDigest }]]) {
+    const changed = structuredClone(report);
+    Object.assign(changed.catalog.runs[0], fields);
+    await openFiles(page, 'compatibility_report', artifact(name, changed));
+    await expect(page.locator('#evidenceError')).toContainText(`${name}: Invalid artifact: the property catalog does not support`);
+  }
+  report.profile.scope.scenario_ids.push('sc_second');
+  const second = structuredClone(first);
+  second.scenario_id = 'sc_second';
+  second.run_position = 1;
+  report.catalog.runs.push(second);
+  report.profile.required_properties[0].allow_inapplicable = true;
+  first.properties.value[0].allow_inapplicable = true;
+  const excluded = second.properties.value[0];
+  excluded.allow_inapplicable = true;
+  Object.assign(excluded.counts, { held: 0, inapplicable: 1, excluded: 1 });
+  Object.assign(excluded.positions[0], { excluded: true, applicability: 'inapplicable', outcome: { status: 'inapplicable', reason: 'outside' } });
+  await openFiles(page, 'compatibility_report', artifact('second', report));
+  await expect(page.locator('#evidenceError')).toContainText('second: Invalid artifact: the property catalog does not support');
+});
+
+
+test('declaration identity: VIEW-1 retains projected positions without promoting unavailable identity', async ({ page }) => {
+  const requests = await openEvidence(page);
+  const observed = value => ({ state: 'observed', value });
+  const absent = { state: 'absent' };
+  const ledger = boundCampaign().runs[0].trace.required_property_evidence;
+  const required = { ...ledger, complete: true, satisfied: observed(true) };
+  const positions = [{ property_index: 0, step_index: 0, status: 'held' }];
+  const execution = observed({ required_properties: observed(required), required_positions: observed(positions) });
+  const source = { kind: 'trace', sha256: 'b'.repeat(64) };
+  const view = { schema_version: 1, source, runs: absent, execution };
+  await openFiles(page, 'evidence_view', artifact('trace-view', view));
+  await expect(value(page, 'Declaration identity')).toHaveText('Bound');
+  await expect(value(page, 'Declaration SHA-256')).toHaveText(declarationDigest);
+  await expect(viewer(page)).toContainText('Recorded projection only');
+  source.kind = 'campaign';
+  view.runs = observed([{ position: 0, outcome: 'pass', execution }]);
+  view.execution = absent;
+  for (const state of ['mismatched', 'unestablished']) {
+    required.identity = state;
+    await openFiles(page, 'evidence_view', artifact(state, view));
+    await expect(value(page, 'File')).toHaveText(state);
+    await viewer(page).getByText('Run 0 · pass').click();
+    await expect(value(page, 'Declaration identity')).toHaveText(new RegExp(state, 'i'));
+    await expect(value(page, 'Completeness')).toHaveText('Incomplete');
+    await expect(value(page, 'Satisfaction')).toHaveText('Unknown');
+    await expect(viewer(page)).toContainText('property 0, step 0: held');
+  }
+  required.complete = false;
+  required.satisfied = observed(false);
+  positions[0].status = 'violated';
+  await openFiles(page, 'evidence_view', artifact('violation', view));
+  await expect(value(page, 'File')).toHaveText('violation');
+  await viewer(page).getByText('Run 0 · pass').click();
+  await expect(value(page, 'Satisfaction')).toHaveText('Violated');
+  source.kind = 'redacted_campaign_report';
+  execution.value.required_properties = { state: 'redacted' };
+  await openFiles(page, 'evidence_view', artifact('redacted', view));
+  await expect(value(page, 'Redaction')).toHaveText('Redacted by the producer');
+  await viewer(page).getByText('Run 0 · pass').click();
+  await expect(value(page, 'Required properties')).toHaveText('redacted');
+  await expect(value(page, 'Declaration identity')).toHaveCount(0);
+  await expect(viewer(page)).toContainText('property 0, step 0: violated');
+  expect(requests).toEqual([]);
+});
+
+test('declaration identity: saved comparisons require equal digests and usable bindings on both sides', async ({ page }) => {
+  const left = boundCampaign();
+  left.runs[0].trace.environment = identifiedCampaign().runs[0].trace.environment;
+  const right = structuredClone(left);
+  const ledger = right.runs[0].trace.required_property_evidence;
+  ledger.properties[0].positions[0].outcome = { status: 'violated', observed: 'synthetic' };
+  await compare(page, 'campaign', left, right);
+  await expect(value(page, 'Eligibility')).toHaveText('eligible');
+  await expect(viewer(page).getByRole('row', { name: /property INV-ACCT-001.*held violated/ })).toBeVisible();
+  for (const [identity, digest, result] of [
+    ['bound', controls.get('declaration-edited-v1.json').sha256, 'incompatible'],
+    ['mismatched', declarationDigest, 'unavailable'],
+    ['unestablished', declarationDigest, 'unavailable'],
+    ['bound', undefined, 'unavailable'],
+    [undefined, undefined, 'unavailable'],
+  ]) {
+    Object.assign(ledger, { identity, declaration_sha256: digest });
+    await compare(page, 'campaign', left, right);
+    await expect(value(page, 'Eligibility')).toHaveText(result);
+    await expect(viewer(page)).toContainText(`declaration_${result === 'incompatible' ? 'sha256' : 'identity'} is ${result}`);
+    await expect(viewer(page).getByRole('table')).toHaveCount(0);
   }
 });
