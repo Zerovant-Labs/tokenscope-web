@@ -531,3 +531,42 @@ test('keeps redacted and report-only run evidence bounded', async ({ page }) => 
   await expect(value(page, 'unavailable').last()).toHaveText('1');
   await expect(viewer(page)).toContainText('Traces stay in its source campaign.');
 });
+
+const openStep = async (page, index = 0) => {
+  await run(page, index).locator('summary').first().click();
+  await run(page, index).getByText(/^Step 0 ·/).click();
+};
+
+test('presents a saved escrow trace with its recorded snapshots', async ({ page }) => {
+  await openSample(page, 'campaign', 'campaign-v1');
+  await openStep(page);
+  await expect(viewer(page)).toContainText('Execution Trace (escrow observations)');
+  await expect(viewer(page).getByRole('row', { name: /^vault_withheld 0 1$/ })).toBeVisible();
+  await expect(viewer(page).getByRole('row', { name: /^mint_paused not recorded not recorded$/ })).toBeVisible();
+  await expect(viewer(page)).toContainText('Raw accounts before: not recorded.');
+  await viewer(page).getByText('SVM Runtime Logs (7)').click();
+  await expect(viewer(page).locator('pre.raw')).toContainText('invoke [2]');
+  await expect(viewer(page)).not.toContainText('Observed invocations');
+});
+
+test('reads generic observations without fabricating escrow metrics', async ({ page }) => {
+  await openSample(page, 'campaign', 'exact-amounts');
+  await openStep(page);
+  await expect(viewer(page)).toContainText('Execution Trace (generic observations)');
+  await expect(viewer(page)).toContainText('-170141183460469231731687303715884105727');
+  await expect(viewer(page)).toContainText('No privilege changes or invocations recorded.');
+  await expect(viewer(page)).not.toContainText(/Escrow field|vault_amount/);
+  await viewer(page).getByText('Raw accounts before (1)').click();
+  await expect(viewer(page)).toContainText('total 18446744073709551615 lamports');
+});
+
+test('keeps a missing trace distinct from an empty one', async ({ page }) => {
+  await openEvidence(page);
+  const campaign = JSON.parse(evidence.samples['campaign-v1'].body);
+  campaign.runs[0].trace = null;
+  await openFiles(page, 'campaign', artifact('untraced.json', campaign));
+  await run(page, 0).locator('summary').first().click();
+  await expect(value(page, 'Trace')).toHaveText('missing');
+  await expect(value(page, 'Required properties')).toContainText('completeness is unknown');
+  await expect(viewer(page)).not.toContainText('Execution Trace');
+});

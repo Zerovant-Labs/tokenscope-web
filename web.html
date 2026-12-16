@@ -1,33 +1,33 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>TokenScope — Evidence-based testing for Solana programs</title>
-  <meta name="description" content="TokenScope records how Solana SBF programs behave in a pinned local Mollusk SVM and reports scoped evidence for declared Token-2022 checks." />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Cpath fill='%23ff8f5a' d='M23 0C24.6 13.8 32.2 21.4 46 23C32.2 24.6 24.6 32.2 23 46C21.4 32.2 13.8 24.6 0 23C13.8 21.4 21.4 13.8 23 0Z'/%3E%3C/svg%3E" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+	<title>TokenScope — Evidence-based testing for Solana programs</title>
+	<meta name="description" content="TokenScope records how Solana SBF programs behave in a pinned local Mollusk SVM and reports scoped evidence for declared Token-2022 checks." />
+	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Cpath fill='%23ff8f5a' d='M23 0C24.6 13.8 32.2 21.4 46 23C32.2 24.6 24.6 32.2 23 46C21.4 32.2 13.8 24.6 0 23C13.8 21.4 21.4 13.8 23 0Z'/%3E%3C/svg%3E" />
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
 
-  <style>
+	<style>
 :root {
-  --bg: #0c0907;
-  --head: #0c0907;
-  --surface: rgba(20, 15, 11, 0.9);
-  --surface-solid: #140f0b;
-  --border: rgba(243, 234, 216, 0.13);
-  --border-hot: rgba(255, 143, 90, 0.48);
-  --accent: #ff8f5a;
-  --ink: #f3ead8;
-  --muted: #b3a492;
-  --green: #14f195;
-  --purple: #9945ff;
-  --red: #f87171;
-  --amber: #fbbf24;
-  --blue: #38bdf8;
-  --sans: Inter, system-ui, -apple-system, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	--bg: #0c0907;
+	--head: #0c0907;
+	--surface: rgba(20, 15, 11, 0.9);
+	--surface-solid: #140f0b;
+	--border: rgba(243, 234, 216, 0.13);
+	--border-hot: rgba(255, 143, 90, 0.48);
+	--accent: #ff8f5a;
+	--ink: #f3ead8;
+	--muted: #b3a492;
+	--green: #14f195;
+	--purple: #9945ff;
+	--red: #f87171;
+	--amber: #fbbf24;
+	--blue: #38bdf8;
+	--sans: Inter, system-ui, -apple-system, sans-serif;
+	--mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
@@ -36,79 +36,79 @@ a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 
 html, body {
-  background:
-    radial-gradient(960px 440px at 50% -120px, rgba(255, 143, 90, 0.08), transparent 70%),
-    var(--bg);
-  color: var(--ink);
-  font-family: var(--sans);
-  -webkit-font-smoothing: antialiased;
-  overflow-x: clip;
-  line-height: 1.5;
+	background:
+		radial-gradient(960px 440px at 50% -120px, rgba(255, 143, 90, 0.08), transparent 70%),
+		var(--bg);
+	color: var(--ink);
+	font-family: var(--sans);
+	-webkit-font-smoothing: antialiased;
+	overflow-x: clip;
+	line-height: 1.5;
 }
 
 /* Fixed Top Bar */
 .topbar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  background: var(--head);
-  border-bottom: 1px solid rgba(243, 234, 216, 0.08);
-  padding: 12px clamp(16px, 3vw, 40px);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
+	position: sticky;
+	top: 0;
+	z-index: 40;
+	background: var(--head);
+	border-bottom: 1px solid rgba(243, 234, 216, 0.08);
+	padding: 12px clamp(16px, 3vw, 40px);
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
 }
 
 .logo {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--accent);
-  font-family: Inter, sans-serif;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  font-size: clamp(13px, 1.2vw, 15px);
-  white-space: nowrap;
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	color: var(--accent);
+	font-family: Inter, sans-serif;
+	font-weight: 700;
+	letter-spacing: 0.14em;
+	font-size: clamp(13px, 1.2vw, 15px);
+	white-space: nowrap;
 }
 .logo svg {
-  width: 26px;
-  height: 26px;
-  flex: none;
-  filter: drop-shadow(0 0 10px rgba(255, 143, 90, 0.35));
+	width: 26px;
+	height: 26px;
+	flex: none;
+	filter: drop-shadow(0 0 10px rgba(255, 143, 90, 0.35));
 }
 
 .nav {
-  display: flex;
-  align-items: center;
-  gap: clamp(14px, 2.2vw, 28px);
-  font-size: clamp(13px, 1.1vw, 15px);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+	display: flex;
+	align-items: center;
+	gap: clamp(14px, 2.2vw, 28px);
+	font-size: clamp(13px, 1.1vw, 15px);
+	font-weight: 500;
+	letter-spacing: -0.01em;
 }
 .nav a {
-  color: var(--ink);
-  padding-bottom: 2px;
-  border-bottom: 1px solid transparent;
-  transition: border-color 0.2s, color 0.2s;
-  white-space: nowrap;
+	color: var(--ink);
+	padding-bottom: 2px;
+	border-bottom: 1px solid transparent;
+	transition: border-color 0.2s, color 0.2s;
+	white-space: nowrap;
 }
 .nav a:hover, .nav a[aria-current="page"] {
-  border-color: var(--accent);
-  color: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent);
 }
 
 /* Landing */
 section[id], main[id] { scroll-margin-top: 80px; }
 .hero {
-  max-width: 1200px; margin: 0 auto;
-  padding: clamp(3rem, 7vw, 6rem) 1.25rem clamp(2rem, 4vw, 3.5rem);
-  display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 2.5rem; align-items: center;
+	max-width: 1200px; margin: 0 auto;
+	padding: clamp(3rem, 7vw, 6rem) 1.25rem clamp(2rem, 4vw, 3.5rem);
+	display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 2.5rem; align-items: center;
 }
 .eyebrow {
-  font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.1em;
-  text-transform: uppercase; color: var(--accent); margin-bottom: 0.9rem;
+	font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.1em;
+	text-transform: uppercase; color: var(--accent); margin-bottom: 0.9rem;
 }
 .hero h1 { font-size: clamp(2.1rem, 4.6vw, 3.5rem); line-height: 1.08; letter-spacing: -0.025em; }
 .lede { margin-top: 1.1rem; max-width: 60ch; color: #e4d9c8; font-size: 1.05rem; }
@@ -123,126 +123,126 @@ section[id], main[id] { scroll-margin-top: 80px; }
 a.src { color: var(--accent); font-family: var(--mono); font-size: 0.74rem; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } }
 @media (max-width: 767px) {
-  .topbar { padding: 10px 14px; }
-  .nav { gap: 14px; font-size: 12.5px; flex-wrap: wrap; }
+	.topbar { padding: 10px 14px; }
+	.nav { gap: 14px; font-size: 12.5px; flex-wrap: wrap; }
 }
 
 /* Section Styling + UI Glow */
 section.stage {
-  position: relative;
-  z-index: 2;
-  padding: clamp(3.5rem, 6vw, 5rem) 0;
+	position: relative;
+	z-index: 2;
+	padding: clamp(3.5rem, 6vw, 5rem) 0;
 }
 .container {
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 1.25rem;
+	width: 100%;
+	max-width: 1200px;
+	margin: 0 auto;
+	padding: 0 1.25rem;
 }
 
 /* Glow Scanner Shell */
 .scanner-header {
-  max-width: 780px;
-  margin-bottom: 1.75rem;
+	max-width: 780px;
+	margin-bottom: 1.75rem;
 }
 .scanner-header h2 {
-  font-weight: 700;
-  font-size: clamp(1.7rem, 3vw, 2.4rem);
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-  margin-bottom: 0.75rem;
+	font-weight: 700;
+	font-size: clamp(1.7rem, 3vw, 2.4rem);
+	line-height: 1.15;
+	letter-spacing: -0.02em;
+	margin-bottom: 0.75rem;
 }
 .scanner-header p {
-  font-weight: 300;
-  color: #e4d9c8;
-  font-size: clamp(0.96rem, 1.3vw, 1.15rem);
-  line-height: 1.45;
+	font-weight: 300;
+	color: #e4d9c8;
+	font-size: clamp(0.96rem, 1.3vw, 1.15rem);
+	line-height: 1.45;
 }
 .scanner-header p strong { font-weight: 600; color: #ffffff; }
 
 .glow-panel {
-  position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 24px;
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.6),
-    0 0 60px -24px rgba(255, 143, 90, 0.24),
-    inset 0 1px 0 rgba(243, 234, 216, 0.08);
+	position: relative;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 18px;
+	padding: 24px;
+	box-shadow:
+		0 24px 64px rgba(0, 0, 0, 0.6),
+		0 0 60px -24px rgba(255, 143, 90, 0.24),
+		inset 0 1px 0 rgba(243, 234, 216, 0.08);
 }
 .search-row { display: flex; flex-wrap: wrap; gap: 10px; }
 input[type="text"], select {
-  background: rgba(8, 6, 4, 0.9);
-  color: var(--ink);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 13px 16px;
-  font-size: 0.95rem;
-  outline: none;
-  transition: border-color 0.2s, box-shadow 0.2s;
+	background: rgba(8, 6, 4, 0.9);
+	color: var(--ink);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	padding: 13px 16px;
+	font-size: 0.95rem;
+	outline: none;
+	transition: border-color 0.2s, box-shadow 0.2s;
 }
 input[type="text"] { flex: 1 1 360px; font-family: var(--mono); }
 input[type="text"]:focus, select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(255, 143, 90, 0.16);
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px rgba(255, 143, 90, 0.16);
 }
 button.primary {
-  background: linear-gradient(135deg, var(--accent), #ff6224);
-  color: #0c0907;
-  border-radius: 10px;
-  padding: 13px 26px;
-  font-family: var(--sans);
-  font-weight: 700;
-  font-size: 1rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  box-shadow: 0 0 26px rgba(255, 143, 90, 0.32);
-  transition: transform 0.15s, box-shadow 0.2s, opacity 0.2s;
+	background: linear-gradient(135deg, var(--accent), #ff6224);
+	color: #0c0907;
+	border-radius: 10px;
+	padding: 13px 26px;
+	font-family: var(--sans);
+	font-weight: 700;
+	font-size: 1rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	box-shadow: 0 0 26px rgba(255, 143, 90, 0.32);
+	transition: transform 0.15s, box-shadow 0.2s, opacity 0.2s;
 }
 button.primary:hover {
-  box-shadow: 0 0 38px rgba(255, 143, 90, 0.52);
+	box-shadow: 0 0 38px rgba(255, 143, 90, 0.52);
 }
 button.primary:disabled { opacity: 0.5; }
 
 .controls-row {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 12px; margin-top: 14px;
+	display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+	gap: 12px; margin-top: 14px;
 }
 .samples { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .samples span { font-size: 0.82rem; color: var(--muted); font-family: var(--mono); }
 button.chip {
-  background: rgba(243, 234, 216, 0.04);
-  color: var(--ink);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 0.82rem;
-  font-family: var(--mono);
-  transition: border-color 0.2s, color 0.2s, background 0.2s;
+	background: rgba(243, 234, 216, 0.04);
+	color: var(--ink);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 6px 12px;
+	font-size: 0.82rem;
+	font-family: var(--mono);
+	transition: border-color 0.2s, color 0.2s, background 0.2s;
 }
 button.chip:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: rgba(255, 143, 90, 0.08);
+	border-color: var(--accent);
+	color: var(--accent);
+	background: rgba(255, 143, 90, 0.08);
 }
 label.check {
-  display: inline-flex; align-items: center; gap: 8px;
-  font-size: 0.84rem; color: var(--muted); font-family: var(--mono);
-  cursor: pointer;
+	display: inline-flex; align-items: center; gap: 8px;
+	font-size: 0.84rem; color: var(--muted); font-family: var(--mono);
+	cursor: pointer;
 }
 
 .loading {
-  display: none; align-items: center; gap: 14px;
-  padding: 18px 20px; margin-top: 18px;
-  background: rgba(255, 143, 90, 0.06);
-  border: 1px solid var(--border-hot);
-  border-radius: 12px;
+	display: none; align-items: center; gap: 14px;
+	padding: 18px 20px; margin-top: 18px;
+	background: rgba(255, 143, 90, 0.06);
+	border: 1px solid var(--border-hot);
+	border-radius: 12px;
 }
 .loading.show { display: flex; }
 .spinner {
-  width: 22px; height: 22px; border: 2px solid var(--border); border-top-color: var(--accent);
-  border-radius: 50%; animation: spin 0.8s linear infinite;
+	width: 22px; height: 22px; border: 2px solid var(--border); border-top-color: var(--accent);
+	border-radius: 50%; animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -250,10 +250,10 @@ label.check {
 .hidden { display: none !important; }
 
 .pill {
-  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-  border-radius: 999px; font-size: 0.76rem; font-weight: 600;
-  border: 1px solid var(--border); background: rgba(12, 9, 7, 0.7); color: var(--muted);
-  font-family: var(--mono);
+	display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+	border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+	border: 1px solid var(--border); background: rgba(12, 9, 7, 0.7); color: var(--muted);
+	font-family: var(--mono);
 }
 .pill.green { border-color: rgba(20,241,149,0.45); color: var(--green); background: rgba(20,241,149,0.08); }
 .pill.red { border-color: rgba(248,113,113,0.45); color: var(--red); background: rgba(248,113,113,0.1); }
@@ -262,36 +262,36 @@ label.check {
 .pill.purple { border-color: rgba(153,69,255,0.45); color: #d8b4fe; background: rgba(153,69,255,0.12); }
 
 .banner {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
-  background: rgba(10, 7, 5, 0.85); border: 1px solid var(--border); border-radius: 14px;
-  padding: 18px 20px; margin-bottom: 14px;
+	display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+	background: rgba(10, 7, 5, 0.85); border: 1px solid var(--border); border-radius: 14px;
+	padding: 18px 20px; margin-bottom: 14px;
 }
 .score-box {
-  text-align: right; min-width: 130px; padding: 10px 16px;
-  background: rgba(12, 9, 7, 0.9); border: 1px solid var(--border); border-radius: 12px;
-  box-shadow: 0 0 24px rgba(255, 143, 90, 0.12);
+	text-align: right; min-width: 130px; padding: 10px 16px;
+	background: rgba(12, 9, 7, 0.9); border: 1px solid var(--border); border-radius: 12px;
+	box-shadow: 0 0 24px rgba(255, 143, 90, 0.12);
 }
 .score-num { font-size: 2rem; font-weight: 700; font-family: var(--sans); line-height: 1.05; }
 .score-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-family: var(--mono); }
 
 .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
 .tab-btn {
-  cursor: pointer;
-  background: rgba(12, 9, 7, 0.75); color: var(--muted); border: 1px solid var(--border);
-  border-radius: 8px; padding: 7px 14px; font-size: 0.84rem; font-weight: 600; font-family: var(--mono);
+	cursor: pointer;
+	background: rgba(12, 9, 7, 0.75); color: var(--muted); border: 1px solid var(--border);
+	border-radius: 8px; padding: 7px 14px; font-size: 0.84rem; font-weight: 600; font-family: var(--mono);
 }
 .tab-btn.active { color: var(--accent); border-color: var(--border-hot); background: rgba(255, 143, 90, 0.1); }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 16px; }
 .card {
-  background: rgba(10, 7, 5, 0.82); border: 1px solid var(--border); border-radius: 14px;
-  padding: 18px; display: flex; flex-direction: column; gap: 12px;
+	background: rgba(10, 7, 5, 0.82); border: 1px solid var(--border); border-radius: 14px;
+	padding: 18px; display: flex; flex-direction: column; gap: 12px;
 }
 #comparisonCard { grid-column: 1 / -1; }
 .card h4 { font-size: 0.82rem; font-family: var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .card h3 {
-  margin: 0; font-family: var(--sans); font-size: 1.15rem;
-  letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink);
+	margin: 0; font-family: var(--sans); font-size: 1.15rem;
+	letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink);
 }
 .kv { display: grid; grid-template-columns: 142px 1fr; gap: 7px 12px; font-size: 0.85rem; }
 .kv .k { color: var(--muted); font-family: var(--mono); }
@@ -300,8 +300,8 @@ label.check {
 .kv .v[data-state="absent"] { color: var(--muted); }
 
 .finding {
-  border: 1px solid var(--border); background: rgba(7, 5, 4, 0.9); border-radius: 10px;
-  padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;
+	border: 1px solid var(--border); background: rgba(7, 5, 4, 0.9); border-radius: 10px;
+	padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;
 }
 .finding.error { border-left: 3px solid var(--red); box-shadow: inset 6px 0 18px -12px var(--red); }
 .finding.warning { border-left: 3px solid var(--amber); }
@@ -311,36 +311,36 @@ label.check {
 .finding-msg { font-size: 0.82rem; color: #cbbfb0; font-family: var(--mono); white-space: pre-wrap; }
 .trace { display: flex; flex-wrap: wrap; gap: 6px; }
 pre.raw {
-  background: rgba(8, 6, 4, 0.92); border: 1px solid var(--border); border-radius: 12px;
-  padding: 16px; overflow: auto; font-family: var(--mono); font-size: 0.82rem;
-  max-height: 65vh; white-space: pre-wrap; word-break: break-word;
+	background: rgba(8, 6, 4, 0.92); border: 1px solid var(--border); border-radius: 12px;
+	padding: 16px; overflow: auto; font-family: var(--mono); font-size: 0.82rem;
+	max-height: 65vh; white-space: pre-wrap; word-break: break-word;
 }
 .mode-switch {
-  display: inline-flex; gap: 6px; padding: 4px; margin-bottom: 16px;
-  background: rgba(8, 6, 4, 0.8); border: 1px solid var(--border); border-radius: 10px;
+	display: inline-flex; gap: 6px; padding: 4px; margin-bottom: 16px;
+	background: rgba(8, 6, 4, 0.8); border: 1px solid var(--border); border-radius: 10px;
 }
 .mode-btn {
-  background: transparent; color: var(--muted); border-radius: 7px;
-  padding: 6px 14px; font-size: 0.82rem; font-weight: 600; font-family: var(--mono);
-  transition: background 0.18s, color 0.18s;
+	background: transparent; color: var(--muted); border-radius: 7px;
+	padding: 6px 14px; font-size: 0.82rem; font-weight: 600; font-family: var(--mono);
+	transition: background 0.18s, color 0.18s;
 }
 .mode-btn.active {
-  background: rgba(255, 143, 90, 0.14); color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--border-hot);
+	background: rgba(255, 143, 90, 0.14); color: var(--accent);
+	box-shadow: inset 0 0 0 1px var(--border-hot);
 }
 textarea.code-box {
-  width: 100%; min-height: 180px; background: rgba(8, 6, 4, 0.92); color: var(--ink);
-  border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
-  font-family: var(--mono); font-size: 0.8rem; line-height: 1.45; resize: vertical; outline: none;
+	width: 100%; min-height: 180px; background: rgba(8, 6, 4, 0.92); color: var(--ink);
+	border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+	font-family: var(--mono); font-size: 0.8rem; line-height: 1.45; resize: vertical; outline: none;
 }
 textarea.code-box:focus {
-  border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 143, 90, 0.16);
+	border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 143, 90, 0.16);
 }
 .flow-table {
-  width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.79rem;
+	width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.79rem;
 }
 .flow-table th, .flow-table td {
-  text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(243, 234, 216, 0.08);
+	text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(243, 234, 216, 0.08);
 }
 .flow-table th { color: var(--muted); font-weight: 600; }
 .muted { color: var(--muted); font-size: 0.86rem; }
@@ -367,306 +367,306 @@ details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font
 .group { margin-top: 2rem; font-size: 0.8rem; font-family: var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .ids { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); }
 footer {
-  padding: 2rem 1.25rem 3rem; text-align: center; color: var(--muted);
-  font-family: var(--mono); font-size: 0.8rem; border-top: 1px solid rgba(243, 234, 216, 0.08);
+	padding: 2rem 1.25rem 3rem; text-align: center; color: var(--muted);
+	font-family: var(--mono); font-size: 0.8rem; border-top: 1px solid rgba(243, 234, 216, 0.08);
 }
-  </style>
+	</style>
 </head>
 <body>
-  <header class="topbar">
-    <a href="#home" class="logo" aria-label="TokenScope Home">
-      <svg viewBox="0 0 46 46" aria-hidden="true">
-        <path fill="currentColor" d="M23 0C24.6 13.8 32.2 21.4 46 23C32.2 24.6 24.6 32.2 23 46C21.4 32.2 13.8 24.6 0 23C13.8 21.4 21.4 13.8 23 0Z"/>
-      </svg>
-      <span>TOKENSCOPE</span>
-    </a>
-    <nav class="nav" aria-label="Main">
-      <a href="#capabilities">Capabilities</a>
-      <a href="#scanner">Scanner</a>
-      <a href="#evidence">Evidence</a>
-      <a href="#scope">Scope</a>
-      <a href="#contact">Contact</a>
-    </nav>
-  </header>
+	<header class="topbar">
+		<a href="#home" class="logo" aria-label="TokenScope Home">
+			<svg viewBox="0 0 46 46" aria-hidden="true">
+				<path fill="currentColor" d="M23 0C24.6 13.8 32.2 21.4 46 23C32.2 24.6 24.6 32.2 23 46C21.4 32.2 13.8 24.6 0 23C13.8 21.4 21.4 13.8 23 0Z"/>
+			</svg>
+			<span>TOKENSCOPE</span>
+		</a>
+		<nav class="nav" aria-label="Main">
+			<a href="#capabilities">Capabilities</a>
+			<a href="#scanner">Scanner</a>
+			<a href="#evidence">Evidence</a>
+			<a href="#scope">Scope</a>
+			<a href="#contact">Contact</a>
+		</nav>
+	</header>
 
-  <main id="home" class="hero">
-    <div>
-      <p class="eyebrow">TokenScope · Solana SBF testing</p>
-      <h1>Evidence for how your program handles <span style="white-space:nowrap">Token-2022</span></h1>
-      <p class="lede">TokenScope executes program bytecode in a pinned local Mollusk SVM with the bundled Token-2022 program, records account state and execution outcomes, and reports each applicable check with the scope it covers.</p>
-      <div class="actions">
-        <a class="btn solid" href="#scanner">Open the scanner</a>
-        <a class="btn" href="https://github.com/Zerovant-Labs/tokenscope" target="_blank" rel="noopener">View the source</a>
-      </div>
-    </div>
-    <ul class="facts" aria-label="Documented scope figures">
-      <li><b>6 + 7</b><span>core and extended campaign invariants</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/df4d6e09471a72a64b0621bd55d1bf4a126cff58/docs/invariants.md" target="_blank" rel="noopener">Invariant catalog</a></li>
-      <li><b>2%</b><span>transfer-fee configuration used by scanner comparisons</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/ca429554cfc4ffd270457cdb3877fe0850f3baea/docs/scanner.md" target="_blank" rel="noopener">Scanner notes</a></li>
-      <li><b>32 / 16 / 64</b><span>calls, setup calls and checks per web batch</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/c16361513074e8c3ea5c94d7800f0ef88317a436/docs/http-contract.md" target="_blank" rel="noopener">HTTP contract</a></li>
-      <li><b>3</b><span>cluster names: mainnet, devnet, testnet</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/c16361513074e8c3ea5c94d7800f0ef88317a436/docs/http-contract.md" target="_blank" rel="noopener">HTTP contract</a></li>
-    </ul>
-  </main>
+	<main id="home" class="hero">
+		<div>
+			<p class="eyebrow">TokenScope · Solana SBF testing</p>
+			<h1>Evidence for how your program handles <span style="white-space:nowrap">Token-2022</span></h1>
+			<p class="lede">TokenScope executes program bytecode in a pinned local Mollusk SVM with the bundled Token-2022 program, records account state and execution outcomes, and reports each applicable check with the scope it covers.</p>
+			<div class="actions">
+				<a class="btn solid" href="#scanner">Open the scanner</a>
+				<a class="btn" href="https://github.com/Zerovant-Labs/tokenscope" target="_blank" rel="noopener">View the source</a>
+			</div>
+		</div>
+		<ul class="facts" aria-label="Documented scope figures">
+			<li><b>6 + 7</b><span>core and extended campaign invariants</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/df4d6e09471a72a64b0621bd55d1bf4a126cff58/docs/invariants.md" target="_blank" rel="noopener">Invariant catalog</a></li>
+			<li><b>2%</b><span>transfer-fee configuration used by scanner comparisons</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/ca429554cfc4ffd270457cdb3877fe0850f3baea/docs/scanner.md" target="_blank" rel="noopener">Scanner notes</a></li>
+			<li><b>32 / 16 / 64</b><span>calls, setup calls and checks per web batch</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/c16361513074e8c3ea5c94d7800f0ef88317a436/docs/http-contract.md" target="_blank" rel="noopener">HTTP contract</a></li>
+			<li><b>3</b><span>cluster names: mainnet, devnet, testnet</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/c16361513074e8c3ea5c94d7800f0ef88317a436/docs/http-contract.md" target="_blank" rel="noopener">HTTP contract</a></li>
+		</ul>
+	</main>
 
-  <section id="capabilities" class="stage">
-    <div class="container">
-      <div class="scanner-header">
-        <h2>Capability catalog</h2>
-        <p>What the product does today, where to use it, and what is only planned.</p>
-      </div>
+	<section id="capabilities" class="stage">
+		<div class="container">
+			<div class="scanner-header">
+				<h2>Capability catalog</h2>
+				<p>What the product does today, where to use it, and what is only planned.</p>
+			</div>
 
-      <h3 class="group">Available in the product</h3>
-      <div class="cards" id="availableServices">
-          <article class="tile">
-            <h4>Program profile and metadata</h4>
-            <p>Resolves an address on a public cluster and reports loader, upgrade state, bytecode size and SHA-256, IDL summary and static bytecode references.</p>
-            <div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span><span class="pill purple">CLI</span></div>
-          </article>
-          <article class="tile">
-            <h4>Token-2022 transfer-fee comparisons</h4>
-            <p>For recognized IDLs and layouts, replays reachable instructions with a plain mint and a 2% fee mint and compares observed accounting.</p>
-            <div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span><span class="pill purple">CLI</span></div>
-          </article>
-          <article class="tile">
-            <h4>Declared batch checks</h4>
-            <p>Executes the calls in a batch specification and evaluates its checks, recording step status, value flows, logs and SARIF 2.1.0.</p>
-            <div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span><span class="pill purple">CLI</span></div>
-          </article>
-          <article class="tile">
-            <h4>Campaigns and regression</h4>
-            <p>Runs, replays, minimizes and stores invariant campaigns for the built-in escrow targets and registered generic specs.</p>
-            <div class="tags"><span class="pill green">Available</span><span class="pill purple">CLI</span></div>
-          </article>
-          <article class="tile">
-            <h4>Saved reports and terminal UI</h4>
-            <p>Renders saved campaigns as text, JSON, Markdown, JUnit or SARIF, with a terminal viewer.</p>
-            <div class="tags"><span class="pill green">Available</span><span class="pill purple">CLI</span></div>
-          </article>
-          <article class="tile">
-            <h4>Saved evidence viewer</h4>
-            <p>Reads saved campaign, report, redacted report and batch files in this browser tab. Nothing is uploaded or run.</p>
-            <div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span></div>
-          </article>
-      </div>
+			<h3 class="group">Available in the product</h3>
+			<div class="cards" id="availableServices">
+					<article class="tile">
+						<h4>Program profile and metadata</h4>
+						<p>Resolves an address on a public cluster and reports loader, upgrade state, bytecode size and SHA-256, IDL summary and static bytecode references.</p>
+						<div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span><span class="pill purple">CLI</span></div>
+					</article>
+					<article class="tile">
+						<h4>Token-2022 transfer-fee comparisons</h4>
+						<p>For recognized IDLs and layouts, replays reachable instructions with a plain mint and a 2% fee mint and compares observed accounting.</p>
+						<div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span><span class="pill purple">CLI</span></div>
+					</article>
+					<article class="tile">
+						<h4>Declared batch checks</h4>
+						<p>Executes the calls in a batch specification and evaluates its checks, recording step status, value flows, logs and SARIF 2.1.0.</p>
+						<div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span><span class="pill purple">CLI</span></div>
+					</article>
+					<article class="tile">
+						<h4>Campaigns and regression</h4>
+						<p>Runs, replays, minimizes and stores invariant campaigns for the built-in escrow targets and registered generic specs.</p>
+						<div class="tags"><span class="pill green">Available</span><span class="pill purple">CLI</span></div>
+					</article>
+					<article class="tile">
+						<h4>Saved reports and terminal UI</h4>
+						<p>Renders saved campaigns as text, JSON, Markdown, JUnit or SARIF, with a terminal viewer.</p>
+						<div class="tags"><span class="pill green">Available</span><span class="pill purple">CLI</span></div>
+					</article>
+					<article class="tile">
+						<h4>Saved evidence viewer</h4>
+						<p>Reads saved campaign, report, redacted report and batch files in this browser tab. Nothing is uploaded or run.</p>
+						<div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span></div>
+					</article>
+			</div>
 
-      <h3 class="group">Planned · not available</h3>
-      <div class="cards" id="plannedServices">
-          <article class="tile planned">
-            <h4>Compatibility profiles</h4>
-            <p>Scoped dispositions for declared properties, with identity and validity.</p>
-            <div class="tags"><span class="pill amber">Planned</span></div>
-          </article>
-          <article class="tile planned">
-            <h4>Report comparison</h4>
-            <p>Differences between saved reports after checking that their inputs match.</p>
-            <div class="tags"><span class="pill amber">Planned</span></div>
-          </article>
-          <article class="tile planned">
-            <h4>Engagement workspace and monitoring</h4>
-            <p>No customer accounts, hosted assessment or monitoring service is offered.</p>
-            <div class="tags"><span class="pill amber">Planned</span></div>
-          </article>
-      </div>
+			<h3 class="group">Planned · not available</h3>
+			<div class="cards" id="plannedServices">
+					<article class="tile planned">
+						<h4>Compatibility profiles</h4>
+						<p>Scoped dispositions for declared properties, with identity and validity.</p>
+						<div class="tags"><span class="pill amber">Planned</span></div>
+					</article>
+					<article class="tile planned">
+						<h4>Report comparison</h4>
+						<p>Differences between saved reports after checking that their inputs match.</p>
+						<div class="tags"><span class="pill amber">Planned</span></div>
+					</article>
+					<article class="tile planned">
+						<h4>Engagement workspace and monitoring</h4>
+						<p>No customer accounts, hosted assessment or monitoring service is offered.</p>
+						<div class="tags"><span class="pill amber">Planned</span></div>
+					</article>
+			</div>
 
-      <h3 class="group">How the evidence is kept honest</h3>
-      <div class="cards">
-        <article class="tile"><h4>The bytes are executed</h4><p>Comparisons and batches run the program's SBF bytes and the bundled Token-2022 program in a local SVM. Nothing is sent as a transaction to a cluster.</p></article>
-        <article class="tile"><h4>Unknown stays unknown</h4><p>An unreachable RPC, a skipped check or a missing field is shown as such. It is not counted as a pass.</p></article>
-        <article class="tile"><h4>Scope travels with results</h4><p>Every result applies to the recorded paths, input states and checks. A finding is an observed violation, not proof of exploitability.</p></article>
-      </div>
-    </div>
-  </section>
+			<h3 class="group">How the evidence is kept honest</h3>
+			<div class="cards">
+				<article class="tile"><h4>The bytes are executed</h4><p>Comparisons and batches run the program's SBF bytes and the bundled Token-2022 program in a local SVM. Nothing is sent as a transaction to a cluster.</p></article>
+				<article class="tile"><h4>Unknown stays unknown</h4><p>An unreachable RPC, a skipped check or a missing field is shown as such. It is not counted as a pass.</p></article>
+				<article class="tile"><h4>Scope travels with results</h4><p>Every result applies to the recorded paths, input states and checks. A finding is an observed violation, not proof of exploitability.</p></article>
+			</div>
+		</div>
+	</section>
 
-  <section id="scanner" class="stage">
-    <div class="container">
-      <div class="scanner-header">
-        <h2>Program scanner</h2>
-        <p>Profiles a deployed program from read-only Solana RPC data and, where the IDL or layout is supported, runs transfer-fee comparisons in a local SVM. It uses the TokenScope server that serves this page.</p>
-      </div>
+	<section id="scanner" class="stage">
+		<div class="container">
+			<div class="scanner-header">
+				<h2>Program scanner</h2>
+				<p>Profiles a deployed program from read-only Solana RPC data and, where the IDL or layout is supported, runs transfer-fee comparisons in a local SVM. It uses the TokenScope server that serves this page.</p>
+			</div>
 
-      <div class="glow-panel">
-        <div class="mode-switch" role="tablist" aria-label="Scanner Mode">
-          <button type="button" class="mode-btn active" data-mode="id">By Program ID</button>
-          <button type="button" class="mode-btn" data-mode="spec">Batch Spec (JSON)</button>
-        </div>
+			<div class="glow-panel">
+				<div class="mode-switch" role="tablist" aria-label="Scanner Mode">
+					<button type="button" class="mode-btn active" data-mode="id">By Program ID</button>
+					<button type="button" class="mode-btn" data-mode="spec">Batch Spec (JSON)</button>
+				</div>
 
-        <form id="scanForm">
-          <div class="search-row">
-            <input id="inputBox" type="text" placeholder="Paste Solana Program ID or Explorer / Solscan / SolanaFM link..." autocomplete="off" />
-            <select id="clusterSel" aria-label="Cluster">
-              <option value="">Auto cluster</option>
-              <option value="mainnet">Mainnet</option>
-              <option value="devnet">Devnet</option>
-              <option value="testnet">Testnet</option>
-            </select>
-            <button id="scanBtn" type="submit" class="primary">Scan Program</button>
-          </div>
-          <div class="controls-row">
-            <div class="samples">
-              <span>Quick load:</span>
-              <button type="button" class="chip" data-id="BYNHabimxQiTqDbRwvjMxvdQsHZfEq2Em8A1BcMah258" data-cluster="devnet">Devnet Escrow (Vulnerable)</button>
-              <button type="button" class="chip" data-id="AcYw1BmDMimEN7Simi8urSatz9YRvJrBBBwyD5mvwWUj" data-cluster="devnet">Devnet Escrow (Corrected)</button>
-              <button type="button" class="chip" data-id="LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn" data-cluster="mainnet">Mainnet Meteora Locker</button>
-              <button type="button" class="chip" data-id="whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc" data-cluster="mainnet">Orca Whirlpool (Mainnet)</button>
-              <button type="button" class="chip" data-id="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" data-cluster="mainnet">USDC Mint (Validation)</button>
-            </div>
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
-              <button type="button" class="tab-btn" id="toggleIdlBtn">+ Attach Custom IDL</button>
-              <label class="check">
-                <input id="profileOnly" type="checkbox" />
-                Profile only (skip SVM checks)
-              </label>
-            </div>
-          </div>
-          <div id="customIdlBox" class="hidden" style="margin-top:12px">
-            <div class="controls-row" style="margin-top:0;margin-bottom:8px">
-              <span class="muted" style="font-family:var(--mono);font-size:0.8rem">Optional Anchor 0.30+ IDL JSON override (for programs without an on-chain IDL):</span>
-              <div style="display:flex;gap:8px;align-items:center">
-                <label class="tab-btn" style="padding:4px 10px;font-size:0.78rem">Load .json <input id="idlFileInput" type="file" accept=".json,application/json" style="display:none" /></label>
-                <button type="button" class="tab-btn" id="clearIdlBtn" style="padding:4px 10px;font-size:0.78rem">Clear</button>
-              </div>
-            </div>
-            <textarea id="customIdlInput" class="code-box" style="min-height:120px" placeholder='{ "address": "...", "metadata": { "name": "...", "spec": "0.1.0" }, "instructions": [...] }'></textarea>
-          </div>
-        </form>
+				<form id="scanForm">
+					<div class="search-row">
+						<input id="inputBox" type="text" placeholder="Paste Solana Program ID or Explorer / Solscan / SolanaFM link..." autocomplete="off" />
+						<select id="clusterSel" aria-label="Cluster">
+							<option value="">Auto cluster</option>
+							<option value="mainnet">Mainnet</option>
+							<option value="devnet">Devnet</option>
+							<option value="testnet">Testnet</option>
+						</select>
+						<button id="scanBtn" type="submit" class="primary">Scan Program</button>
+					</div>
+					<div class="controls-row">
+						<div class="samples">
+							<span>Quick load:</span>
+							<button type="button" class="chip" data-id="BYNHabimxQiTqDbRwvjMxvdQsHZfEq2Em8A1BcMah258" data-cluster="devnet">Devnet Escrow (Vulnerable)</button>
+							<button type="button" class="chip" data-id="AcYw1BmDMimEN7Simi8urSatz9YRvJrBBBwyD5mvwWUj" data-cluster="devnet">Devnet Escrow (Corrected)</button>
+							<button type="button" class="chip" data-id="LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn" data-cluster="mainnet">Mainnet Meteora Locker</button>
+							<button type="button" class="chip" data-id="whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc" data-cluster="mainnet">Orca Whirlpool (Mainnet)</button>
+							<button type="button" class="chip" data-id="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" data-cluster="mainnet">USDC Mint (Validation)</button>
+						</div>
+						<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+							<button type="button" class="tab-btn" id="toggleIdlBtn">+ Attach Custom IDL</button>
+							<label class="check">
+								<input id="profileOnly" type="checkbox" />
+								Profile only (skip SVM checks)
+							</label>
+						</div>
+					</div>
+					<div id="customIdlBox" class="hidden" style="margin-top:12px">
+						<div class="controls-row" style="margin-top:0;margin-bottom:8px">
+							<span class="muted" style="font-family:var(--mono);font-size:0.8rem">Optional Anchor 0.30+ IDL JSON override (for programs without an on-chain IDL):</span>
+							<div style="display:flex;gap:8px;align-items:center">
+								<label class="tab-btn" style="padding:4px 10px;font-size:0.78rem">Load .json <input id="idlFileInput" type="file" accept=".json,application/json" style="display:none" /></label>
+								<button type="button" class="tab-btn" id="clearIdlBtn" style="padding:4px 10px;font-size:0.78rem">Clear</button>
+							</div>
+						</div>
+						<textarea id="customIdlInput" class="code-box" style="min-height:120px" placeholder='{ "address": "...", "metadata": { "name": "...", "spec": "0.1.0" }, "instructions": [...] }'></textarea>
+					</div>
+				</form>
 
-        <form id="specForm" class="hidden">
-          <div class="controls-row" style="margin-top:0;margin-bottom:10px">
-            <div class="samples">
-              <span>Presets:</span>
-              <button type="button" class="tab-btn spec-preset" data-preset="escrow_vuln">Devnet Escrow Bug (1000-&gt;980)</button>
-              <button type="button" class="tab-btn spec-preset" data-preset="escrow_corr">Devnet Escrow Fixed (980==980)</button>
-              <button type="button" class="tab-btn spec-preset" data-preset="orca_bundle">Orca Mainnet Position Bundle</button>
-              <label class="tab-btn" style="padding:5px 11px;font-size:0.8rem">Upload .json <input id="specFileInput" type="file" accept=".json,application/json" style="display:none" /></label>
-            </div>
-            <div style="display:flex;gap:10px;align-items:center">
-              <select id="specClusterSel" aria-label="Spec Cluster">
-                <option value="">Spec / Auto cluster</option>
-                <option value="devnet">Devnet</option>
-                <option value="mainnet">Mainnet</option>
-                <option value="testnet">Testnet</option>
-              </select>
-              <button id="specRunBtn" type="submit" class="primary">Run Spec in SVM</button>
-            </div>
-          </div>
-          <textarea id="specEditor" class="code-box" spellcheck="false" aria-label="GenericBatchSpec JSON"></textarea>
-          <div class="muted" style="margin-top:8px;font-family:var(--mono);font-size:0.78rem">Executes multi-step <code>GenericBatchSpec</code> JSON via <code>POST /api/sbf-run</code> in Mollusk SVM (fetches live bytecode by <code>config.program_id</code>, computes byte-level <code>value_flows</code>, <code>state_deltas</code>, <code>checks</code> &amp; SARIF 2.1.0).</div>
-        </form>
+				<form id="specForm" class="hidden">
+					<div class="controls-row" style="margin-top:0;margin-bottom:10px">
+						<div class="samples">
+							<span>Presets:</span>
+							<button type="button" class="tab-btn spec-preset" data-preset="escrow_vuln">Devnet Escrow Bug (1000-&gt;980)</button>
+							<button type="button" class="tab-btn spec-preset" data-preset="escrow_corr">Devnet Escrow Fixed (980==980)</button>
+							<button type="button" class="tab-btn spec-preset" data-preset="orca_bundle">Orca Mainnet Position Bundle</button>
+							<label class="tab-btn" style="padding:5px 11px;font-size:0.8rem">Upload .json <input id="specFileInput" type="file" accept=".json,application/json" style="display:none" /></label>
+						</div>
+						<div style="display:flex;gap:10px;align-items:center">
+							<select id="specClusterSel" aria-label="Spec Cluster">
+								<option value="">Spec / Auto cluster</option>
+								<option value="devnet">Devnet</option>
+								<option value="mainnet">Mainnet</option>
+								<option value="testnet">Testnet</option>
+							</select>
+							<button id="specRunBtn" type="submit" class="primary">Run Spec in SVM</button>
+						</div>
+					</div>
+					<textarea id="specEditor" class="code-box" spellcheck="false" aria-label="GenericBatchSpec JSON"></textarea>
+					<div class="muted" style="margin-top:8px;font-family:var(--mono);font-size:0.78rem">Executes multi-step <code>GenericBatchSpec</code> JSON via <code>POST /api/sbf-run</code> in Mollusk SVM (fetches live bytecode by <code>config.program_id</code>, computes byte-level <code>value_flows</code>, <code>state_deltas</code>, <code>checks</code> &amp; SARIF 2.1.0).</div>
+				</form>
 
-        <div id="loadingBox" class="loading">
-          <div class="spinner"></div>
-          <div>
-            <strong>Fetching account, bytecode, and IDL from Solana RPC...</strong>
-            <div class="muted">When checks apply, the server runs the program bytes in a local Mollusk SVM.</div>
-          </div>
-        </div>
+				<div id="loadingBox" class="loading">
+					<div class="spinner"></div>
+					<div>
+						<strong>Fetching account, bytecode, and IDL from Solana RPC...</strong>
+						<div class="muted">When checks apply, the server runs the program bytes in a local Mollusk SVM.</div>
+					</div>
+				</div>
 
-        <div id="resultsWrap" class="results-wrap hidden">
-          <div id="banner" class="banner"></div>
-          <div class="tabs">
-            <button type="button" class="tab-btn active" data-tab="visual">Visual Report</button>
-            <button type="button" class="tab-btn" data-tab="json">JSON Report</button>
-            <button type="button" class="tab-btn" data-tab="text">Plain Text</button>
-            <button type="button" class="tab-btn hidden" id="sarifTabBtn" data-tab="sarif">SARIF 2.1.0</button>
-            <button type="button" class="tab-btn hidden" id="downloadSarifBtn">Download .sarif</button>
-          </div>
-          <div id="tabVisual" class="grid"></div>
-          <pre id="tabJson" class="raw hidden"></pre>
-          <pre id="tabText" class="raw hidden"></pre>
-          <pre id="tabSarif" class="raw hidden"></pre>
-        </div>
-      </div>
-    </div>
-  </section>
+				<div id="resultsWrap" class="results-wrap hidden">
+					<div id="banner" class="banner"></div>
+					<div class="tabs">
+						<button type="button" class="tab-btn active" data-tab="visual">Visual Report</button>
+						<button type="button" class="tab-btn" data-tab="json">JSON Report</button>
+						<button type="button" class="tab-btn" data-tab="text">Plain Text</button>
+						<button type="button" class="tab-btn hidden" id="sarifTabBtn" data-tab="sarif">SARIF 2.1.0</button>
+						<button type="button" class="tab-btn hidden" id="downloadSarifBtn">Download .sarif</button>
+					</div>
+					<div id="tabVisual" class="grid"></div>
+					<pre id="tabJson" class="raw hidden"></pre>
+					<pre id="tabText" class="raw hidden"></pre>
+					<pre id="tabSarif" class="raw hidden"></pre>
+				</div>
+			</div>
+		</div>
+	</section>
 
-  <section id="evidence" class="stage">
-    <div class="container">
-      <div class="scanner-header">
-        <h2>Saved evidence</h2>
-        <p>Open saved files to read them. They stay in this browser tab: opening one sends no request and runs nothing. Open only files you are authorized to view.</p>
-      </div>
-      <div class="glow-panel">
-        <div class="search-row">
-          <label class="check">Read as
-            <select id="evidenceKind">
-              <option value="campaign">Campaign</option>
-              <option value="report">Campaign report</option>
-              <option value="redacted_campaign_report">Redacted report</option>
-              <option value="batch">Batch result</option>
-            </select>
-          </label>
-          <label class="tab-btn">Open saved files <input id="evidenceFile" type="file" multiple accept=".json,application/json"></label>
-        </div>
-        <div id="evidenceError" class="muted hidden" role="alert" style="margin-top:12px;color:var(--red)"></div>
-        <div id="evidenceList" class="items" style="margin-top:12px"></div>
-        <div id="evidenceView" class="grid" style="margin-top:14px"></div>
-      </div>
-    </div>
-  </section>
+	<section id="evidence" class="stage">
+		<div class="container">
+			<div class="scanner-header">
+				<h2>Saved evidence</h2>
+				<p>Open saved files to read them. They stay in this browser tab: opening one sends no request and runs nothing. Open only files you are authorized to view.</p>
+			</div>
+			<div class="glow-panel">
+				<div class="search-row">
+					<label class="check">Read as
+						<select id="evidenceKind">
+							<option value="campaign">Campaign</option>
+							<option value="report">Campaign report</option>
+							<option value="redacted_campaign_report">Redacted report</option>
+							<option value="batch">Batch result</option>
+						</select>
+					</label>
+					<label class="tab-btn">Open saved files <input id="evidenceFile" type="file" multiple accept=".json,application/json"></label>
+				</div>
+				<div id="evidenceError" class="muted hidden" role="alert" style="margin-top:12px;color:var(--red)"></div>
+				<div id="evidenceList" class="items" style="margin-top:12px"></div>
+				<div id="evidenceView" class="grid" style="margin-top:14px"></div>
+			</div>
+		</div>
+	</section>
 
-  <section id="scope" class="stage">
-    <div class="container">
-      <div class="scanner-header">
-        <h2>Supported scope and limits</h2>
-        <p>Campaign invariants run in the command-line product. The web scanner runs transfer-fee comparisons only, and a batch evaluates only the checks its specification declares.</p>
-      </div>
-      <div class="cards">
-        <article class="tile">
-          <h4>Core campaign invariants</h4>
-          <ul class="ids">
-            <li>INV-ACCT-001 deposit credit</li>
-            <li>INV-SOLV-001 vault solvency</li>
-            <li>INV-ATOM-001 failure atomicity</li>
-            <li>INV-CONS-001 fee conservation</li>
-            <li>INV-AUTH-001 rejected adversarial operations</li>
-            <li>INV-CUST-001 authorized withdrawal</li>
-          </ul>
-        </article>
-        <article class="tile">
-          <h4>Extended invariants (<code>--extended</code>)</h4>
-          <ul class="ids">
-            <li>INV-ZERO-001 zero truncation</li>
-            <li>INV-DILUT-001 share dilution</li>
-            <li>INV-SYMM-001 symmetric clamps</li>
-            <li>INV-PAUSE-001 paused mint</li>
-            <li>INV-FREEZE-001 frozen account</li>
-            <li>INV-CPI-001 CPI Guard</li>
-            <li>INV-HOOK-001 transfer hook</li>
-          </ul>
-        </article>
-        <article class="tile">
-          <h4>Token-2022 behavior exercised by Framework tests</h4>
-          <p>Transfer fees, freeze and thaw, default account state, pausable mints, CPI Guard, permanent delegate, multisig authorities, required memos, and transfer hooks (fixture hook only).</p>
-          <p>Confidential transfers are unsupported. These tests describe the tool, not your program.</p>
-          <a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/df4d6e09471a72a64b0621bd55d1bf4a126cff58/docs/supported-extensions.md" target="_blank" rel="noopener">Extension matrix</a>
-        </article>
-        <article class="tile">
-          <h4>Limits</h4>
-          <p>Scanner comparisons depend on a supported IDL or recognized layout and on the instructions that can be reached. A bytecode reference is a static observation, not proof of use. This is testing tooling, not an audit of your program.</p>
-          <a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/ca429554cfc4ffd270457cdb3877fe0850f3baea/docs/scanner.md" target="_blank" rel="noopener">Interpreting results</a>
-        </article>
-      </div>
-    </div>
-  </section>
+	<section id="scope" class="stage">
+		<div class="container">
+			<div class="scanner-header">
+				<h2>Supported scope and limits</h2>
+				<p>Campaign invariants run in the command-line product. The web scanner runs transfer-fee comparisons only, and a batch evaluates only the checks its specification declares.</p>
+			</div>
+			<div class="cards">
+				<article class="tile">
+					<h4>Core campaign invariants</h4>
+					<ul class="ids">
+						<li>INV-ACCT-001 deposit credit</li>
+						<li>INV-SOLV-001 vault solvency</li>
+						<li>INV-ATOM-001 failure atomicity</li>
+						<li>INV-CONS-001 fee conservation</li>
+						<li>INV-AUTH-001 rejected adversarial operations</li>
+						<li>INV-CUST-001 authorized withdrawal</li>
+					</ul>
+				</article>
+				<article class="tile">
+					<h4>Extended invariants (<code>--extended</code>)</h4>
+					<ul class="ids">
+						<li>INV-ZERO-001 zero truncation</li>
+						<li>INV-DILUT-001 share dilution</li>
+						<li>INV-SYMM-001 symmetric clamps</li>
+						<li>INV-PAUSE-001 paused mint</li>
+						<li>INV-FREEZE-001 frozen account</li>
+						<li>INV-CPI-001 CPI Guard</li>
+						<li>INV-HOOK-001 transfer hook</li>
+					</ul>
+				</article>
+				<article class="tile">
+					<h4>Token-2022 behavior exercised by Framework tests</h4>
+					<p>Transfer fees, freeze and thaw, default account state, pausable mints, CPI Guard, permanent delegate, multisig authorities, required memos, and transfer hooks (fixture hook only).</p>
+					<p>Confidential transfers are unsupported. These tests describe the tool, not your program.</p>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/df4d6e09471a72a64b0621bd55d1bf4a126cff58/docs/supported-extensions.md" target="_blank" rel="noopener">Extension matrix</a>
+				</article>
+				<article class="tile">
+					<h4>Limits</h4>
+					<p>Scanner comparisons depend on a supported IDL or recognized layout and on the instructions that can be reached. A bytecode reference is a static observation, not proof of use. This is testing tooling, not an audit of your program.</p>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/ca429554cfc4ffd270457cdb3877fe0850f3baea/docs/scanner.md" target="_blank" rel="noopener">Interpreting results</a>
+				</article>
+			</div>
+		</div>
+	</section>
 
-  <section id="contact" class="stage">
-    <div class="container">
-      <div class="scanner-header">
-        <h2>Contact</h2>
-        <p>Questions about scope or fit start in the public tracker. No assessment service is offered through this page, and nothing here authorizes testing of a third party's program.</p>
-      </div>
-      <div class="actions">
-        <a class="btn solid" href="https://github.com/Zerovant-Labs/tokenscope/issues" target="_blank" rel="noopener">Open a project issue</a>
-        <a class="btn" href="https://github.com/Zerovant-Labs/tokenscope/security/policy" target="_blank" rel="noopener">Report a security issue</a>
-      </div>
-      <p class="muted" style="margin-top:12px">Issues are public. Do not include vulnerability details, keys or private program data.</p>
-    </div>
-  </section>
+	<section id="contact" class="stage">
+		<div class="container">
+			<div class="scanner-header">
+				<h2>Contact</h2>
+				<p>Questions about scope or fit start in the public tracker. No assessment service is offered through this page, and nothing here authorizes testing of a third party's program.</p>
+			</div>
+			<div class="actions">
+				<a class="btn solid" href="https://github.com/Zerovant-Labs/tokenscope/issues" target="_blank" rel="noopener">Open a project issue</a>
+				<a class="btn" href="https://github.com/Zerovant-Labs/tokenscope/security/policy" target="_blank" rel="noopener">Report a security issue</a>
+			</div>
+			<p class="muted" style="margin-top:12px">Issues are public. Do not include vulnerability details, keys or private program data.</p>
+		</div>
+	</section>
 
-  <footer>
-    TokenScope · Apache-2.0 · Results apply only to the recorded paths, inputs and checks
-  </footer>
+	<footer>
+		TokenScope · Apache-2.0 · Results apply only to the recorded paths, inputs and checks
+	</footer>
 
-  <script>
+	<script>
 /* Scanner API wiring */
 const form = document.getElementById('scanForm');
 const specForm = document.getElementById('specForm');
@@ -697,229 +697,229 @@ let rawViews = {};
 const PAGE_SIZE = 25;
 
 /* ---- Exact JSON ----------------------------------------------------
-   JSON.parse rounds integers beyond 2^53-1. Those are read as BigInt and
-   written back as the same JSON numbers. */
+	 JSON.parse rounds integers beyond 2^53-1. Those are read as BigInt and
+	 written back as the same JSON numbers. */
 const NONCE = Math.random().toString(36).slice(2);
 const MARK = '\u0001' + NONCE + ':';
 const MARKED = new RegExp('"\\\\u0001' + NONCE + ':(-?\\d+)"', 'g');
 
 function parseJson(text) {
-  const plain = JSON.parse(text); // rejects malformed input before any rewrite
-  if (!/\d{16}/.test(text)) return plain;
-  const marked = text.replace(/"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(\.\d+)?([eE][+-]?\d+)?/g, (token, fraction, exponent) =>
-    token[0] === '"' || fraction || exponent || Number.isSafeInteger(Number(token)) ? token : JSON.stringify(MARK + token));
-  return JSON.parse(marked, (key, value) =>
-    typeof value === 'string' && value.startsWith(MARK) ? BigInt(value.slice(MARK.length)) : value);
+	const plain = JSON.parse(text); // rejects malformed input before any rewrite
+	if (!/\d{16}/.test(text)) return plain;
+	const marked = text.replace(/"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(\.\d+)?([eE][+-]?\d+)?/g, (token, fraction, exponent) =>
+		token[0] === '"' || fraction || exponent || Number.isSafeInteger(Number(token)) ? token : JSON.stringify(MARK + token));
+	return JSON.parse(marked, (key, value) =>
+		typeof value === 'string' && value.startsWith(MARK) ? BigInt(value.slice(MARK.length)) : value);
 }
 function toJson(value, space = 2) {
-  return JSON.stringify(value, (key, v) => typeof v === 'bigint' ? MARK + v : v, space).replace(MARKED, '$1');
+	return JSON.stringify(value, (key, v) => typeof v === 'bigint' ? MARK + v : v, space).replace(MARKED, '$1');
 }
 
 async function requestJson(url, options) {
-  const res = await fetch(url, options);
-  const text = await res.text();
-  const fail = message => { throw Object.assign(new Error(message), { raw: text }); };
-  let data;
-  try { data = parseJson(text); } catch (_) { fail(`HTTP ${res.status}: the response was not JSON`); }
-  if (!res.ok || !data || data.error) fail((data && data.error) || `HTTP ${res.status}`);
-  return data;
+	const res = await fetch(url, options);
+	const text = await res.text();
+	const fail = message => { throw Object.assign(new Error(message), { raw: text }); };
+	let data;
+	try { data = parseJson(text); } catch (_) { fail(`HTTP ${res.status}: the response was not JSON`); }
+	if (!res.ok || !data || data.error) fail((data && data.error) || `HTTP ${res.status}`);
+	return data;
 }
 
 /* ---- Incremental rendering ---------------------------------------- */
 function fromHtml(html) {
-  const template = document.createElement('template');
-  template.innerHTML = html.trim();
-  return template.content.firstElementChild;
+	const template = document.createElement('template');
+	template.innerHTML = html.trim();
+	return template.content.firstElementChild;
 }
 function renderList(target, items, toNode, size = PAGE_SIZE) {
-  const more = document.createElement('button');
-  more.type = 'button';
-  more.className = 'chip show-more';
-  const inTable = target.tagName === 'TBODY';
-  if (inTable) target.parentElement.after(more); else target.append(more);
-  let shown = 0;
-  const next = () => {
-    const nodes = items.slice(shown, shown + size).map((item, i) => toNode(item, shown + i));
-    if (inTable) target.append(...nodes); else more.before(...nodes);
-    shown += nodes.length;
-    if (shown >= items.length) more.remove();
-    else more.textContent = `Show ${Math.min(size, items.length - shown)} more (${items.length - shown} not shown)`;
-  };
-  more.addEventListener('click', next);
-  next();
+	const more = document.createElement('button');
+	more.type = 'button';
+	more.className = 'chip show-more';
+	const inTable = target.tagName === 'TBODY';
+	if (inTable) target.parentElement.after(more); else target.append(more);
+	let shown = 0;
+	const next = () => {
+		const nodes = items.slice(shown, shown + size).map((item, i) => toNode(item, shown + i));
+		if (inTable) target.append(...nodes); else more.before(...nodes);
+		shown += nodes.length;
+		if (shown >= items.length) more.remove();
+		else more.textContent = `Show ${Math.min(size, items.length - shown)} more (${items.length - shown} not shown)`;
+	};
+	more.addEventListener('click', next);
+	next();
 }
 function lazyDetails(label, fill) {
-  const node = fromHtml(`<details><summary>${esc(label)}</summary><div style="margin-top:8px"></div></details>`);
-  node.addEventListener('toggle', () => fill(node.lastElementChild), { once: true });
-  return node;
+	const node = fromHtml(`<details><summary>${esc(label)}</summary><div style="margin-top:8px"></div></details>`);
+	node.addEventListener('toggle', () => fill(node.lastElementChild), { once: true });
+	return node;
 }
 
 function buildEscrowSpec(programId, targetId) {
-  return {
-    cluster: 'devnet',
-    config: {
-      target_id: targetId,
-      program_id: programId,
-      mints: [{ label: 'mint', decimals: 6, transfer_fee_bp: 200, maximum_fee: 1000000000 }],
-      accounts: [
-        { label: 'depositor', role: 'depositor', kind: 'system' },
-        {
-          label: 'escrow_state',
-          role: 'protocol',
-          kind: 'program_owned',
-          owner_label: 'target',
-          space: 105,
-          u64_fields: [{ name: 'escrow_recorded', offset: 97, kind: 'liability', asset: 'mint' }],
-          authority_offsets: [1]
-        },
-        { label: 'escrow_authority', role: 'protocol', kind: 'pda', pda_seeds: [{ kind: 'utf8', value: 'escrow' }, { kind: 'account', label: 'escrow_state' }] },
-        { label: 'vault', role: 'vault', kind: 'token', mint: 'mint', owner_label: 'escrow_authority', initial_amount: 0 },
-        { label: 'depositor_source', role: 'depositor', kind: 'token', mint: 'mint', owner_label: 'depositor', initial_amount: 10000 }
-      ],
-      setup_calls: [{
-        fn_name: 'init',
-        caller_label: 'depositor',
-        caller_role: 'depositor',
-        data_hex: '00',
-        accounts: [ { label: 'escrow_state', is_writable: true }, { label: 'depositor', is_signer: true }, { label: 'mint' }, { label: 'vault' } ]
-      }]
-    },
-    calls: [{
-      fn_name: 'deposit',
-      caller_label: 'depositor',
-      caller_role: 'depositor',
-      data_hex: '01e803000000000000',
-      accounts: [
-        { label: 'escrow_state', is_writable: true },
-        { label: 'depositor', is_signer: true },
-        { label: 'depositor_source', is_writable: true },
-        { label: 'vault', is_writable: true },
-        { label: 'mint' },
-        { label: 'token2022' }
-      ]
-    }],
-    checks: [{
-      id: 'INV-ACCT-001',
-      title: 'Credited liability equals vault received tokens',
-      severity: 'error',
-      step: 'deposit',
-      must_succeed: true,
-      op: 'eq',
-      left: { account: 'escrow_state', kind: 'liability', measure: 'delta' },
-      right: { account: 'vault', kind: 'balance', measure: 'delta' },
-      location: { uri: 'programs/demo-escrow/src/lib.rs', line: 1 }
-    }]
-  };
+	return {
+		cluster: 'devnet',
+		config: {
+			target_id: targetId,
+			program_id: programId,
+			mints: [{ label: 'mint', decimals: 6, transfer_fee_bp: 200, maximum_fee: 1000000000 }],
+			accounts: [
+				{ label: 'depositor', role: 'depositor', kind: 'system' },
+				{
+					label: 'escrow_state',
+					role: 'protocol',
+					kind: 'program_owned',
+					owner_label: 'target',
+					space: 105,
+					u64_fields: [{ name: 'escrow_recorded', offset: 97, kind: 'liability', asset: 'mint' }],
+					authority_offsets: [1]
+				},
+				{ label: 'escrow_authority', role: 'protocol', kind: 'pda', pda_seeds: [{ kind: 'utf8', value: 'escrow' }, { kind: 'account', label: 'escrow_state' }] },
+				{ label: 'vault', role: 'vault', kind: 'token', mint: 'mint', owner_label: 'escrow_authority', initial_amount: 0 },
+				{ label: 'depositor_source', role: 'depositor', kind: 'token', mint: 'mint', owner_label: 'depositor', initial_amount: 10000 }
+			],
+			setup_calls: [{
+				fn_name: 'init',
+				caller_label: 'depositor',
+				caller_role: 'depositor',
+				data_hex: '00',
+				accounts: [ { label: 'escrow_state', is_writable: true }, { label: 'depositor', is_signer: true }, { label: 'mint' }, { label: 'vault' } ]
+			}]
+		},
+		calls: [{
+			fn_name: 'deposit',
+			caller_label: 'depositor',
+			caller_role: 'depositor',
+			data_hex: '01e803000000000000',
+			accounts: [
+				{ label: 'escrow_state', is_writable: true },
+				{ label: 'depositor', is_signer: true },
+				{ label: 'depositor_source', is_writable: true },
+				{ label: 'vault', is_writable: true },
+				{ label: 'mint' },
+				{ label: 'token2022' }
+			]
+		}],
+		checks: [{
+			id: 'INV-ACCT-001',
+			title: 'Credited liability equals vault received tokens',
+			severity: 'error',
+			step: 'deposit',
+			must_succeed: true,
+			op: 'eq',
+			left: { account: 'escrow_state', kind: 'liability', measure: 'delta' },
+			right: { account: 'vault', kind: 'balance', measure: 'delta' },
+			location: { uri: 'programs/demo-escrow/src/lib.rs', line: 1 }
+		}]
+	};
 }
 
 const SPEC_PRESETS = {
-  escrow_vuln: buildEscrowSpec('BYNHabimxQiTqDbRwvjMxvdQsHZfEq2Em8A1BcMah258', 'devnet-escrow-vulnerable'),
-  escrow_corr: buildEscrowSpec('AcYw1BmDMimEN7Simi8urSatz9YRvJrBBBwyD5mvwWUj', 'devnet-escrow-corrected'),
-  orca_bundle: {
-    cluster: 'mainnet',
-    config: {
-      target_id: 'orca-whirlpool-bundle',
-      program_id: 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc',
-      mints: [],
-      accounts: [
-        { label: 'position_bundle_mint', role: 'user', kind: 'system' },
-        { label: 'position_bundle_owner', role: 'user', kind: 'system' },
-        { label: 'funder', role: 'user', kind: 'system' },
-        { label: 'position_bundle', role: 'protocol', kind: 'pda', pda_seeds: [{ kind: 'utf8', value: 'position_bundle' }, { kind: 'account', label: 'position_bundle_mint' }] },
-        {
-          label: 'position_bundle_token_account',
-          role: 'protocol',
-          kind: 'pda',
-          pda_program_label: 'associated_token',
-          pda_seeds: [ { kind: 'account', label: 'position_bundle_owner' }, { kind: 'account', label: 'token_legacy' }, { kind: 'account', label: 'position_bundle_mint' } ]
-        }
-      ],
-      setup_calls: []
-    },
-    calls: [{
-      fn_name: 'initialize_position_bundle',
-      caller_label: 'funder',
-      caller_role: 'user',
-      data_hex: '752df1951812c241',
-      accounts: [
-        { label: 'position_bundle', is_writable: true },
-        { label: 'position_bundle_mint', is_signer: true, is_writable: true },
-        { label: 'position_bundle_token_account', is_writable: true },
-        { label: 'position_bundle_owner' },
-        { label: 'funder', is_signer: true, is_writable: true },
-        { label: 'token_legacy' },
-        { label: 'system' },
-        { label: '', pubkey: 'SysvarRent111111111111111111111111111111111' },
-        { label: 'associated_token' },
-        { label: 'target' }
-      ]
-    }],
-    checks: [{
-      id: 'ORCA-BUNDLE-EXEC',
-      title: 'initialize_position_bundle executes via CPI in Mollusk SVM',
-      severity: 'error',
-      step: 'initialize_position_bundle',
-      must_succeed: true,
-      op: 'eq'
-    }]
-  }
+	escrow_vuln: buildEscrowSpec('BYNHabimxQiTqDbRwvjMxvdQsHZfEq2Em8A1BcMah258', 'devnet-escrow-vulnerable'),
+	escrow_corr: buildEscrowSpec('AcYw1BmDMimEN7Simi8urSatz9YRvJrBBBwyD5mvwWUj', 'devnet-escrow-corrected'),
+	orca_bundle: {
+		cluster: 'mainnet',
+		config: {
+			target_id: 'orca-whirlpool-bundle',
+			program_id: 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc',
+			mints: [],
+			accounts: [
+				{ label: 'position_bundle_mint', role: 'user', kind: 'system' },
+				{ label: 'position_bundle_owner', role: 'user', kind: 'system' },
+				{ label: 'funder', role: 'user', kind: 'system' },
+				{ label: 'position_bundle', role: 'protocol', kind: 'pda', pda_seeds: [{ kind: 'utf8', value: 'position_bundle' }, { kind: 'account', label: 'position_bundle_mint' }] },
+				{
+					label: 'position_bundle_token_account',
+					role: 'protocol',
+					kind: 'pda',
+					pda_program_label: 'associated_token',
+					pda_seeds: [ { kind: 'account', label: 'position_bundle_owner' }, { kind: 'account', label: 'token_legacy' }, { kind: 'account', label: 'position_bundle_mint' } ]
+				}
+			],
+			setup_calls: []
+		},
+		calls: [{
+			fn_name: 'initialize_position_bundle',
+			caller_label: 'funder',
+			caller_role: 'user',
+			data_hex: '752df1951812c241',
+			accounts: [
+				{ label: 'position_bundle', is_writable: true },
+				{ label: 'position_bundle_mint', is_signer: true, is_writable: true },
+				{ label: 'position_bundle_token_account', is_writable: true },
+				{ label: 'position_bundle_owner' },
+				{ label: 'funder', is_signer: true, is_writable: true },
+				{ label: 'token_legacy' },
+				{ label: 'system' },
+				{ label: '', pubkey: 'SysvarRent111111111111111111111111111111111' },
+				{ label: 'associated_token' },
+				{ label: 'target' }
+			]
+		}],
+		checks: [{
+			id: 'ORCA-BUNDLE-EXEC',
+			title: 'initialize_position_bundle executes via CPI in Mollusk SVM',
+			severity: 'error',
+			step: 'initialize_position_bundle',
+			must_succeed: true,
+			op: 'eq'
+		}]
+	}
 };
 specEditor.value = JSON.stringify(SPEC_PRESETS.escrow_vuln, null, 2);
 
 function setActiveResultTab(t) {
-  document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-  tabVisual.classList.toggle('hidden', t !== 'visual');
-  tabJson.classList.toggle('hidden', t !== 'json');
-  tabText.classList.toggle('hidden', t !== 'text');
-  tabSarif.classList.toggle('hidden', t !== 'sarif');
-  fillRawView(t);
+	document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+	tabVisual.classList.toggle('hidden', t !== 'visual');
+	tabJson.classList.toggle('hidden', t !== 'json');
+	tabText.classList.toggle('hidden', t !== 'text');
+	tabSarif.classList.toggle('hidden', t !== 'sarif');
+	fillRawView(t);
 }
 // Raw views are serialized only when their tab is opened.
 function fillRawView(t) {
-  const pane = { json: tabJson, text: tabText, sarif: tabSarif }[t];
-  if (pane && !pane.textContent && rawViews[t]) pane.textContent = rawViews[t]();
+	const pane = { json: tabJson, text: tabText, sarif: tabSarif }[t];
+	if (pane && !pane.textContent && rawViews[t]) pane.textContent = rawViews[t]();
 }
 function setRawViews(views) {
-  rawViews = views;
-  tabJson.textContent = tabText.textContent = tabSarif.textContent = '';
-  const active = document.querySelector('.tabs .tab-btn[data-tab].active');
-  fillRawView(active && active.dataset.tab);
+	rawViews = views;
+	tabJson.textContent = tabText.textContent = tabSarif.textContent = '';
+	const active = document.querySelector('.tabs .tab-btn[data-tab].active');
+	fillRawView(active && active.dataset.tab);
 }
 
 function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
+	return String(s ?? '').replace(/[&<>"']/g, c => ({
+		'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+	}[c]));
 }
 function pill(text, cls) {
-  return `<span class="pill ${cls || ''}">${esc(text)}</span>`;
+	return `<span class="pill ${cls || ''}">${esc(text)}</span>`;
 }
 function findingTone(severity) {
-  return severity === 'error' ? 'red' : severity === 'warning' ? 'amber' : 'blue';
+	return severity === 'error' ? 'red' : severity === 'warning' ? 'amber' : 'blue';
 }
 function onlyInformationalFindings(findings) {
-  return findings.length > 0 && findings.every(f => f.severity === 'note');
+	return findings.length > 0 && findings.every(f => f.severity === 'note');
 }
 function explorerUrl(addr, cluster) {
-  const q = cluster && cluster !== 'mainnet' ? `?cluster=${encodeURIComponent(cluster)}` : '';
-  return `https://explorer.solana.com/address/${encodeURIComponent(addr)}${q}`;
+	const q = cluster && cluster !== 'mainnet' ? `?cluster=${encodeURIComponent(cluster)}` : '';
+	return `https://explorer.solana.com/address/${encodeURIComponent(addr)}${q}`;
 }
 
 /* ---- Program metadata view model ----------------------------------
-   state: observed | absent (recorded as none) | unknown. A missing field
-   is never turned into false, zero or "none". */
+	 state: observed | absent (recorded as none) | unknown. A missing field
+	 is never turned into false, zero or "none". */
 const ACCOUNT_KINDS = {
-  upgradeable_program: 'Upgradeable program', legacy_program: 'Legacy loader program (v1/v2)',
-  loader_v4_program: 'Loader v4 program', builtin: 'Builtin (native) program',
-  program_data: 'ProgramData account', buffer: 'Loader buffer', token_mint: 'Token mint',
-  token_account: 'Token account', wallet: 'Wallet (system account)', sysvar: 'Sysvar',
-  data_account: 'Data account'
+	upgradeable_program: 'Upgradeable program', legacy_program: 'Legacy loader program (v1/v2)',
+	loader_v4_program: 'Loader v4 program', builtin: 'Builtin (native) program',
+	program_data: 'ProgramData account', buffer: 'Loader buffer', token_mint: 'Token mint',
+	token_account: 'Token account', wallet: 'Wallet (system account)', sysvar: 'Sysvar',
+	data_account: 'Data account'
 };
 const LOADERS = {
-  BPFLoaderUpgradeab1e11111111111111111111111: 'BPF Upgradeable Loader',
-  BPFLoader2111111111111111111111111111111111: 'BPF Loader v2',
-  BPFLoader1111111111111111111111111111111111: 'BPF Loader v1',
-  LoaderV411111111111111111111111111111111111: 'Loader v4'
+	BPFLoaderUpgradeab1e11111111111111111111111: 'BPF Upgradeable Loader',
+	BPFLoader2111111111111111111111111111111111: 'BPF Loader v2',
+	BPFLoader1111111111111111111111111111111111: 'BPF Loader v1',
+	LoaderV411111111111111111111111111111111111: 'Loader v4'
 };
 const has = v => v !== null && v !== undefined && v !== '';
 const observed = (label, value) => ({ label, value: String(value), state: 'observed' });
@@ -928,615 +928,615 @@ const unknown = (label, value = 'Unknown: not reported') => ({ label, value, sta
 const optional = (label, value, missing) => has(value) ? observed(label, value) : unknown(label, missing);
 
 function presenceText(entry) {
-  const kind = entry.kind || {};
-  const name = ACCOUNT_KINDS[kind.kind] || `Unrecognized account type (${kind.kind || 'none'})`;
-  const detail = [['programdata', 'ProgramData'], ['loader', 'loader'], ['token_program', 'token program'], ['owner', 'owner']]
-    .filter(([key]) => kind[key]).map(([key, label]) => `${label} ${kind[key]}`).join(', ');
-  return `${entry.cluster}: ${name}${detail ? ` (${detail})` : ''}`;
+	const kind = entry.kind || {};
+	const name = ACCOUNT_KINDS[kind.kind] || `Unrecognized account type (${kind.kind || 'none'})`;
+	const detail = [['programdata', 'ProgramData'], ['loader', 'loader'], ['token_program', 'token program'], ['owner', 'owner']]
+		.filter(([key]) => kind[key]).map(([key, label]) => `${label} ${kind[key]}`).join(', ');
+	return `${entry.cluster}: ${name}${detail ? ` (${detail})` : ''}`;
 }
 
 function accountRows(r) {
-  const seen = r.found_on || [];
-  let type;
-  if (seen.length) type = observed('Account type', seen.map(presenceText).join('; '));
-  else if (r.status === 'rpc_error') type = unknown('Account type', 'Unknown: the RPC lookup failed');
-  else if (r.status === 'not_found') type = absent('Account type', (r.rpc_errors || []).length
-    ? 'No account observed; lookup coverage was partial' : 'No account observed on the queried clusters');
-  else if (r.status === 'invalid_input') type = unknown('Account type', 'Not looked up: the input is not an address');
-  else type = unknown('Account type');
-  return [
-    optional('Address', r.address, 'Not resolved'),
-    ...(r.known_name ? [observed('Local label', r.known_name)] : []),
-    optional('Cluster', r.cluster, 'Not resolved'),
-    ...(r.cluster_hint ? [observed('Link cluster hint', r.cluster_hint)] : []),
-    type
-  ];
+	const seen = r.found_on || [];
+	let type;
+	if (seen.length) type = observed('Account type', seen.map(presenceText).join('; '));
+	else if (r.status === 'rpc_error') type = unknown('Account type', 'Unknown: the RPC lookup failed');
+	else if (r.status === 'not_found') type = absent('Account type', (r.rpc_errors || []).length
+		? 'No account observed; lookup coverage was partial' : 'No account observed on the queried clusters');
+	else if (r.status === 'invalid_input') type = unknown('Account type', 'Not looked up: the input is not an address');
+	else type = unknown('Account type');
+	return [
+		optional('Address', r.address, 'Not resolved'),
+		...(r.known_name ? [observed('Local label', r.known_name)] : []),
+		optional('Cluster', r.cluster, 'Not resolved'),
+		...(r.cluster_hint ? [observed('Link cluster hint', r.cluster_hint)] : []),
+		type
+	];
 }
 
 function authority(p) {
-  const label = 'Upgrade authority';
-  if (p.upgrade_authority) return observed(label, p.upgrade_authority);
-  if (p.upgrade_authority === undefined || p.upgradeable) return unknown(label);
-  const name = LOADERS[p.loader];
-  if (name === 'BPF Loader v1' || name === 'BPF Loader v2') return absent(label, 'None: this loader does not support upgrades');
-  if (name && has(p.deploy_slot)) return absent(label, 'None recorded by the loader');
-  return unknown(label, 'Unknown: loader metadata was not decoded');
+	const label = 'Upgrade authority';
+	if (p.upgrade_authority) return observed(label, p.upgrade_authority);
+	if (p.upgrade_authority === undefined || p.upgradeable) return unknown(label);
+	const name = LOADERS[p.loader];
+	if (name === 'BPF Loader v1' || name === 'BPF Loader v2') return absent(label, 'None: this loader does not support upgrades');
+	if (name && has(p.deploy_slot)) return absent(label, 'None recorded by the loader');
+	return unknown(label, 'Unknown: loader metadata was not decoded');
 }
 
 function svmLoad(p) {
-  const label = 'Local SVM load';
-  if (p.loads_in_svm === true) return observed(label, 'Loaded');
-  if (p.loads_in_svm !== false) return unknown(label);
-  return p.load_error ? observed(label, `Failed: ${p.load_error}`) : unknown(label, 'Not attempted');
+	const label = 'Local SVM load';
+	if (p.loads_in_svm === true) return observed(label, 'Loaded');
+	if (p.loads_in_svm !== false) return unknown(label);
+	return p.load_error ? observed(label, `Failed: ${p.load_error}`) : unknown(label, 'Not attempted');
 }
 
 function programRows(p) {
-  const legacy = /^BPF Loader v/.test(LOADERS[p.loader] || '');
-  return [
-    has(p.loader) ? observed('Loader', LOADERS[p.loader] ? `${LOADERS[p.loader]} (${p.loader})` : p.loader) : unknown('Loader'),
-    p.programdata ? observed('ProgramData', p.programdata)
-      : legacy ? absent('ProgramData', 'Not used by this loader') : unknown('ProgramData'),
-    optional('Deployment slot', p.deploy_slot, 'Unknown: not recorded'),
-    authority(p),
-    has(p.elf_size) ? observed('Bytecode size', `${p.elf_size} bytes`) : unknown('Bytecode size'),
-    optional('Program SHA-256', p.elf_sha256),
-    optional('sBPF header flags', p.sbpf_version, 'Unavailable'),
-    svmLoad(p)
-  ];
+	const legacy = /^BPF Loader v/.test(LOADERS[p.loader] || '');
+	return [
+		has(p.loader) ? observed('Loader', LOADERS[p.loader] ? `${LOADERS[p.loader]} (${p.loader})` : p.loader) : unknown('Loader'),
+		p.programdata ? observed('ProgramData', p.programdata)
+			: legacy ? absent('ProgramData', 'Not used by this loader') : unknown('ProgramData'),
+		optional('Deployment slot', p.deploy_slot, 'Unknown: not recorded'),
+		authority(p),
+		has(p.elf_size) ? observed('Bytecode size', `${p.elf_size} bytes`) : unknown('Bytecode size'),
+		optional('Program SHA-256', p.elf_sha256),
+		optional('sBPF header flags', p.sbpf_version, 'Unavailable'),
+		svmLoad(p)
+	];
 }
 
 function referenceRows(p) {
-  return [
-    ['Token-2022 program key', p.references_token_2022], ['SPL Token program key', p.references_spl_token],
-    ['Associated Token program key', p.references_associated_token], ['AnchorError marker', p.anchor_framework]
-  ].map(([label, found]) => found === true ? observed(label, 'Found in the bytes')
-    : found === false ? absent(label, 'Not found in the bytes') : unknown(label));
+	return [
+		['Token-2022 program key', p.references_token_2022], ['SPL Token program key', p.references_spl_token],
+		['Associated Token program key', p.references_associated_token], ['AnchorError marker', p.anchor_framework]
+	].map(([label, found]) => found === true ? observed(label, 'Found in the bytes')
+		: found === false ? absent(label, 'Not found in the bytes') : unknown(label));
 }
 
 function idlRows(r) {
-  const idl = r.idl;
-  const note = r.idl_note ? [observed('IDL note', r.idl_note)] : [];
-  if (!idl) return r.idl_note
-    ? [unknown('IDL summary', 'None returned'), ...note]
-    : [unknown('IDL summary', 'Unknown: no IDL information was returned')];
-  return [
-    optional('Name', idl.name), optional('Format', idl.format),
-    idl.address === '(provided)' ? observed('Source', 'Supplied with the request') : optional('IDL account', idl.address),
-    idl.instructions ? observed('Instructions', idl.instructions.length) : unknown('Instructions'),
-    has(idl.resolvable_accounts) && has(idl.total_accounts)
-      ? observed('Resolvable accounts', `${idl.resolvable_accounts} of ${idl.total_accounts}`) : unknown('Resolvable accounts'),
-    ...note
-  ];
+	const idl = r.idl;
+	const note = r.idl_note ? [observed('IDL note', r.idl_note)] : [];
+	if (!idl) return r.idl_note
+		? [unknown('IDL summary', 'None returned'), ...note]
+		: [unknown('IDL summary', 'Unknown: no IDL information was returned')];
+	return [
+		optional('Name', idl.name), optional('Format', idl.format),
+		idl.address === '(provided)' ? observed('Source', 'Supplied with the request') : optional('IDL account', idl.address),
+		idl.instructions ? observed('Instructions', idl.instructions.length) : unknown('Instructions'),
+		has(idl.resolvable_accounts) && has(idl.total_accounts)
+			? observed('Resolvable accounts', `${idl.resolvable_accounts} of ${idl.total_accounts}`) : unknown('Resolvable accounts'),
+		...note
+	];
 }
 
 function metadataSections(r) {
-  const p = r.program;
-  return [
-    { title: 'Account Resolution', rows: accountRows(r) },
-    { title: 'Program & Bytecode Profile', rows: p ? programRows(p)
-      : [unknown('Program profile', 'Unavailable: no profile was returned')] },
-    ...(p ? [{ title: 'Bytecode Observations', rows: referenceRows(p),
-      caption: 'Static references found in the program bytes. They do not prove that the program uses them.' }] : []),
-    { title: 'IDL Summary', rows: idlRows(r) }
-  ];
+	const p = r.program;
+	return [
+		{ title: 'Account Resolution', rows: accountRows(r) },
+		{ title: 'Program & Bytecode Profile', rows: p ? programRows(p)
+			: [unknown('Program profile', 'Unavailable: no profile was returned')] },
+		...(p ? [{ title: 'Bytecode Observations', rows: referenceRows(p),
+			caption: 'Static references found in the program bytes. They do not prove that the program uses them.' }] : []),
+		{ title: 'IDL Summary', rows: idlRows(r) }
+	];
 }
 
 function upgradeBadge(p) {
-  const state = authority(p);
-  return state.state === 'observed' ? pill('UPGRADEABLE', 'amber')
-    : state.state === 'absent' ? pill('NO UPGRADE AUTHORITY', 'blue') : pill('AUTHORITY UNKNOWN', 'purple');
+	const state = authority(p);
+	return state.state === 'observed' ? pill('UPGRADEABLE', 'amber')
+		: state.state === 'absent' ? pill('NO UPGRADE AUTHORITY', 'blue') : pill('AUTHORITY UNKNOWN', 'purple');
 }
 
 function sectionNode(section) {
-  return fromHtml(`
-    <div class="card">
-      <h3>${esc(section.title)}</h3>
-      ${section.caption ? `<div class="muted">${esc(section.caption)}</div>` : ''}
-      <div class="kv">${section.rows.map(row =>
-        `<div class="k">${esc(row.label)}</div><div class="v" data-field="${esc(row.label)}" data-state="${row.state}">${esc(row.value)}</div>`
-      ).join('')}</div>
-    </div>`);
+	return fromHtml(`
+		<div class="card">
+			<h3>${esc(section.title)}</h3>
+			${section.caption ? `<div class="muted">${esc(section.caption)}</div>` : ''}
+			<div class="kv">${section.rows.map(row =>
+				`<div class="k">${esc(row.label)}</div><div class="v" data-field="${esc(row.label)}" data-state="${row.state}">${esc(row.value)}</div>`
+			).join('')}</div>
+		</div>`);
 }
 
 function metadataNodes(r) {
-  const p = r.program;
-  const nodes = metadataSections(r).map(sectionNode);
-  if (p) nodes[1].querySelector('h3').after(fromHtml(`<div class="trace">${upgradeBadge(p)}</div>`));
-  const instructions = (r.idl && r.idl.instructions) || [];
-  if (instructions.length) {
-    nodes[nodes.length - 1].append(lazyDetails(`Instruction names (${instructions.length})`, body => {
-      const list = fromHtml('<div class="trace"></div>');
-      body.append(list);
-      renderList(list, instructions, name => fromHtml(pill(name, '')), 100);
-    }));
-  }
-  const errors = r.rpc_errors || [];
-  if (errors.length) {
-    const card = fromHtml(`
-      <div class="card">
-        <h3>RPC Diagnostics</h3>
-        <div class="muted">${r.status === 'rpc_error' ? 'Account presence is unknown.' : 'Some lookups failed, so cluster coverage is partial.'}</div>
-        <div class="items" style="font-family:var(--mono);font-size:0.82rem"></div>
-      </div>`);
-    renderList(card.querySelector('.items'), errors, e => fromHtml(`<div>${esc(e)}</div>`));
-    nodes.push(card);
-  }
-  const notes = r.notes || [];
-  if (notes.length) {
-    const card = fromHtml('<div class="card"><h3>Scanner Notes</h3><div class="items muted"></div></div>');
-    renderList(card.querySelector('.items'), notes, n => fromHtml(`<div>${esc(n)}</div>`));
-    nodes.push(card);
-  }
-  return nodes;
+	const p = r.program;
+	const nodes = metadataSections(r).map(sectionNode);
+	if (p) nodes[1].querySelector('h3').after(fromHtml(`<div class="trace">${upgradeBadge(p)}</div>`));
+	const instructions = (r.idl && r.idl.instructions) || [];
+	if (instructions.length) {
+		nodes[nodes.length - 1].append(lazyDetails(`Instruction names (${instructions.length})`, body => {
+			const list = fromHtml('<div class="trace"></div>');
+			body.append(list);
+			renderList(list, instructions, name => fromHtml(pill(name, '')), 100);
+		}));
+	}
+	const errors = r.rpc_errors || [];
+	if (errors.length) {
+		const card = fromHtml(`
+			<div class="card">
+				<h3>RPC Diagnostics</h3>
+				<div class="muted">${r.status === 'rpc_error' ? 'Account presence is unknown.' : 'Some lookups failed, so cluster coverage is partial.'}</div>
+				<div class="items" style="font-family:var(--mono);font-size:0.82rem"></div>
+			</div>`);
+		renderList(card.querySelector('.items'), errors, e => fromHtml(`<div>${esc(e)}</div>`));
+		nodes.push(card);
+	}
+	const notes = r.notes || [];
+	if (notes.length) {
+		const card = fromHtml('<div class="card"><h3>Scanner Notes</h3><div class="items muted"></div></div>');
+		renderList(card.querySelector('.items'), notes, n => fromHtml(`<div>${esc(n)}</div>`));
+		nodes.push(card);
+	}
+	return nodes;
 }
 
 /* ---- Comparison view model ----------------------------------------
-   A result covers only the recorded transfer-fee comparisons. A missing
-   report, record or score is never a pass. */
+	 A result covers only the recorded transfer-fee comparisons. A missing
+	 report, record or score is never a pass. */
 const OUTCOMES = {
-  ok: [true, 'Completed without a new mismatch finding on this path'],
-  mismatch: [true, 'Observed accounting differed under the fee configuration'],
-  reverted: [true, 'Failed in the fee configuration'],
-  rejected: [false, 'The program refused the fee mint (informational)'],
-  'prefix-reverted': [false, 'An earlier step failed, so this instruction is inconclusive']
+	ok: [true, 'Completed without a new mismatch finding on this path'],
+	mismatch: [true, 'Observed accounting differed under the fee configuration'],
+	reverted: [true, 'Failed in the fee configuration'],
+	rejected: [false, 'The program refused the fee mint (informational)'],
+	'prefix-reverted': [false, 'An earlier step failed, so this instruction is inconclusive']
 };
 const COMPARISON_SCOPE = 'Scope: Token-2022 transfer-fee accounting on the listed instructions and fee mints. Other instructions, extensions, configurations and issuer policies are not assessed.';
 
 function unavailableComparison(r) {
-  if (r.status === 'rpc_error') return ['FAILED', 'The RPC lookup failed, so there is no comparison evidence.'];
-  if (r.status === 'invalid_input') return ['FAILED', 'The input is not an address, so there is no comparison evidence.'];
-  if (r.status === 'builtin') return ['UNSUPPORTED', 'A builtin program has no bytecode to compare.'];
-  if (r.status === 'not_a_program') return ['UNSUPPORTED', 'Comparisons apply to programs only.'];
-  if (r.program && r.program.load_error) return ['UNSUPPORTED', 'The program did not load in the local SVM.'];
-  if (r.status === 'program') return ['ABSENT', 'No comparison report was returned. Profile only or a skipped load can cause this.'];
-  return ['ABSENT', 'No program was compared.'];
+	if (r.status === 'rpc_error') return ['FAILED', 'The RPC lookup failed, so there is no comparison evidence.'];
+	if (r.status === 'invalid_input') return ['FAILED', 'The input is not an address, so there is no comparison evidence.'];
+	if (r.status === 'builtin') return ['UNSUPPORTED', 'A builtin program has no bytecode to compare.'];
+	if (r.status === 'not_a_program') return ['UNSUPPORTED', 'Comparisons apply to programs only.'];
+	if (r.program && r.program.load_error) return ['UNSUPPORTED', 'The program did not load in the local SVM.'];
+	if (r.status === 'program') return ['ABSENT', 'No comparison report was returned. Profile only or a skipped load can cause this.'];
+	return ['ABSENT', 'No program was compared.'];
 }
 
 function comparisonView(r) {
-  const a = r.autoscan;
-  const view = { findings: [], notes: [], checks: [], recorded: null, eligible: null, score: null };
-  if (!a) {
-    const [state, reason] = unavailableComparison(r);
-    return Object.assign(view, { state, reason, label: 'No scored comparisons' });
-  }
-  const all = a.findings || [];
-  view.findings = all.filter(f => f.severity !== 'note');
-  view.notes = all.filter(f => f.severity === 'note');
-  if (a.checks) {
-    view.checks = a.checks.map(c => {
-      const [eligible, meaning] = Object.hasOwn(OUTCOMES, c.outcome) ? OUTCOMES[c.outcome] : [false, 'Unrecognized outcome; not counted'];
-      return { instruction: c.instruction, feeMint: c.fee_mint, outcome: c.outcome, eligible, meaning };
-    });
-    view.recorded = view.checks.length;
-    view.eligible = view.checks.filter(c => c.eligible).length;
-  }
-  const numeric = has(a.score);
-  if (a.ran === false) Object.assign(view, { state: 'SKIPPED', reason: 'The comparisons did not run.' });
-  else if (a.ran !== true) Object.assign(view, { state: 'UNKNOWN', reason: 'The report does not say whether comparisons ran.' });
-  else if (numeric && view.eligible === 0) Object.assign(view, { state: 'UNSCORED', reason: 'A score was reported without an eligible comparison, so it is not shown.' });
-  else if (numeric) Object.assign(view, {
-    state: 'SCORED', score: a.score,
-    reason: view.recorded === null ? 'Comparison records are not reported, so the scored scope is unknown.'
-      : `${view.eligible} of ${view.recorded} recorded comparisons are eligible for the score.`
-  });
-  else Object.assign(view, { state: 'UNSCORED', reason: 'No eligible comparison produced a score.' });
-  view.label = view.state !== 'SCORED' ? 'No scored comparisons'
-    : view.recorded === null ? 'Fee score / 100, scope unknown'
-    : `Fee score / 100 over ${view.eligible} comparison(s)`;
-  return view;
+	const a = r.autoscan;
+	const view = { findings: [], notes: [], checks: [], recorded: null, eligible: null, score: null };
+	if (!a) {
+		const [state, reason] = unavailableComparison(r);
+		return Object.assign(view, { state, reason, label: 'No scored comparisons' });
+	}
+	const all = a.findings || [];
+	view.findings = all.filter(f => f.severity !== 'note');
+	view.notes = all.filter(f => f.severity === 'note');
+	if (a.checks) {
+		view.checks = a.checks.map(c => {
+			const [eligible, meaning] = Object.hasOwn(OUTCOMES, c.outcome) ? OUTCOMES[c.outcome] : [false, 'Unrecognized outcome; not counted'];
+			return { instruction: c.instruction, feeMint: c.fee_mint, outcome: c.outcome, eligible, meaning };
+		});
+		view.recorded = view.checks.length;
+		view.eligible = view.checks.filter(c => c.eligible).length;
+	}
+	const numeric = has(a.score);
+	if (a.ran === false) Object.assign(view, { state: 'SKIPPED', reason: 'The comparisons did not run.' });
+	else if (a.ran !== true) Object.assign(view, { state: 'UNKNOWN', reason: 'The report does not say whether comparisons ran.' });
+	else if (numeric && view.eligible === 0) Object.assign(view, { state: 'UNSCORED', reason: 'A score was reported without an eligible comparison, so it is not shown.' });
+	else if (numeric) Object.assign(view, {
+		state: 'SCORED', score: a.score,
+		reason: view.recorded === null ? 'Comparison records are not reported, so the scored scope is unknown.'
+			: `${view.eligible} of ${view.recorded} recorded comparisons are eligible for the score.`
+	});
+	else Object.assign(view, { state: 'UNSCORED', reason: 'No eligible comparison produced a score.' });
+	view.label = view.state !== 'SCORED' ? 'No scored comparisons'
+		: view.recorded === null ? 'Fee score / 100, scope unknown'
+		: `Fee score / 100 over ${view.eligible} comparison(s)`;
+	return view;
 }
 
 function comparisonText(r) {
-  const v = comparisonView(r);
-  const a = r.autoscan || {};
-  const lines = ['', 'Token-2022 Fee Comparisons', `  state: ${v.state}. ${v.reason}`, `  ${COMPARISON_SCOPE}`];
-  if (v.state === 'SCORED') lines.push(`  score: ${v.score}/100`);
-  (a.profiles || []).forEach(x => lines.push(`  profile: ${x}`));
-  v.checks.forEach(c => lines.push(`  ${c.instruction} with ${c.feeMint}: ${c.outcome} (${c.eligible ? 'eligible' : 'not eligible'}). ${c.meaning}`));
-  [...v.findings, ...v.notes].forEach(f => lines.push(`${f.rule_id} [${f.severity}] ${f.instruction}: ${f.title}`, `  ${f.message}`));
-  if (a.note) lines.push(`note      ${a.note}`);
-  return lines;
+	const v = comparisonView(r);
+	const a = r.autoscan || {};
+	const lines = ['', 'Token-2022 Fee Comparisons', `  state: ${v.state}. ${v.reason}`, `  ${COMPARISON_SCOPE}`];
+	if (v.state === 'SCORED') lines.push(`  score: ${v.score}/100`);
+	(a.profiles || []).forEach(x => lines.push(`  profile: ${x}`));
+	v.checks.forEach(c => lines.push(`  ${c.instruction} with ${c.feeMint}: ${c.outcome} (${c.eligible ? 'eligible' : 'not eligible'}). ${c.meaning}`));
+	[...v.findings, ...v.notes].forEach(f => lines.push(`${f.rule_id} [${f.severity}] ${f.instruction}: ${f.title}`, `  ${f.message}`));
+	if (a.note) lines.push(`note      ${a.note}`);
+	return lines;
 }
 
 function comparisonNode(r) {
-  const v = comparisonView(r);
-  const a = r.autoscan || {};
-  const tone = v.state === 'FAILED' ? 'red' : v.state === 'SCORED' ? 'blue' : 'amber';
-  const card = fromHtml(`
-    <div class="card" id="comparisonCard">
-      <h3>Token-2022 Fee Comparisons</h3>
-      <div class="trace">${pill(v.state, tone)}${(a.profiles || []).map(x => pill(x, '')).join('')}</div>
-      <div>${esc(v.reason)}</div>
-      ${a.note ? `<div class="muted">${esc(a.note)}</div>` : ''}
-      <div class="muted">${esc(COMPARISON_SCOPE)}</div>
-    </div>`);
-  const group = (title, items, toNode) => {
-    if (!items.length) return;
-    card.append(fromHtml(`<h4>${esc(title)}</h4>`));
-    const list = fromHtml('<div class="items"></div>');
-    card.append(list);
-    renderList(list, items, toNode);
-  };
-  group('Recorded comparisons', v.checks, c => fromHtml(`
-    <div class="finding" data-outcome="${esc(c.outcome)}">
-      <div class="finding-head">${pill(c.instruction, 'purple')}${pill(c.outcome, c.outcome === 'mismatch' || c.outcome === 'reverted' ? 'red' : '')}${pill(c.eligible ? 'ELIGIBLE' : 'NOT ELIGIBLE', '')}</div>
-      <div class="finding-msg">Fee mint “${esc(c.feeMint)}”. ${esc(c.meaning)}.</div>
-    </div>`));
-  group('Findings', v.findings, f => findingNode(f, f.instruction));
-  group('Informational notes (no score deduction)', v.notes, f => findingNode(f, f.instruction));
-  if (a.happy_path && a.happy_path.length) {
-    card.append(fromHtml(`<div><div class="muted">Instructions reached with plain mints (${a.happy_path.length})</div><div class="trace">${a.happy_path.map(ix => pill(ix, '')).join('')}</div></div>`));
-  }
-  if (a.not_reached && a.not_reached.length) {
-    const reasons = a.not_reached_reasons || {};
-    card.append(lazyDetails(`Not reached, so not compared: ${a.not_reached.length} instruction(s)`, body => {
-      const list = fromHtml('<div class="items"></div>');
-      body.append(list);
-      renderList(list, a.not_reached, ix => fromHtml(
-        `<div class="finding"><div class="finding-head">${pill(ix, '')}</div><div class="finding-msg">${esc(reasons[ix] || 'no reason reported')}</div></div>`));
-    }));
-  }
-  return card;
+	const v = comparisonView(r);
+	const a = r.autoscan || {};
+	const tone = v.state === 'FAILED' ? 'red' : v.state === 'SCORED' ? 'blue' : 'amber';
+	const card = fromHtml(`
+		<div class="card" id="comparisonCard">
+			<h3>Token-2022 Fee Comparisons</h3>
+			<div class="trace">${pill(v.state, tone)}${(a.profiles || []).map(x => pill(x, '')).join('')}</div>
+			<div>${esc(v.reason)}</div>
+			${a.note ? `<div class="muted">${esc(a.note)}</div>` : ''}
+			<div class="muted">${esc(COMPARISON_SCOPE)}</div>
+		</div>`);
+	const group = (title, items, toNode) => {
+		if (!items.length) return;
+		card.append(fromHtml(`<h4>${esc(title)}</h4>`));
+		const list = fromHtml('<div class="items"></div>');
+		card.append(list);
+		renderList(list, items, toNode);
+	};
+	group('Recorded comparisons', v.checks, c => fromHtml(`
+		<div class="finding" data-outcome="${esc(c.outcome)}">
+			<div class="finding-head">${pill(c.instruction, 'purple')}${pill(c.outcome, c.outcome === 'mismatch' || c.outcome === 'reverted' ? 'red' : '')}${pill(c.eligible ? 'ELIGIBLE' : 'NOT ELIGIBLE', '')}</div>
+			<div class="finding-msg">Fee mint “${esc(c.feeMint)}”. ${esc(c.meaning)}.</div>
+		</div>`));
+	group('Findings', v.findings, f => findingNode(f, f.instruction));
+	group('Informational notes (no score deduction)', v.notes, f => findingNode(f, f.instruction));
+	if (a.happy_path && a.happy_path.length) {
+		card.append(fromHtml(`<div><div class="muted">Instructions reached with plain mints (${a.happy_path.length})</div><div class="trace">${a.happy_path.map(ix => pill(ix, '')).join('')}</div></div>`));
+	}
+	if (a.not_reached && a.not_reached.length) {
+		const reasons = a.not_reached_reasons || {};
+		card.append(lazyDetails(`Not reached, so not compared: ${a.not_reached.length} instruction(s)`, body => {
+			const list = fromHtml('<div class="items"></div>');
+			body.append(list);
+			renderList(list, a.not_reached, ix => fromHtml(
+				`<div class="finding"><div class="finding-head">${pill(ix, '')}</div><div class="finding-msg">${esc(reasons[ix] || 'no reason reported')}</div></div>`));
+		}));
+	}
+	return card;
 }
 
 function formatPlainText(r) {
-  const lines = [];
-  lines.push(`${(r.status || 'unknown').toUpperCase()}: ${r.summary || ''}`);
-  metadataSections(r).forEach(section => {
-    lines.push('', section.title + (section.caption ? ' (static observations, not proof of use)' : ''));
-    section.rows.forEach(row => lines.push(`  ${row.label}: ${row.value}`));
-  });
-  (r.notes || []).forEach(n => lines.push(`note      ${n}`));
-  lines.push(...comparisonText(r), '');
-  (r.rpc_errors || []).forEach(e => lines.push(`rpc       ${e}`));
-  return lines.join('\n');
+	const lines = [];
+	lines.push(`${(r.status || 'unknown').toUpperCase()}: ${r.summary || ''}`);
+	metadataSections(r).forEach(section => {
+		lines.push('', section.title + (section.caption ? ' (static observations, not proof of use)' : ''));
+		section.rows.forEach(row => lines.push(`  ${row.label}: ${row.value}`));
+	});
+	(r.notes || []).forEach(n => lines.push(`note      ${n}`));
+	lines.push(...comparisonText(r), '');
+	(r.rpc_errors || []).forEach(e => lines.push(`rpc       ${e}`));
+	return lines.join('\n');
 }
 
 async function runScan(rawInput, clusterVal, profileFlag) {
-  const idlText = customIdlInput.value.trim();
-  let parsedIdl = null;
-  if (idlText) {
-    try {
-      parsedIdl = parseJson(idlText);
-    } catch (err) {
-      showErrorBanner('Invalid Custom IDL JSON: ' + (err.message || err), String(err));
-      return;
-    }
-  }
+	const idlText = customIdlInput.value.trim();
+	let parsedIdl = null;
+	if (idlText) {
+		try {
+			parsedIdl = parseJson(idlText);
+		} catch (err) {
+			showErrorBanner('Invalid Custom IDL JSON: ' + (err.message || err), String(err));
+			return;
+		}
+	}
 
-  scanBtn.disabled = true;
-  loadingBox.classList.add('show');
-  resultsWrap.classList.add('hidden');
-  lastSarif = null;
-  sarifTabBtn.classList.add('hidden');
-  downloadSarifBtn.classList.add('hidden');
-  setActiveResultTab('visual');
-  try {
-    let data;
-    if (parsedIdl) {
-      data = await requestJson('/api/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: toJson({ input: rawInput, cluster: clusterVal || null, profile_only: !!profileFlag, idl: parsedIdl }, 0)
-      });
-    } else {
-      const q = new URLSearchParams();
-      q.set('input', rawInput);
-      if (clusterVal) q.set('cluster', clusterVal);
-      if (profileFlag) q.set('profile_only', 'true');
-      data = await requestJson(`/api/scan?${q.toString()}`);
-    }
-    renderReport(data);
-    const share = new URL(window.location.href);
-    share.searchParams.set('input', rawInput);
-    if (clusterVal) share.searchParams.set('cluster', clusterVal); else share.searchParams.delete('cluster');
-    window.history.replaceState(null, '', share.toString());
-  } catch (err) {
-    showErrorBanner(err.message || String(err), err.raw || String(err));
-  } finally {
-    scanBtn.disabled = false;
-    loadingBox.classList.remove('show');
-  }
+	scanBtn.disabled = true;
+	loadingBox.classList.add('show');
+	resultsWrap.classList.add('hidden');
+	lastSarif = null;
+	sarifTabBtn.classList.add('hidden');
+	downloadSarifBtn.classList.add('hidden');
+	setActiveResultTab('visual');
+	try {
+		let data;
+		if (parsedIdl) {
+			data = await requestJson('/api/scan', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: toJson({ input: rawInput, cluster: clusterVal || null, profile_only: !!profileFlag, idl: parsedIdl }, 0)
+			});
+		} else {
+			const q = new URLSearchParams();
+			q.set('input', rawInput);
+			if (clusterVal) q.set('cluster', clusterVal);
+			if (profileFlag) q.set('profile_only', 'true');
+			data = await requestJson(`/api/scan?${q.toString()}`);
+		}
+		renderReport(data);
+		const share = new URL(window.location.href);
+		share.searchParams.set('input', rawInput);
+		if (clusterVal) share.searchParams.set('cluster', clusterVal); else share.searchParams.delete('cluster');
+		window.history.replaceState(null, '', share.toString());
+	} catch (err) {
+		showErrorBanner(err.message || String(err), err.raw || String(err));
+	} finally {
+		scanBtn.disabled = false;
+		loadingBox.classList.remove('show');
+	}
 }
 
 function showErrorBanner(msg, raw) {
-  lastSarif = null;
-  sarifTabBtn.classList.add('hidden');
-  downloadSarifBtn.classList.add('hidden');
-  bannerEl.innerHTML = `<div>${pill('ERROR', 'red')} <strong style="margin-left:8px">${esc(msg)}</strong></div>`;
-  tabVisual.replaceChildren();
-  setRawViews({ json: () => raw, text: () => raw });
-  resultsWrap.classList.remove('hidden');
+	lastSarif = null;
+	sarifTabBtn.classList.add('hidden');
+	downloadSarifBtn.classList.add('hidden');
+	bannerEl.innerHTML = `<div>${pill('ERROR', 'red')} <strong style="margin-left:8px">${esc(msg)}</strong></div>`;
+	tabVisual.replaceChildren();
+	setRawViews({ json: () => raw, text: () => raw });
+	resultsWrap.classList.remove('hidden');
 }
 
 async function runBatchSpec(rawSpecText, clusterOverride) {
-  let specObj;
-  try {
-    specObj = parseJson(rawSpecText);
-    if (!specObj || typeof specObj !== 'object') throw new Error('expected a JSON object');
-  } catch (err) {
-    showErrorBanner('Invalid Batch Spec JSON: ' + (err.message || err), String(err));
-    return;
-  }
-  if (clusterOverride) specObj.cluster = clusterOverride;
-  specRunBtn.disabled = true;
-  loadingBox.classList.add('show');
-  resultsWrap.classList.add('hidden');
-  setActiveResultTab('visual');
-  try {
-    const data = await requestJson('/api/sbf-run', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: toJson(specObj, 0)
-    });
-    renderBatch(Object.assign(
-      batchView(data.output || {}, (specObj.calls || []).map(c => c && c.fn_name), specObj.checks || []),
-      { cluster: data.cluster, programId: data.program_id, sarif: data.sarif || {} }));
-  } catch (err) {
-    showErrorBanner(err.message || String(err), err.raw || String(err));
-  } finally {
-    specRunBtn.disabled = false;
-    loadingBox.classList.remove('show');
-  }
+	let specObj;
+	try {
+		specObj = parseJson(rawSpecText);
+		if (!specObj || typeof specObj !== 'object') throw new Error('expected a JSON object');
+	} catch (err) {
+		showErrorBanner('Invalid Batch Spec JSON: ' + (err.message || err), String(err));
+		return;
+	}
+	if (clusterOverride) specObj.cluster = clusterOverride;
+	specRunBtn.disabled = true;
+	loadingBox.classList.add('show');
+	resultsWrap.classList.add('hidden');
+	setActiveResultTab('visual');
+	try {
+		const data = await requestJson('/api/sbf-run', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: toJson(specObj, 0)
+		});
+		renderBatch(Object.assign(
+			batchView(data.output || {}, (specObj.calls || []).map(c => c && c.fn_name), specObj.checks || []),
+			{ cluster: data.cluster, programId: data.program_id, sarif: data.sarif || {} }));
+	} catch (err) {
+		showErrorBanner(err.message || String(err), err.raw || String(err));
+	} finally {
+		specRunBtn.disabled = false;
+		loadingBox.classList.remove('show');
+	}
 }
 
 /* ---- Batch view model and components ------------------------------ */
 // calls names the steps. checks is null when the source does not carry them.
 function batchView(out, calls, checks) {
-  const steps = (out.steps || []).map((step, index) => ({
-    ...step, index,
-    name: calls[index] || `step_${index}`,
-    status: step.status || 'unknown'
-  }));
-  for (let index = steps.length; index < calls.length; index++) {
-    steps.push({ index, name: calls[index] || `step_${index}`, status: 'unavailable', unpaired: true });
-  }
-  const checkCount = checks ? checks.length : null;
-  return {
-    output: out, targetId: out.target_id, steps, findings: out.findings || [], checkCount,
-    checkDetail: checkCount === 0 ? 'No declarative checks configured.'
-      : checkCount ? 'Per-check applicability is unavailable in the batch result.'
-      : 'The saved result does not carry its check list. Findings record unmet or unevaluable checks; an empty list does not show that any check applied.',
-    accounts: Object.entries(out.accounts || {})
-  };
+	const steps = (out.steps || []).map((step, index) => ({
+		...step, index,
+		name: calls[index] || `step_${index}`,
+		status: step.status || 'unknown'
+	}));
+	for (let index = steps.length; index < calls.length; index++) {
+		steps.push({ index, name: calls[index] || `step_${index}`, status: 'unavailable', unpaired: true });
+	}
+	const checkCount = checks ? checks.length : null;
+	return {
+		output: out, targetId: out.target_id, steps, findings: out.findings || [], checkCount,
+		checkDetail: checkCount === 0 ? 'No declarative checks configured.'
+			: checkCount ? 'Per-check applicability is unavailable in the batch result.'
+			: 'The saved result does not carry its check list. Findings record unmet or unevaluable checks; an empty list does not show that any check applied.',
+		accounts: Object.entries(out.accounts || {})
+	};
 }
 function signed(delta) { return `${delta > 0 ? '+' : ''}${delta}`; }
 
 const changed = flows => (flows || []).filter(f => f.delta !== 0);
 function batchText(v) {
-  return [
-    `BATCH SPEC: ${v.targetId} on ${v.cluster} (${v.programId})`,
-    ...v.steps.map(st => [
-      `step ${st.index} ${st.name}: ${st.status} (${st.compute_units ?? 'unknown'} CU) ${st.revert_reason || ''}`,
-      ...changed(st.value_flows).map(f => `  ${f.account} ${f.kind} ${f.asset}: ${f.before} -> ${f.after} (${signed(f.delta)})`)
-    ].join('\n')),
-    `configured checks: ${v.checkCount} | findings: ${v.findings.length}`,
-    ...(v.checkCount > 0 ? [v.checkDetail] : []),
-    ...v.findings.map(f => `${f.rule_id} [${f.severity}] ${f.title}: ${f.message}`)
-  ].join('\n');
+	return [
+		`BATCH SPEC: ${v.targetId} on ${v.cluster} (${v.programId})`,
+		...v.steps.map(st => [
+			`step ${st.index} ${st.name}: ${st.status} (${st.compute_units ?? 'unknown'} CU) ${st.revert_reason || ''}`,
+			...changed(st.value_flows).map(f => `  ${f.account} ${f.kind} ${f.asset}: ${f.before} -> ${f.after} (${signed(f.delta)})`)
+		].join('\n')),
+		`configured checks: ${v.checkCount} | findings: ${v.findings.length}`,
+		...(v.checkCount > 0 ? [v.checkDetail] : []),
+		...v.findings.map(f => `${f.rule_id} [${f.severity}] ${f.title}: ${f.message}`)
+	].join('\n');
 }
 function findingNode(f, context) {
-  const severity = f.severity || 'error';
-  return fromHtml(`
-    <div class="finding ${esc(f.severity)}">
-      <div class="finding-head">
-        ${pill(severity.toUpperCase(), findingTone(severity))}
-        ${pill(f.rule_id, '')}
-        ${pill(context, 'purple')}
-      </div>
-      <div class="finding-title">${esc(f.title)}</div>
-      <div class="finding-msg">${esc(f.message)}</div>
-    </div>`);
+	const severity = f.severity || 'error';
+	return fromHtml(`
+		<div class="finding ${esc(f.severity)}">
+			<div class="finding-head">
+				${pill(severity.toUpperCase(), findingTone(severity))}
+				${pill(f.rule_id, '')}
+				${pill(context, 'purple')}
+			</div>
+			<div class="finding-title">${esc(f.title)}</div>
+			<div class="finding-msg">${esc(f.message)}</div>
+		</div>`);
 }
 
 const note = text => fromHtml(`<div class="muted">${esc(text)}</div>`);
 const shown = v => v !== null && typeof v === 'object' ? toJson(v, 0) : String(v);
 function cardNode(title, ...children) {
-  const card = fromHtml(`<div class="card"><h3>${esc(title)}</h3></div>`);
-  card.append(...children);
-  return card;
+	const card = fromHtml(`<div class="card"><h3>${esc(title)}</h3></div>`);
+	card.append(...children);
+	return card;
 }
 function group(card, title, items, toNode) {
-  if (!items || !items.length) return;
-  const list = fromHtml('<div class="items"></div>');
-  card.append(fromHtml(`<h4>${esc(title)}</h4>`), list);
-  renderList(list, items, toNode);
+	if (!items || !items.length) return;
+	const list = fromHtml('<div class="items"></div>');
+	card.append(fromHtml(`<h4>${esc(title)}</h4>`), list);
+	renderList(list, items, toNode);
 }
 function lines(card, title, items, text) {
-  group(card, title, items, (item, i) => fromHtml(`<div class="finding-msg">${esc(text(item, i))}</div>`));
+	group(card, title, items, (item, i) => fromHtml(`<div class="finding-msg">${esc(text(item, i))}</div>`));
 }
 function tableNode(heads, items, cells) {
-  const table = fromHtml(`<div class="scroll-x"><table class="flow-table"><thead><tr>${heads.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>`);
-  renderList(table.querySelector('tbody'), items, item => {
-    const row = document.createElement('tr');
-    row.innerHTML = cells(item).map(c => `<td>${esc(c)}</td>`).join('');
-    return row;
-  });
-  return table;
+	const table = fromHtml(`<div class="scroll-x"><table class="flow-table"><thead><tr>${heads.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>`);
+	renderList(table.querySelector('tbody'), items, item => {
+		const row = document.createElement('tr');
+		row.innerHTML = cells(item).map(c => `<td>${esc(c)}</td>`).join('');
+		return row;
+	});
+	return table;
 }
 function rawAccounts(card, when, snapshot) {
-  if (!snapshot) return card.append(note(`Raw accounts ${when}: not recorded.`));
-  const accounts = snapshot.accounts || [];
-  card.append(lazyDetails(`Raw accounts ${when} (${accounts.length}), total ${snapshot.total_lamports} lamports`, body => body.append(
-    tableNode(['Address', 'Owner', 'Lamports', 'Data bytes'], accounts, a => [a.address, a.owner, a.lamports, a.data_len]))));
+	if (!snapshot) return card.append(note(`Raw accounts ${when}: not recorded.`));
+	const accounts = snapshot.accounts || [];
+	card.append(lazyDetails(`Raw accounts ${when} (${accounts.length}), total ${snapshot.total_lamports} lamports`, body => body.append(
+		tableNode(['Address', 'Owner', 'Lamports', 'Data bytes'], accounts, a => [a.address, a.owner, a.lamports, a.data_len]))));
 }
 // Generic observations, shared by batch steps and saved traces.
 function observationNodes(card, obs) {
-  const flows = changed(obs.value_flows);
-  if (flows.length) {
-    card.append(tableNode(['Account', 'Kind', 'Asset', 'Before -> After', 'Delta'], flows,
-      f => [f.account, f.kind, f.asset, `${f.before} -> ${f.after}`, signed(f.delta)]));
-  } else {
-    card.append(note(obs.value_flows ? 'No non-zero balance/state flow deltas.' : 'Value flows: none recorded.'));
-  }
-  lines(card, 'State deltas', obs.state_deltas, d => `${d.contract}.${d.var_name}: ${shown(d.before)} -> ${shown(d.after)}`);
-  lines(card, 'Privilege changes', obs.privilege_changes,
-    p => `${p.actor} (${p.actor_role}) ${p.action} ${p.subject} on ${p.target}: ${p.detail}`);
-  lines(card, 'Privilege violations', obs.privilege_violations, shown);
-  lines(card, 'Observed invocations', obs.invocations, i =>
-    `${'· '.repeat(Math.min(Number(i.depth) || 0, 16))}depth ${i.depth} ${i.program_label} ${i.program_id}: ${i.succeeded ? 'succeeded' : 'failed'}`);
-  const none = [['privilege_changes', 'privilege changes'], ['invocations', 'invocations']]
-    .filter(([key]) => !obs[key] || !obs[key].length).map(([, label]) => label);
-  if (none.length) card.append(note(`No ${none.join(' or ')} recorded.`));
+	const flows = changed(obs.value_flows);
+	if (flows.length) {
+		card.append(tableNode(['Account', 'Kind', 'Asset', 'Before -> After', 'Delta'], flows,
+			f => [f.account, f.kind, f.asset, `${f.before} -> ${f.after}`, signed(f.delta)]));
+	} else {
+		card.append(note(obs.value_flows ? 'No non-zero balance/state flow deltas.' : 'Value flows: none recorded.'));
+	}
+	lines(card, 'State deltas', obs.state_deltas, d => `${d.contract}.${d.var_name}: ${shown(d.before)} -> ${shown(d.after)}`);
+	lines(card, 'Privilege changes', obs.privilege_changes,
+		p => `${p.actor} (${p.actor_role}) ${p.action} ${p.subject} on ${p.target}: ${p.detail}`);
+	lines(card, 'Privilege violations', obs.privilege_violations, shown);
+	lines(card, 'Observed invocations', obs.invocations, i =>
+		`${'· '.repeat(Math.min(Number(i.depth) || 0, 16))}depth ${i.depth} ${i.program_label} ${i.program_id}: ${i.succeeded ? 'succeeded' : 'failed'}`);
+	const none = [['privilege_changes', 'privilege changes'], ['invocations', 'invocations']]
+		.filter(([key]) => !obs[key] || !obs[key].length).map(([, label]) => label);
+	if (none.length) card.append(note(`No ${none.join(' or ')} recorded.`));
 }
 function logNode(logs) {
-  if (!logs) return note('Logs: not recorded.');
-  return lazyDetails(`SVM Runtime Logs (${logs.length})`, body => {
-    const pre = fromHtml('<pre class="raw" style="max-height:220px"></pre>');
-    pre.textContent = logs.join('\n');
-    body.append(pre);
-  });
+	if (!logs) return note('Logs: not recorded.');
+	return lazyDetails(`SVM Runtime Logs (${logs.length})`, body => {
+		const pre = fromHtml('<pre class="raw" style="max-height:220px"></pre>');
+		pre.textContent = logs.join('\n');
+		body.append(pre);
+	});
 }
 
 function stepNode(st) {
-  const tone = st.status === 'ok' ? 'green' : /^(reverted|rejected|failed)$/.test(st.status) ? 'red' : 'amber';
-  const card = fromHtml(`
-    <div class="card">
-      <div class="finding-head">
-        ${pill('STEP ' + st.index, 'purple')}
-        ${pill(st.status.toUpperCase(), tone)}
-        ${pill((st.compute_units ?? 'unknown') + ' CU', '')}
-        <strong style="font-family:var(--mono)">${esc(st.name)}</strong>
-      </div>
-      ${st.revert_reason ? `<div class="finding-msg" style="color:var(--red)">${esc(st.revert_reason)}</div>` : ''}
-    </div>`);
-  if (st.unpaired) {
-    card.append(note('No observation was recorded for this call.'));
-    return card;
-  }
-  observationNodes(card, st);
-  rawAccounts(card, 'before', st.raw_before);
-  rawAccounts(card, 'after', st.raw_after);
-  card.append(logNode(st.logs));
-  return card;
+	const tone = st.status === 'ok' ? 'green' : /^(reverted|rejected|failed)$/.test(st.status) ? 'red' : 'amber';
+	const card = fromHtml(`
+		<div class="card">
+			<div class="finding-head">
+				${pill('STEP ' + st.index, 'purple')}
+				${pill(st.status.toUpperCase(), tone)}
+				${pill((st.compute_units ?? 'unknown') + ' CU', '')}
+				<strong style="font-family:var(--mono)">${esc(st.name)}</strong>
+			</div>
+			${st.revert_reason ? `<div class="finding-msg" style="color:var(--red)">${esc(st.revert_reason)}</div>` : ''}
+		</div>`);
+	if (st.unpaired) {
+		card.append(note('No observation was recorded for this call.'));
+		return card;
+	}
+	observationNodes(card, st);
+	rawAccounts(card, 'before', st.raw_before);
+	rawAccounts(card, 'after', st.raw_after);
+	card.append(logNode(st.logs));
+	return card;
 }
 
 function batchBadge(v) {
-  const count = v.findings.length;
-  return v.steps.some(s => /^(reverted|rejected|failed)$/.test(s.status)) ? pill('STEP REVERTED', 'red')
-    : v.steps.some(s => s.status !== 'ok') ? pill('STEPS WITHOUT A RESULT', 'amber')
-    : onlyInformationalFindings(v.findings) ? pill('INFORMATIONAL NOTES ONLY', 'blue')
-    : count > 0 ? pill(`${count} FINDING(S)`, 'red')
-    : v.checkCount === 0 ? pill('NO CHECKS CONFIGURED', 'purple')
-    : v.checkCount === null ? pill('CHECK COVERAGE UNKNOWN', 'amber')
-    : pill('NO FINDINGS REPORTED', 'purple');
+	const count = v.findings.length;
+	return v.steps.some(s => /^(reverted|rejected|failed)$/.test(s.status)) ? pill('STEP REVERTED', 'red')
+		: v.steps.some(s => s.status !== 'ok') ? pill('STEPS WITHOUT A RESULT', 'amber')
+		: onlyInformationalFindings(v.findings) ? pill('INFORMATIONAL NOTES ONLY', 'blue')
+		: count > 0 ? pill(`${count} FINDING(S)`, 'red')
+		: v.checkCount === 0 ? pill('NO CHECKS CONFIGURED', 'purple')
+		: v.checkCount === null ? pill('CHECK COVERAGE UNKNOWN', 'amber')
+		: pill('NO FINDINGS REPORTED', 'purple');
 }
 
 function batchNodes(v) {
-  const summary = fromHtml(`
-    <div class="card">
-      <h3>Invariant Checks &amp; SARIF</h3>
-      <div class="muted">${esc(v.checkDetail)}</div>
-      <div class="items"></div>
-    </div>`);
-  renderList(summary.querySelector('.items'), v.findings, f => findingNode(f, 'step ' + f.step_index));
-  summary.append(lazyDetails(`Resolved SVM Accounts (${v.accounts.length})`, body => {
-    const list = fromHtml('<div class="items"></div>');
-    body.append(list);
-    renderList(list, v.accounts, ([k, value]) => fromHtml(
-      `<div class="kv"><div class="k">${esc(k)}</div><div class="v">${esc(value)}</div></div>`), 100);
-  }));
-  const steps = fromHtml('<div style="display:contents"></div>');
-  renderList(steps, v.steps, stepNode);
-  return [steps, summary];
+	const summary = fromHtml(`
+		<div class="card">
+			<h3>Invariant Checks &amp; SARIF</h3>
+			<div class="muted">${esc(v.checkDetail)}</div>
+			<div class="items"></div>
+		</div>`);
+	renderList(summary.querySelector('.items'), v.findings, f => findingNode(f, 'step ' + f.step_index));
+	summary.append(lazyDetails(`Resolved SVM Accounts (${v.accounts.length})`, body => {
+		const list = fromHtml('<div class="items"></div>');
+		body.append(list);
+		renderList(list, v.accounts, ([k, value]) => fromHtml(
+			`<div class="kv"><div class="k">${esc(k)}</div><div class="v">${esc(value)}</div></div>`), 100);
+	}));
+	const steps = fromHtml('<div style="display:contents"></div>');
+	renderList(steps, v.steps, stepNode);
+	return [steps, summary];
 }
 
 function renderBatch(v) {
-  lastSarif = v.sarif;
-  sarifTabBtn.classList.remove('hidden');
-  downloadSarifBtn.classList.remove('hidden');
-  setRawViews({ json: () => toJson(v.output), text: () => batchText(v), sarif: () => toJson(v.sarif) });
+	lastSarif = v.sarif;
+	sarifTabBtn.classList.remove('hidden');
+	downloadSarifBtn.classList.remove('hidden');
+	setRawViews({ json: () => toJson(v.output), text: () => batchText(v), sarif: () => toJson(v.sarif) });
 
-  bannerEl.innerHTML = `
-    <div>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        ${batchBadge(v)}
-        ${pill(v.cluster, 'purple')}
-        <strong style="font-size:1.05rem">${esc(v.targetId)} (GenericSbfAdapter in Mollusk SVM)</strong>
-      </div>
-      <div class="muted" style="margin-top:6px;font-family:var(--mono);word-break:break-all">
-        <a href="${explorerUrl(v.programId, v.cluster)}" target="_blank" rel="noopener">${esc(v.programId)}</a>
-        — ${v.steps.length} step(s), ${v.checkCount} configured check(s)
-      </div>
-      <div class="muted" style="margin-top:6px">Results cover these steps and configured checks only.</div>
-    </div>
-    <div class="score-box">
-      <div class="score-num">${v.findings.length}</div>
-      <div class="score-label">Findings reported</div>
-    </div>
-  `;
-  tabVisual.replaceChildren(...batchNodes(v));
-  resultsWrap.classList.remove('hidden');
+	bannerEl.innerHTML = `
+		<div>
+			<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+				${batchBadge(v)}
+				${pill(v.cluster, 'purple')}
+				<strong style="font-size:1.05rem">${esc(v.targetId)} (GenericSbfAdapter in Mollusk SVM)</strong>
+			</div>
+			<div class="muted" style="margin-top:6px;font-family:var(--mono);word-break:break-all">
+				<a href="${explorerUrl(v.programId, v.cluster)}" target="_blank" rel="noopener">${esc(v.programId)}</a>
+				— ${v.steps.length} step(s), ${v.checkCount} configured check(s)
+			</div>
+			<div class="muted" style="margin-top:6px">Results cover these steps and configured checks only.</div>
+		</div>
+		<div class="score-box">
+			<div class="score-num">${v.findings.length}</div>
+			<div class="score-label">Findings reported</div>
+		</div>
+	`;
+	tabVisual.replaceChildren(...batchNodes(v));
+	resultsWrap.classList.remove('hidden');
 }
 
 function renderReport(r) {
-  setRawViews({ json: () => toJson(r), text: () => formatPlainText(r) });
+	setRawViews({ json: () => toJson(r), text: () => formatPlainText(r) });
 
-  const statusClass = (r.status === 'invalid_input' || r.status === 'not_a_program' || r.status === 'rpc_error') ? 'red'
-    : r.status === 'program' ? 'blue' : 'amber';
-  const comparison = comparisonView(r);
-  const severity = comparison.findings.some(f => f.severity === 'error') ? 'var(--red)'
-    : comparison.findings.length ? 'var(--amber)' : 'var(--ink)';
-  const scored = comparison.state === 'SCORED';
+	const statusClass = (r.status === 'invalid_input' || r.status === 'not_a_program' || r.status === 'rpc_error') ? 'red'
+		: r.status === 'program' ? 'blue' : 'amber';
+	const comparison = comparisonView(r);
+	const severity = comparison.findings.some(f => f.severity === 'error') ? 'var(--red)'
+		: comparison.findings.length ? 'var(--amber)' : 'var(--ink)';
+	const scored = comparison.state === 'SCORED';
 
-  const addrHtml = r.address
-    ? `<div class="muted" style="margin-top:6px;font-family:var(--mono);word-break:break-all">
-         <a href="${explorerUrl(r.address, r.cluster)}" target="_blank" rel="noopener">${esc(r.address)}</a>
-         ${r.known_name ? ` — ${esc(r.known_name)}` : ''}
-       </div>`
-    : '';
+	const addrHtml = r.address
+		? `<div class="muted" style="margin-top:6px;font-family:var(--mono);word-break:break-all">
+				 <a href="${explorerUrl(r.address, r.cluster)}" target="_blank" rel="noopener">${esc(r.address)}</a>
+				 ${r.known_name ? ` — ${esc(r.known_name)}` : ''}
+			 </div>`
+		: '';
 
-  bannerEl.innerHTML = `
-    <div style="min-width:0;flex:1 1 260px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        ${pill((r.status || 'unknown').toUpperCase(), statusClass)}
-        ${r.cluster ? pill(r.cluster, 'purple') : ''}
-        <strong style="font-size:1.05rem;overflow-wrap:anywhere">${esc(r.summary)}</strong>
-      </div>
-      ${addrHtml}
-    </div>
-    <div class="score-box">
-      <div class="score-num" style="color:${scored ? severity : 'var(--muted)'}">${scored ? esc(comparison.score) : 'N/A'}</div>
-      <div class="score-label">${esc(comparison.label)}</div>
-    </div>
-  `;
+	bannerEl.innerHTML = `
+		<div style="min-width:0;flex:1 1 260px">
+			<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+				${pill((r.status || 'unknown').toUpperCase(), statusClass)}
+				${r.cluster ? pill(r.cluster, 'purple') : ''}
+				<strong style="font-size:1.05rem;overflow-wrap:anywhere">${esc(r.summary)}</strong>
+			</div>
+			${addrHtml}
+		</div>
+		<div class="score-box">
+			<div class="score-num" style="color:${scored ? severity : 'var(--muted)'}">${scored ? esc(comparison.score) : 'N/A'}</div>
+			<div class="score-label">${esc(comparison.label)}</div>
+		</div>
+	`;
 
-  tabVisual.replaceChildren(comparisonNode(r), ...metadataNodes(r));
-  resultsWrap.classList.remove('hidden');
+	tabVisual.replaceChildren(comparisonNode(r), ...metadataNodes(r));
+	resultsWrap.classList.remove('hidden');
 }
 
 /* ---- Saved evidence: reading and validation ------------------------
-   Import parses local bytes and renders them. It sends no request. */
+	 Import parses local bytes and renders them. It sends no request. */
 const MAX_SOURCE = 32 * 1024 * 1024;
 const TYPES = {
-  s: v => typeof v === 'string', b: v => typeof v === 'boolean', a: Array.isArray,
-  o: v => !!v && typeof v === 'object' && !Array.isArray(v),
-  i: v => typeof v === 'bigint' || Number.isInteger(v),
-  u: v => TYPES.i(v) && v >= 0
+	s: v => typeof v === 'string', b: v => typeof v === 'boolean', a: Array.isArray,
+	o: v => !!v && typeof v === 'object' && !Array.isArray(v),
+	i: v => typeof v === 'bigint' || Number.isInteger(v),
+	u: v => TYPES.i(v) && v >= 0
 };
 function need(ok, what) { if (!ok) throw new Error(`Invalid artifact: ${what}`); }
 // spec is "name:type" pairs. A trailing ? allows the field to be omitted or null.
 function check(value, spec, at) {
-  need(TYPES.o(value), `${at} must be an object`);
-  spec.split(' ').forEach(pair => {
-    const [key, type] = pair.split(':');
-    const v = value[key];
-    if (type[1] === '?' && (v === null || v === undefined)) return;
-    need(TYPES[type[0]](v), `${at}.${key} is missing or has the wrong type`);
-  });
+	need(TYPES.o(value), `${at} must be an object`);
+	spec.split(' ').forEach(pair => {
+		const [key, type] = pair.split(':');
+		const v = value[key];
+		if (type[1] === '?' && (v === null || v === undefined)) return;
+		need(TYPES[type[0]](v), `${at}.${key} is missing or has the wrong type`);
+	});
 }
 const each = (list, spec, at) => (list || []).forEach((v, i) => check(v, spec, `${at}[${i}]`));
 
 function checkObservation(obs, at) {
-  each(obs.value_flows, 'account:s asset:s kind:s before:i after:i delta:i', `${at}.value_flows`);
-  each(obs.state_deltas, 'contract:s var_name:s', `${at}.state_deltas`);
-  each(obs.privilege_changes, 'actor:s action:s', `${at}.privilege_changes`);
-  each(obs.invocations, 'program_id:s depth:u succeeded:b', `${at}.invocations`);
+	each(obs.value_flows, 'account:s asset:s kind:s before:i after:i delta:i', `${at}.value_flows`);
+	each(obs.state_deltas, 'contract:s var_name:s', `${at}.state_deltas`);
+	each(obs.privilege_changes, 'actor:s action:s', `${at}.privilege_changes`);
+	each(obs.invocations, 'program_id:s depth:u succeeded:b', `${at}.invocations`);
 }
 function checkRaw(snapshot, at) {
-  if (snapshot === null || snapshot === undefined) return;
-  check(snapshot, 'accounts:a total_lamports:u', at);
-  each(snapshot.accounts, 'address:s owner:s lamports:u data_len:u', `${at}.accounts`);
+	if (snapshot === null || snapshot === undefined) return;
+	check(snapshot, 'accounts:a total_lamports:u', at);
+	each(snapshot.accounts, 'address:s owner:s lamports:u data_len:u', `${at}.accounts`);
 }
 
 const OUTCOMES_RUN = ['pass', 'setup_error', 'execution_failure', 'invariant_violation', 'suspected_vulnerability'];
@@ -1545,388 +1545,416 @@ const TOTALS = 'executed:u passed:u execution_failures:u invariant_violations:u 
 // A trace is usable only if it has the supported version and belongs to its run.
 const matchedTrace = run => run.trace && run.trace.schema_version === 1 && run.trace.scenario_id === run.scenario_id ? run.trace : null;
 function checkRuns(d, spec, extra) {
-  d.runs.forEach((run, i) => {
-    const at = `runs[${i}]`;
-    check(run, spec, at);
-    need(OUTCOMES_RUN.includes(run.outcome), `${at}.outcome is not a known classification`);
-    extra(run, at);
-  });
+	d.runs.forEach((run, i) => {
+		const at = `runs[${i}]`;
+		check(run, spec, at);
+		need(OUTCOMES_RUN.includes(run.outcome), `${at}.outcome is not a known classification`);
+		extra(run, at);
+	});
 }
 function checkTrace(trace, at) {
-  check(trace, 'accounts:a steps:a initial:o observation_model:s? has_applicable_verdicts:b? provenance:o? required_property_evidence:o?', at);
-  trace.steps.forEach((st, i) => {
-    const step = `${at}.steps[${i}]`;
-    check(st, 'action:o before:o after:o status:o logs:a compute_units:u observation:o?', step);
-    if (st.observation) checkObservation(st.observation, step);
-    checkRaw(st.raw_before, `${step}.raw_before`);
-    checkRaw(st.raw_after, `${step}.raw_after`);
-  });
-  const required = trace.required_property_evidence;
-  if (required) {
-    check(required, 'properties:a', `${at}.required_property_evidence`);
-    each(required.properties, 'property_id:s definition_version:s positions:a', `${at}.required_property_evidence.properties`);
-    required.properties.forEach(prop => each(prop.positions, 'step_index:u outcome:o', `${at}.positions`));
-  }
+	check(trace, 'accounts:a steps:a initial:o observation_model:s? has_applicable_verdicts:b? provenance:o? required_property_evidence:o?', at);
+	trace.steps.forEach((st, i) => {
+		const step = `${at}.steps[${i}]`;
+		check(st, 'action:o before:o after:o status:o logs:a compute_units:u observation:o?', step);
+		if (st.observation) checkObservation(st.observation, step);
+		checkRaw(st.raw_before, `${step}.raw_before`);
+		checkRaw(st.raw_after, `${step}.raw_after`);
+	});
+	const required = trace.required_property_evidence;
+	if (required) {
+		check(required, 'properties:a', `${at}.required_property_evidence`);
+		each(required.properties, 'property_id:s definition_version:s positions:a', `${at}.required_property_evidence.properties`);
+		required.properties.forEach(prop => each(prop.positions, 'step_index:u outcome:o', `${at}.positions`));
+	}
 }
 
 // tagged: the document must declare this kind. legacy: may omit its version.
 // ids: identity fields shown for the kind.
 const READERS = {
-  campaign: {
-    ids: [['id', 'Campaign ID'], ['target', 'Target'], ['seed', 'Seed']],
-    check(d) {
-      check(d, 'id:s target:s seed:u runs:a', 'campaign');
-      checkRuns(d, 'scenario:o scenario_id:s outcome:s setup_error:s? trace:o? findings:a', (run, at) => {
-        check(run.scenario, 'name:s seed:u target:s mint:o actions:a initial_balance:u extensions:a?', `${at}.scenario`);
-        each(run.scenario.actions, 'kind:s', `${at}.scenario.actions`);
-        each(run.findings, FINDING, `${at}.findings`);
-        if (matchedTrace(run)) checkTrace(run.trace, `${at}.trace`);
-      });
-    }
-  },
-  report: {
-    ids: [['campaign_id', 'Campaign ID'], ['target', 'Target'], ['seed', 'Seed'], ['tokenscope_version', 'Producer version']],
-    check(d) {
-      check(d, 'campaign_id:s target:s seed:u totals:o runs:a findings:a', 'report');
-      check(d.totals, TOTALS, 'totals');
-      each(d.findings, FINDING, 'findings');
-      checkRuns(d, 'scenario_id:s name:s? outcome:s setup_error:s? finding_ids:a has_applicable_verdicts:b? expected_rejections:u? provenance:o?', () => {});
-    }
-  },
-  redacted_campaign_report: {
-    tagged: true,
-    ids: [['source_campaign_id', 'Source campaign ID'], ['source_campaign_sha256', 'Source campaign SHA-256']],
-    check(d) {
-      check(d, 'source_campaign_id:s? source_campaign_sha256:s totals:o runs:a', 'redacted report');
-      check(d.totals, TOTALS, 'totals');
-      checkRuns(d, 'scenario_id:s? outcome:s setup_error:s trace:s observation_model:s? has_applicable_verdicts:b? steps:a required_property_details:s required_positions:a findings:a',
-        (run, at) => {
-          each(run.steps, 'succeeded:b logs:s error:s', `${at}.steps`);
-          each(run.required_positions, 'property_index:u step_index:u status:s observation:s', `${at}.required_positions`);
-        });
-    }
-  },
-  batch: {
-    ids: [['batch_id', 'Batch ID'], ['spec_sha256', 'Batch spec SHA-256'], ['target_id', 'Target']],
-    legacy: true,
-    check(d) {
-      check(d, 'target_id:s steps:a findings:a call_names:a? batch_id:s? spec_sha256:s? accounts:o?', 'batch');
-      need(d.schema_version === undefined || (d.batch_id || '').trim(), 'a versioned batch requires a batch_id');
-      need(!d.spec_sha256 || /^[0-9a-f]{64}$/.test(d.spec_sha256), 'spec_sha256 must be a lowercase SHA-256');
-      d.steps.forEach((st, i) => {
-        const at = `steps[${i}]`;
-        check(st, 'status:s revert_reason:s? compute_units:u? logs:a? value_flows:a? state_deltas:a? privilege_changes:a? invocations:a? privilege_violations:a?', at);
-        checkObservation(st, at);
-        checkRaw(st.raw_before, `${at}.raw_before`);
-        checkRaw(st.raw_after, `${at}.raw_after`);
-      });
-      each(d.findings, 'rule_id:s severity:s step_index:u title:s message:s', 'findings');
-    }
-  }
+	campaign: {
+		ids: [['id', 'Campaign ID'], ['target', 'Target'], ['seed', 'Seed']],
+		check(d) {
+			check(d, 'id:s target:s seed:u runs:a', 'campaign');
+			checkRuns(d, 'scenario:o scenario_id:s outcome:s setup_error:s? trace:o? findings:a', (run, at) => {
+				check(run.scenario, 'name:s seed:u target:s mint:o actions:a initial_balance:u extensions:a?', `${at}.scenario`);
+				each(run.scenario.actions, 'kind:s', `${at}.scenario.actions`);
+				each(run.findings, FINDING, `${at}.findings`);
+				if (matchedTrace(run)) checkTrace(run.trace, `${at}.trace`);
+			});
+		}
+	},
+	report: {
+		ids: [['campaign_id', 'Campaign ID'], ['target', 'Target'], ['seed', 'Seed'], ['tokenscope_version', 'Producer version']],
+		check(d) {
+			check(d, 'campaign_id:s target:s seed:u totals:o runs:a findings:a', 'report');
+			check(d.totals, TOTALS, 'totals');
+			each(d.findings, FINDING, 'findings');
+			checkRuns(d, 'scenario_id:s name:s? outcome:s setup_error:s? finding_ids:a has_applicable_verdicts:b? expected_rejections:u? provenance:o?', () => {});
+		}
+	},
+	redacted_campaign_report: {
+		tagged: true,
+		ids: [['source_campaign_id', 'Source campaign ID'], ['source_campaign_sha256', 'Source campaign SHA-256']],
+		check(d) {
+			check(d, 'source_campaign_id:s? source_campaign_sha256:s totals:o runs:a', 'redacted report');
+			check(d.totals, TOTALS, 'totals');
+			checkRuns(d, 'scenario_id:s? outcome:s setup_error:s trace:s observation_model:s? has_applicable_verdicts:b? steps:a required_property_details:s required_positions:a findings:a',
+				(run, at) => {
+					each(run.steps, 'succeeded:b logs:s error:s', `${at}.steps`);
+					each(run.required_positions, 'property_index:u step_index:u status:s observation:s', `${at}.required_positions`);
+				});
+		}
+	},
+	batch: {
+		ids: [['batch_id', 'Batch ID'], ['spec_sha256', 'Batch spec SHA-256'], ['target_id', 'Target']],
+		legacy: true,
+		check(d) {
+			check(d, 'target_id:s steps:a findings:a call_names:a? batch_id:s? spec_sha256:s? accounts:o?', 'batch');
+			need(d.schema_version === undefined || (d.batch_id || '').trim(), 'a versioned batch requires a batch_id');
+			need(!d.spec_sha256 || /^[0-9a-f]{64}$/.test(d.spec_sha256), 'spec_sha256 must be a lowercase SHA-256');
+			d.steps.forEach((st, i) => {
+				const at = `steps[${i}]`;
+				check(st, 'status:s revert_reason:s? compute_units:u? logs:a? value_flows:a? state_deltas:a? privilege_changes:a? invocations:a? privilege_violations:a?', at);
+				checkObservation(st, at);
+				checkRaw(st.raw_before, `${at}.raw_before`);
+				checkRaw(st.raw_after, `${at}.raw_after`);
+			});
+			each(d.findings, 'rule_id:s severity:s step_index:u title:s message:s', 'findings');
+		}
+	}
 };
 
 function readSource(kind, data) {
-  need(TYPES.o(data), 'the document must be a JSON object');
-  const reader = READERS[kind];
-  need(data.kind === kind || (!reader.tagged && data.kind === undefined),
-    'the declared kind does not match the selected reader');
-  const unversioned = data.schema_version === undefined && (reader.unversioned || (reader.legacy && data.kind === undefined));
-  need(unversioned || data.schema_version === 1, `unsupported or missing schema_version (${data.schema_version})`);
-  reader.check(data);
+	need(TYPES.o(data), 'the document must be a JSON object');
+	const reader = READERS[kind];
+	need(data.kind === kind || (!reader.tagged && data.kind === undefined),
+		'the declared kind does not match the selected reader');
+	const unversioned = data.schema_version === undefined && (reader.unversioned || (reader.legacy && data.kind === undefined));
+	need(unversioned || data.schema_version === 1, `unsupported or missing schema_version (${data.schema_version})`);
+	reader.check(data);
 }
 
 async function openSource(kind, file) {
-  need(file.size <= MAX_SOURCE, 'the file exceeds the 32 MiB limit');
-  const bytes = await file.arrayBuffer();
-  let text, data;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    data = parseJson(text);
-  } catch (_) { need(false, 'not valid UTF-8 JSON'); }
-  readSource(kind, data);
-  const digest = crypto.subtle
-    ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
-    : '';
-  return { kind, data, text, digest, name: file.name };
+	need(file.size <= MAX_SOURCE, 'the file exceeds the 32 MiB limit');
+	const bytes = await file.arrayBuffer();
+	let text, data;
+	try {
+		text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+		data = parseJson(text);
+	} catch (_) { need(false, 'not valid UTF-8 JSON'); }
+	readSource(kind, data);
+	const digest = crypto.subtle
+		? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
+		: '';
+	return { kind, data, text, digest, name: file.name };
 }
 
 const evidenceView = document.getElementById('evidenceView');
 const evidenceError = document.getElementById('evidenceError');
 const originalNode = entry => lazyDetails('Original JSON', body => {
-  const pre = fromHtml('<pre class="raw"></pre>');
-  pre.textContent = entry.text;
-  body.append(pre);
+	const pre = fromHtml('<pre class="raw"></pre>');
+	pre.textContent = entry.text;
+	body.append(pre);
 });
 function identityNode(entry) {
-  const d = entry.data;
-  return sectionNode({ title: 'Artifact Identity', rows: [
-    observed('File', entry.name),
-    observed('Kind', entry.kind),
-    optional('Schema version', d.schema_version, 'Unknown: legacy unversioned result'),
-    entry.digest ? observed('SHA-256 of file bytes', entry.digest) : unknown('SHA-256 of file bytes', 'Unavailable: this page is not in a secure context'),
-    ...READERS[entry.kind].ids.map(([key, label]) => optional(label, d[key])),
-    ...(entry.kind === 'redacted_campaign_report' ? [unknown('Target', 'Redacted'), unknown('Seed', 'Redacted')] : [])
-  ] });
+	const d = entry.data;
+	return sectionNode({ title: 'Artifact Identity', rows: [
+		observed('File', entry.name),
+		observed('Kind', entry.kind),
+		optional('Schema version', d.schema_version, 'Unknown: legacy unversioned result'),
+		entry.digest ? observed('SHA-256 of file bytes', entry.digest) : unknown('SHA-256 of file bytes', 'Unavailable: this page is not in a secure context'),
+		...READERS[entry.kind].ids.map(([key, label]) => optional(label, d[key])),
+		...(entry.kind === 'redacted_campaign_report' ? [unknown('Target', 'Redacted'), unknown('Seed', 'Redacted')] : [])
+	] });
 }
 const totalsNode = d => sectionNode({ title: 'Recorded Totals', rows: TOTALS.split(' ').map(pair => {
-  const key = pair.split(':')[0];
-  return optional(key.replace('_', ' '), (d.totals || campaignTotals(d))[key]);
+	const key = pair.split(':')[0];
+	return optional(key.replace('_', ' '), (d.totals || campaignTotals(d))[key]);
 }) });
 function campaignTotals(d) {
-  const count = outcome => d.runs.filter(r => r.outcome === outcome).length;
-  return { executed: d.runs.length, passed: count('pass'), execution_failures: count('execution_failure'),
-    invariant_violations: count('invariant_violation') + count('suspected_vulnerability'),
-    setup_errors: count('setup_error'), findings: d.runs.reduce((n, r) => n + r.findings.length, 0) };
+	const count = outcome => d.runs.filter(r => r.outcome === outcome).length;
+	return { executed: d.runs.length, passed: count('pass'), execution_failures: count('execution_failure'),
+		invariant_violations: count('invariant_violation') + count('suspected_vulnerability'),
+		setup_errors: count('setup_error'), findings: d.runs.reduce((n, r) => n + r.findings.length, 0) };
 }
 /* ---- Campaign detail and scenarios -------------------------------- */
 // One shape for campaign, report and redacted runs. Unknown stays unknown.
 function runFacts(kind, run, position) {
-  const trace = kind === 'campaign' ? matchedTrace(run) : null;
-  const applicable = (kind === 'campaign' ? trace && trace.has_applicable_verdicts : run.has_applicable_verdicts) ?? null;
-  const traceState = kind === 'redacted_campaign_report' ? run.trace : kind === 'report' ? 'unavailable'
-    : trace ? 'observed' : run.trace ? 'unavailable' : run.outcome === 'setup_error' ? 'absent' : 'missing';
-  const status = run.outcome === 'execution_failure' ? 'rejected' : run.outcome !== 'pass' ? 'failed'
-    : applicable === true ? 'held' : applicable === false ? 'untested' : 'unavailable';
-  return { run, trace, position, applicable, traceState, status,
-    label: `Run ${position} · ${run.scenario_id ?? 'ID withheld'} · ${run.scenario?.name ?? run.name ?? 'name not available'} · ${run.outcome} · ${status}` };
+	const trace = kind === 'campaign' ? matchedTrace(run) : null;
+	const applicable = (kind === 'campaign' ? trace && trace.has_applicable_verdicts : run.has_applicable_verdicts) ?? null;
+	const traceState = kind === 'redacted_campaign_report' ? run.trace : kind === 'report' ? 'unavailable'
+		: trace ? 'observed' : run.trace ? 'unavailable' : run.outcome === 'setup_error' ? 'absent' : 'missing';
+	const status = run.outcome === 'execution_failure' ? 'rejected' : run.outcome !== 'pass' ? 'failed'
+		: applicable === true ? 'held' : applicable === false ? 'untested' : 'unavailable';
+	return { run, trace, position, applicable, traceState, status,
+		label: `Run ${position} · ${run.scenario_id ?? 'ID withheld'} · ${run.scenario?.name ?? run.name ?? 'name not available'} · ${run.outcome} · ${status}` };
 }
 const tally = (title, keys, values, caption) => sectionNode({ title, caption,
-  rows: keys.map(key => observed(key, values.filter(v => v === key).length)) });
+	rows: keys.map(key => observed(key, values.filter(v => v === key).length)) });
 
 function propertyRows(facts) {
-  const required = facts.trace && facts.trace.required_property_evidence;
-  if (!required) return [unknown('Required properties', 'No declaration recorded; completeness is unknown')];
-  return required.properties.map(prop => {
-    const found = prop.positions.map(p => p.outcome.status);
-    const counts = ['held', 'violated', 'inapplicable', 'missing', 'unknown']
-      .map(k => `${k} ${found.filter(f => f === k).length}`).join(', ');
-    return observed(`${prop.property_id} (${prop.definition_version})`, `required ${found.length}: ${counts}`);
-  });
+	const required = facts.trace && facts.trace.required_property_evidence;
+	if (!required) return [unknown('Required properties', 'No declaration recorded; completeness is unknown')];
+	return required.properties.map(prop => {
+		const found = prop.positions.map(p => p.outcome.status);
+		const counts = ['held', 'violated', 'inapplicable', 'missing', 'unknown']
+			.map(k => `${k} ${found.filter(f => f === k).length}`).join(', ');
+		return observed(`${prop.property_id} (${prop.definition_version})`, `required ${found.length}: ${counts}`);
+	});
 }
 
 function scenarioNodes(facts) {
-  const sc = facts.run.scenario;
-  if (!sc) return [];
-  const fee = sc.mint.transfer_fee;
-  const card = sectionNode({ title: 'Scenario', rows: [
-    observed('Name', sc.name), observed('Scenario seed', sc.seed), observed('Scenario target', sc.target),
-    optional('Mint decimals', sc.mint.decimals),
-    fee ? observed('Transfer fee', `${fee.basis_points} basis points, maximum ${fee.maximum_fee} raw units`) : absent('Transfer fee', 'None configured'),
-    observed('Mint extensions', (sc.extensions || []).map(x => x.kind).join(', ') || 'None declared'),
-    observed('Initial balance', `${sc.initial_balance} raw units`)
-  ] });
-  group(card, 'Actions', sc.actions, (x, i) => fromHtml(`<div class="finding-msg">${i}. ${esc(toJson(x, 0))}</div>`));
-  return [card];
+	const sc = facts.run.scenario;
+	if (!sc) return [];
+	const fee = sc.mint.transfer_fee;
+	const card = sectionNode({ title: 'Scenario', rows: [
+		observed('Name', sc.name), observed('Scenario seed', sc.seed), observed('Scenario target', sc.target),
+		optional('Mint decimals', sc.mint.decimals),
+		fee ? observed('Transfer fee', `${fee.basis_points} basis points, maximum ${fee.maximum_fee} raw units`) : absent('Transfer fee', 'None configured'),
+		observed('Mint extensions', (sc.extensions || []).map(x => x.kind).join(', ') || 'None declared'),
+		observed('Initial balance', `${sc.initial_balance} raw units`)
+	] });
+	group(card, 'Actions', sc.actions, (x, i) => fromHtml(`<div class="finding-msg">${i}. ${esc(toJson(x, 0))}</div>`));
+	return [card];
+}
+
+/* ---- Saved trace inspector ---------------------------------------- */
+function stepDetail(trace, st, position) {
+	return lazyDetails(`Step ${position} · ${st.action.kind} · ${st.status.status} · ${st.compute_units} CU`, body => {
+		const model = trace.observation_model || 'escrow';
+		const card = cardNode('Step Evidence', note(`Action: ${toJson(st.action, 0)}`));
+		if (st.status.error) card.append(note(`Error: ${st.status.error}`));
+		// Escrow snapshot fields are meaningful only for the escrow observation model.
+		if (model === 'escrow') {
+			const cell = v => v ?? 'not recorded';
+			card.append(tableNode(['Escrow field', 'Before', 'After'], Object.keys({ ...st.before, ...st.after }),
+				key => [key, cell(st.before[key]), cell(st.after[key])]));
+		}
+		if (st.observation) observationNodes(card, st.observation);
+		else if (model !== 'escrow') card.append(note('No generic observation was recorded for this step.'));
+		rawAccounts(card, 'before', st.raw_before);
+		rawAccounts(card, 'after', st.raw_after);
+		card.append(logNode(st.logs));
+		body.append(card);
+	});
+}
+function traceNodes(trace) {
+	if (!trace) return [];
+	const card = cardNode(`Execution Trace (${trace.observation_model || 'escrow'} observations)`);
+	lines(card, 'Recorded accounts', trace.accounts, a => `${a.label} ${a.address}`);
+	group(card, 'Steps', trace.steps, (st, i) => stepDetail(trace, st, i));
+	return [card];
 }
 
 function runNodes(kind, facts) {
-  const run = facts.run;
-  const card = sectionNode({ title: 'Run Evidence', rows: [
-    optional('Scenario ID', run.scenario_id, 'Withheld'),
-    observed('Outcome', run.outcome), observed('Status', facts.status),
-    optional('Applicable verdicts', facts.applicable === null ? null : facts.applicable ? 'At least one' : 'None', 'Unknown'),
-    observed('Trace', facts.traceState),
-    kind === 'redacted_campaign_report' ? observed('Setup error', run.setup_error)
-      : run.setup_error ? observed('Setup error', run.setup_error) : absent('Setup error', 'None recorded'),
-    ...(kind === 'campaign' ? propertyRows(facts) : [])
-  ] });
-  lines(card, 'Finding IDs', run.finding_ids, id => id);
-  lines(card, 'Recorded steps', kind === 'redacted_campaign_report' ? run.steps : [],
-    (st, i) => `step ${i}: ${st.succeeded ? 'succeeded' : 'failed'} · logs ${st.logs} · error ${st.error}`);
-  lines(card, 'Required positions', run.required_positions,
-    p => `property ${p.property_index}, step ${p.step_index}: ${p.status} · observation ${p.observation}`);
-  return [...scenarioNodes(facts), card];
+	const run = facts.run;
+	const card = sectionNode({ title: 'Run Evidence', rows: [
+		optional('Scenario ID', run.scenario_id, 'Withheld'),
+		observed('Outcome', run.outcome), observed('Status', facts.status),
+		optional('Applicable verdicts', facts.applicable === null ? null : facts.applicable ? 'At least one' : 'None', 'Unknown'),
+		observed('Trace', facts.traceState),
+		kind === 'redacted_campaign_report' ? observed('Setup error', run.setup_error)
+			: run.setup_error ? observed('Setup error', run.setup_error) : absent('Setup error', 'None recorded'),
+		...(kind === 'campaign' ? propertyRows(facts) : [])
+	] });
+	lines(card, 'Finding IDs', run.finding_ids, id => id);
+	lines(card, 'Recorded steps', kind === 'redacted_campaign_report' ? run.steps : [],
+		(st, i) => `step ${i}: ${st.succeeded ? 'succeeded' : 'failed'} · logs ${st.logs} · error ${st.error}`);
+	lines(card, 'Required positions', run.required_positions,
+		p => `property ${p.property_index}, step ${p.step_index}: ${p.status} · observation ${p.observation}`);
+	return [...scenarioNodes(facts), card, ...traceNodes(facts.trace)];
 }
 
 function runsNode(entry) {
-  const runs = entry.data.runs.map((run, i) => runFacts(entry.kind, run, i));
-  const statuses = ['held', 'untested', 'rejected', 'failed', 'unavailable'];
-  const traces = ['observed', 'missing', 'absent', 'unavailable', 'redacted'];
-  const card = fromHtml(`
-    <div class="card">
-      <h3>Scenarios</h3>
-      <div class="search-row">
-        <select aria-label="Filter by status"><option value="">All statuses</option>${statuses.map(x => `<option>${x}</option>`).join('')}</select>
-        <select aria-label="Filter by trace"><option value="">All trace states</option>${traces.map(x => `<option>${x}</option>`).join('')}</select>
-        <input type="text" aria-label="Filter by scenario" placeholder="Scenario ID or name">
-      </div>
-      <div class="muted"></div>
-      <div class="items"></div>
-    </div>`);
-  const [status, trace] = card.querySelectorAll('select');
-  const text = card.querySelector('input');
-  const [count, list] = card.querySelectorAll(':scope > .muted, :scope > .items');
-  const apply = () => {
-    const wanted = text.value.trim().toLowerCase();
-    const found = runs.filter(f => (!status.value || f.status === status.value)
-      && (!trace.value || f.traceState === trace.value) && f.label.toLowerCase().includes(wanted));
-    count.textContent = `${found.length} of ${runs.length} run(s) shown, in source order`;
-    list.replaceChildren();
-    renderList(list, found, facts => lazyDetails(facts.label, body => body.append(...runNodes(entry.kind, facts))));
-  };
-  card.querySelectorAll('select, input').forEach(el => el.addEventListener('input', apply));
-  apply();
-  return [
-    tally('Status Counts', statuses, runs.map(f => f.status)),
-    tally('Trace Completeness', traces, runs.map(f => f.traceState)),
-    card
-  ];
+	const runs = entry.data.runs.map((run, i) => runFacts(entry.kind, run, i));
+	const statuses = ['held', 'untested', 'rejected', 'failed', 'unavailable'];
+	const traces = ['observed', 'missing', 'absent', 'unavailable', 'redacted'];
+	const card = fromHtml(`
+		<div class="card">
+			<h3>Scenarios</h3>
+			<div class="search-row">
+				<select aria-label="Filter by status"><option value="">All statuses</option>${statuses.map(x => `<option>${x}</option>`).join('')}</select>
+				<select aria-label="Filter by trace"><option value="">All trace states</option>${traces.map(x => `<option>${x}</option>`).join('')}</select>
+				<input type="text" aria-label="Filter by scenario" placeholder="Scenario ID or name">
+			</div>
+			<div class="muted"></div>
+			<div class="items"></div>
+		</div>`);
+	const [status, trace] = card.querySelectorAll('select');
+	const text = card.querySelector('input');
+	const [count, list] = card.querySelectorAll(':scope > .muted, :scope > .items');
+	const apply = () => {
+		const wanted = text.value.trim().toLowerCase();
+		const found = runs.filter(f => (!status.value || f.status === status.value)
+			&& (!trace.value || f.traceState === trace.value) && f.label.toLowerCase().includes(wanted));
+		count.textContent = `${found.length} of ${runs.length} run(s) shown, in source order`;
+		list.replaceChildren();
+		renderList(list, found, facts => lazyDetails(facts.label, body => body.append(...runNodes(entry.kind, facts))));
+	};
+	card.querySelectorAll('select, input').forEach(el => el.addEventListener('input', apply));
+	apply();
+	return [
+		tally('Status Counts', statuses, runs.map(f => f.status)),
+		tally('Trace Completeness', traces, runs.map(f => f.traceState)),
+		card
+	];
 }
 
 const VIEWS = {
-  campaign: entry => [totalsNode(entry.data), ...runsNode(entry), originalNode(entry)],
-  report: entry => [totalsNode(entry.data), note('A report carries run summaries. Traces stay in its source campaign.'), ...runsNode(entry), originalNode(entry)],
-  redacted_campaign_report: entry => [totalsNode(entry.data), note('Quantities, identities and logs were withheld by the producer.'), ...runsNode(entry), originalNode(entry)],
-  batch(entry) {
-    const d = entry.data;
-    const v = batchView(d, d.call_names || [], null);
-    const card = cardNode('Batch Result',
-      fromHtml(`<div class="trace">${batchBadge(v)}${pill(v.steps.length + ' step(s)', '')}${pill(v.findings.length + ' finding(s)', '')}</div>`),
-      note('Saved evidence for these calls only. No SARIF document is stored in this file.'),
-      originalNode(entry));
-    return [card, ...batchNodes(v)];
-  }
+	campaign: entry => [totalsNode(entry.data), ...runsNode(entry), originalNode(entry)],
+	report: entry => [totalsNode(entry.data), note('A report carries run summaries. Traces stay in its source campaign.'), ...runsNode(entry), originalNode(entry)],
+	redacted_campaign_report: entry => [totalsNode(entry.data), note('Quantities, identities and logs were withheld by the producer.'), ...runsNode(entry), originalNode(entry)],
+	batch(entry) {
+		const d = entry.data;
+		const v = batchView(d, d.call_names || [], null);
+		const card = cardNode('Batch Result',
+			fromHtml(`<div class="trace">${batchBadge(v)}${pill(v.steps.length + ' step(s)', '')}${pill(v.findings.length + ' finding(s)', '')}</div>`),
+			note('Saved evidence for these calls only. No SARIF document is stored in this file.'),
+			originalNode(entry));
+		return [card, ...batchNodes(v)];
+	}
 };
 
 /* ---- Library: held in memory, cleared on reload ------------------- */
 const library = new Map();
 const evidenceList = document.getElementById('evidenceList');
 function showEntry(entry) {
-  evidenceView.replaceChildren(identityNode(entry), ...(entry ? VIEWS[entry.kind](entry) : []));
+	evidenceView.replaceChildren(identityNode(entry), ...(entry ? VIEWS[entry.kind](entry) : []));
 }
 function summaryText(entry) {
-  const d = entry.data;
-  if (entry.kind === 'batch') return `${d.target_id} · ${d.steps.length} step(s), ${d.findings.length} finding(s)`;
-  const outcomes = {};
-  d.runs.forEach(r => { outcomes[r.outcome] = (outcomes[r.outcome] || 0) + 1; });
-  const counts = Object.entries(outcomes).map(([k, n]) => `${n} ${k}`).join(', ') || 'no runs';
-  return `${d.id || d.campaign_id || d.source_campaign_id || 'ID withheld'} · ${d.target || 'target redacted'} · seed ${d.seed ?? 'redacted'} · ${counts}`;
+	const d = entry.data;
+	if (entry.kind === 'batch') return `${d.target_id} · ${d.steps.length} step(s), ${d.findings.length} finding(s)`;
+	const outcomes = {};
+	d.runs.forEach(r => { outcomes[r.outcome] = (outcomes[r.outcome] || 0) + 1; });
+	const counts = Object.entries(outcomes).map(([k, n]) => `${n} ${k}`).join(', ') || 'no runs';
+	return `${d.id || d.campaign_id || d.source_campaign_id || 'ID withheld'} · ${d.target || 'target redacted'} · seed ${d.seed ?? 'redacted'} · ${counts}`;
 }
 function renderLibrary() {
-  evidenceList.replaceChildren();
-  renderList(evidenceList, [...library], ([key, entry]) => {
-    const row = fromHtml(`
-      <div class="finding">
-        <div class="finding-head">${pill(entry.kind, 'purple')}<strong>${esc(entry.name)}</strong>${pill(entry.digest.slice(0, 12), '')}
-          <button type="button" class="chip">Open</button><button type="button" class="chip">Remove</button></div>
-        <div class="finding-msg">${esc(summaryText(entry))}</div>
-      </div>`);
-    const [openButton, removeButton] = row.querySelectorAll('button');
-    openButton.addEventListener('click', () => showEntry(entry));
-    removeButton.addEventListener('click', () => {
-      library.delete(key);
-      evidenceView.replaceChildren();
-      renderLibrary();
-    });
-    return row;
-  });
+	evidenceList.replaceChildren();
+	renderList(evidenceList, [...library], ([key, entry]) => {
+		const row = fromHtml(`
+			<div class="finding">
+				<div class="finding-head">${pill(entry.kind, 'purple')}<strong>${esc(entry.name)}</strong>${pill(entry.digest.slice(0, 12), '')}
+					<button type="button" class="chip">Open</button><button type="button" class="chip">Remove</button></div>
+				<div class="finding-msg">${esc(summaryText(entry))}</div>
+			</div>`);
+		const [openButton, removeButton] = row.querySelectorAll('button');
+		openButton.addEventListener('click', () => showEntry(entry));
+		removeButton.addEventListener('click', () => {
+			library.delete(key);
+			evidenceView.replaceChildren();
+			renderLibrary();
+		});
+		return row;
+	});
 }
 function showEvidenceError(message) {
-  evidenceError.textContent = message;
-  evidenceError.classList.toggle('hidden', !message);
+	evidenceError.textContent = message;
+	evidenceError.classList.toggle('hidden', !message);
 }
 document.getElementById('evidenceFile').addEventListener('change', async e => {
-  const kind = document.getElementById('evidenceKind').value;
-  const errors = [];
-  let last;
-  for (const file of [...e.target.files]) {
-    try {
-      last = await openSource(kind, file);
-      library.set(`${kind} ${last.digest || last.name}`, last);
-    } catch (err) {
-      errors.push(`${file.name}: ${err.message}`);
-    }
-  }
-  e.target.value = '';
-  showEvidenceError(errors.join(' | '));
-  renderLibrary();
-  if (last) showEntry(last);
-  else evidenceView.replaceChildren();
+	const kind = document.getElementById('evidenceKind').value;
+	const errors = [];
+	let last;
+	for (const file of [...e.target.files]) {
+		try {
+			last = await openSource(kind, file);
+			library.set(`${kind} ${last.digest || last.name}`, last);
+		} catch (err) {
+			errors.push(`${file.name}: ${err.message}`);
+		}
+	}
+	e.target.value = '';
+	showEvidenceError(errors.join(' | '));
+	renderLibrary();
+	if (last) showEntry(last);
+	else evidenceView.replaceChildren();
 });
 
 form.addEventListener('submit', e => {
-  e.preventDefault();
-  const val = inputBox.value.trim();
-  if (!val) return;
-  runScan(val, clusterSel.value, profileOnly.checked);
+	e.preventDefault();
+	const val = inputBox.value.trim();
+	if (!val) return;
+	runScan(val, clusterSel.value, profileOnly.checked);
 });
 
 document.querySelectorAll('button.chip').forEach(btn => {
-  btn.addEventListener('click', () => {
-    inputBox.value = btn.dataset.id;
-    clusterSel.value = btn.dataset.cluster || '';
-    runScan(btn.dataset.id, clusterSel.value, profileOnly.checked);
-  });
+	btn.addEventListener('click', () => {
+		inputBox.value = btn.dataset.id;
+		clusterSel.value = btn.dataset.cluster || '';
+		runScan(btn.dataset.id, clusterSel.value, profileOnly.checked);
+	});
 });
 
 function setScannerMode(mode) {
-  document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
-  const isSpec = mode === 'spec';
-  form.classList.toggle('hidden', isSpec);
-  specForm.classList.toggle('hidden', !isSpec);
+	document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+	const isSpec = mode === 'spec';
+	form.classList.toggle('hidden', isSpec);
+	specForm.classList.toggle('hidden', !isSpec);
 }
 
 document.querySelectorAll('.mode-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    setScannerMode(btn.dataset.mode);
-    resultsWrap.classList.add('hidden');
-  });
+	btn.addEventListener('click', () => {
+		setScannerMode(btn.dataset.mode);
+		resultsWrap.classList.add('hidden');
+	});
 });
 
 toggleIdlBtn.addEventListener('click', () => {
-  customIdlBox.classList.toggle('hidden');
-  toggleIdlBtn.classList.toggle('active', !customIdlBox.classList.contains('hidden'));
+	customIdlBox.classList.toggle('hidden');
+	toggleIdlBtn.classList.toggle('active', !customIdlBox.classList.contains('hidden'));
 });
 clearIdlBtn.addEventListener('click', () => { customIdlInput.value = ''; });
 idlFileInput.addEventListener('change', async () => {
-  const f = idlFileInput.files && idlFileInput.files[0];
-  if (!f) return;
-  customIdlInput.value = await f.text();
+	const f = idlFileInput.files && idlFileInput.files[0];
+	if (!f) return;
+	customIdlInput.value = await f.text();
 });
 
 specForm.addEventListener('submit', e => {
-  e.preventDefault();
-  runBatchSpec(specEditor.value, specClusterSel.value);
+	e.preventDefault();
+	runBatchSpec(specEditor.value, specClusterSel.value);
 });
 document.querySelectorAll('.spec-preset').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const preset = SPEC_PRESETS[btn.dataset.preset];
-    if (!preset) return;
-    specEditor.value = JSON.stringify(preset, null, 2);
-    specClusterSel.value = preset.cluster || '';
-    runBatchSpec(specEditor.value, specClusterSel.value);
-  });
+	btn.addEventListener('click', () => {
+		const preset = SPEC_PRESETS[btn.dataset.preset];
+		if (!preset) return;
+		specEditor.value = JSON.stringify(preset, null, 2);
+		specClusterSel.value = preset.cluster || '';
+		runBatchSpec(specEditor.value, specClusterSel.value);
+	});
 });
 specFileInput.addEventListener('change', async () => {
-  const f = specFileInput.files && specFileInput.files[0];
-  if (!f) return;
-  specEditor.value = await f.text();
+	const f = specFileInput.files && specFileInput.files[0];
+	if (!f) return;
+	specEditor.value = await f.text();
 });
 
 downloadSarifBtn.addEventListener('click', () => {
-  if (!lastSarif) return;
-  const blob = new Blob([toJson(lastSarif)], { type: 'application/sarif+json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'tokenscope-report.sarif.json';
-  a.click();
-  URL.revokeObjectURL(url);
+	if (!lastSarif) return;
+	const blob = new Blob([toJson(lastSarif)], { type: 'application/sarif+json' });
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = 'tokenscope-report.sarif.json';
+	a.click();
+	URL.revokeObjectURL(url);
 });
 
 document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach(btn => {
-  btn.addEventListener('click', () => setActiveResultTab(btn.dataset.tab));
+	btn.addEventListener('click', () => setActiveResultTab(btn.dataset.tab));
 });
 
 const params = new URLSearchParams(window.location.search);
 const pre = params.get('input');
 if (pre) {
-  inputBox.value = pre;
-  if (params.get('cluster')) clusterSel.value = params.get('cluster');
-  profileOnly.checked = params.get('profile_only') === 'true' || params.get('profile_only') === '1';
-  runScan(pre, clusterSel.value, profileOnly.checked);
-  setTimeout(() => document.getElementById('scanner').scrollIntoView(), 0);
+	inputBox.value = pre;
+	if (params.get('cluster')) clusterSel.value = params.get('cluster');
+	profileOnly.checked = params.get('profile_only') === 'true' || params.get('profile_only') === '1';
+	runScan(pre, clusterSel.value, profileOnly.checked);
+	setTimeout(() => document.getElementById('scanner').scrollIntoView(), 0);
 }
-  </script>
+	</script>
 </body>
 </html>
