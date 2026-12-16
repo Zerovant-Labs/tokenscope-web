@@ -570,3 +570,20 @@ test('keeps a missing trace distinct from an empty one', async ({ page }) => {
   await expect(value(page, 'Required properties')).toContainText('completeness is unknown');
   await expect(viewer(page)).not.toContainText('Execution Trace');
 });
+
+test('details findings by stable identity without inferring exploitability', async ({ page }) => {
+  await openSample(page, 'campaign', 'legacy');
+  const campaign = JSON.parse(evidence.samples.legacy.body);
+  const all = campaign.runs.flatMap(r => r.findings);
+  await expect(viewer(page).getByRole('heading', { name: `Findings (${all.length})` })).toBeVisible();
+  await viewer(page).getByText(all[0].id).click();
+  await expect(value(page, 'Finding ID')).toHaveText(all[0].id);
+  await expect(value(page, 'Property')).toHaveText(all[0].invariant_id);
+  await expect(value(page, 'Definition version')).toHaveText('Unknown');
+  await expect(value(page, 'Observed')).toHaveText(all[0].observed);
+  await expect(value(page, 'Review status')).toHaveText('Not recorded in this artifact');
+  await expect(viewer(page)).toContainText('not proof of exploitability');
+  await expect(viewer(page).getByRole('row', { name: /vault_amount .* 0 980/ })).toBeVisible();
+  await openFiles(page, 'campaign', sampleFile('campaign-v1'));
+  await expect(viewer(page)).toContainText('does not show that every property was checked');
+});

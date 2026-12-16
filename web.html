@@ -351,7 +351,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font
 @media (max-width: 560px) { .kv { grid-template-columns: 1fr; gap: 2px; } .glow-panel { padding: 14px; } }
 .show-more { align-self: start; justify-self: start; margin-top: 8px; }
 .items { display: flex; flex-direction: column; gap: 8px; }
-#evidenceView > .card:has(select), #evidenceView > details, #evidenceView > .muted { grid-column: 1 / -1; }
+#evidenceView > .card:has(select, details), #evidenceView > details, #evidenceView > .muted { grid-column: 1 / -1; }
 #evidenceView details > .card { margin-top: 8px; }
 .scroll-x { overflow-x: auto; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
@@ -1747,6 +1747,33 @@ function traceNodes(trace) {
 	return [card];
 }
 
+/* ---- Finding detail ----------------------------------------------- */
+function findingDetail(f, facts) {
+	return lazyDetails(`${facts ? `Run ${facts.position} · ` : ''}${f.severity} · ${f.invariant_id} · ${f.class} · ${f.id}`, body => {
+		const required = facts && facts.trace && facts.trace.required_property_evidence;
+		const property = required && required.properties.find(x => x.property_id === f.invariant_id);
+		const card = sectionNode({ title: 'Finding', rows: [
+			observed('Finding ID', f.id), observed('Property', f.invariant_id),
+			optional('Definition version', property && property.definition_version, 'Unknown'),
+			observed('Classification', f.class), optional('Finding scenario', f.scenario_id),
+			observed('Expected', f.expected), observed('Observed', f.observed),
+			observed('Severity (advisory)', f.severity), optional('Severity rationale', f.severity_rationale),
+			unknown('Review status', 'Not recorded in this artifact')
+		], caption: 'A finding records a property violation on observed state. It is not proof of exploitability.' });
+		if (f.deltas.length) card.append(tableNode(['Label', 'Account', 'Before', 'After'], f.deltas, d => [d.label, d.account, d.before, d.after]));
+		card.append(logNode(f.logs));
+		body.append(card);
+	});
+}
+function findingsNode(kind, data, runs) {
+	const found = kind === 'report' ? data.findings.map(f => [f]) : runs.flatMap(facts => facts.run.findings.map(f => [f, facts]));
+	const card = cardNode(`Findings (${found.length})`);
+	if (!found.length) card.append(note('No findings are recorded. This does not show that every property was checked.'));
+	group(card, 'In source order', found, ([f, facts]) => kind === 'redacted_campaign_report'
+		? fromHtml(`<div class="finding-msg">Run ${facts.position}: ${esc(toJson(f, 0))}</div>`) : findingDetail(f, facts));
+	return card;
+}
+
 function runNodes(kind, facts) {
 	const run = facts.run;
 	const card = sectionNode({ title: 'Run Evidence', rows: [
@@ -1797,7 +1824,8 @@ function runsNode(entry) {
 	return [
 		tally('Status Counts', statuses, runs.map(f => f.status)),
 		tally('Trace Completeness', traces, runs.map(f => f.traceState)),
-		card
+		card,
+		findingsNode(entry.kind, entry.data, runs)
 	];
 }
 
