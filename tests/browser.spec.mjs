@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 const fixtures = JSON.parse(await readFile(new URL('./http-v1.json', import.meta.url), 'utf8'));
+const evidence = JSON.parse(await readFile(new URL('./evidence-v1.json', import.meta.url), 'utf8'));
 const pageAsset = await readFile(new URL('../dist/web.html', import.meta.url));
 const batchSpec = {
   config: { target_id: fixtures.batch.output.target_id, program_id: fixtures.batch.program_id },
@@ -390,3 +391,63 @@ test('says when a legacy score has no comparison records', async ({ page }) => {
   await expect(page.locator('.score-label')).toHaveText('Fee score / 100, scope unknown');
   await expect(card(page)).toContainText('scored scope is unknown');
 });
+
+const viewer = page => page.locator('#evidenceView');
+const artifact = (name, body) => ({ name, mimeType: 'application/json', buffer: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)) });
+// Records every request after load, so tests can show that import sends none.
+async function openEvidence(page) {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const requests = [];
+  page.on('request', request => requests.push(request.url()));
+  return requests;
+}
+
+test('carries the F01 samples unchanged from their manifest', () => {
+  expect(Object.keys(evidence.samples)).toEqual(['campaign-v1', 'report-v1', 'batch-v1', 'legacy', 'missing', 'exact-amounts']);
+  for (const sample of Object.values(evidence.samples)) {
+    expect(createHash('sha256').update(sample.body).digest('hex')).toBe(sample.sha256);
+  }
+});
+
+test('presents a saved batch with exact amounts and bounded claims', async ({ page }) => {
+  const requests = await openEvidence(page);
+  const sample = evidence.samples['batch-v1'];
+  await page.getByLabel('Saved batch result').setInputFiles(artifact('batch-v1.json', sample.body));
+  await expect(viewer(page).locator('[data-field="SHA-256 of file bytes"]')).toHaveText(sample.sha256);
+  await expect(viewer(page).locator('[data-field="Batch ID"]')).toHaveText('synthetic-batch-v1');
+  await expect(viewer(page)).toContainText('9007199254740993 -> 0');
+  await expect(viewer(page)).toContainText('-9007199254740993');
+  for (const status of ['OK', 'REVERTED', 'UNSUPPORTED', 'UNTESTED', 'FAILED', 'UNAVAILABLE']) {
+    await expect(viewer(page).getByText(status, { exact: true })).toBeVisible();
+  }
+  await expect(viewer(page)).toContainText('No observation was recorded for this call.');
+  await expect(viewer(page)).toContainText('does not carry its check list');
+  await expect(viewer(page)).not.toContainText(/all checks (applied|passed)/i);
+  await viewer(page).getByText('Original JSON').click();
+  await expect(viewer(page).locator('pre.raw')).toContainText('"batch_id": "synthetic-batch-v1"');
+  expect(requests).toEqual([]);
+});
+
+test('shows recorded privilege and invocation observations as text', async ({ page }) => {
+  await openEvidence(page);
+  await page.getByLabel('Saved batch result').setInputFiles(artifact('observed.json', evidence.observedBatch));
+  await expect(viewer(page)).toContainText('mock signer escalation');
+  await expect(viewer(page)).toContainText('caller (user) set_authority vault on vault: mock change');
+  await expect(viewer(page)).toContainText('depth 2 <b>inner</b> MockInner: failed');
+  await expect(viewer(page).getByText('CHECK COVERAGE UNKNOWN')).toBeVisible();
+  await expect(viewer(page)).toContainText('Raw accounts after: not recorded.');
+});
+
+for (const [name, body, message] of [
+  ['another kind', { kind: 'campaign', schema_version: 1 }, 'does not match the selected reader'],
+  ['a newer schema', { kind: 'batch', schema_version: 2 }, 'unsupported or missing schema_version'],
+  ['a wrong field type', { kind: 'batch', schema_version: 1, batch_id: 'x', target_id: 't', findings: [], steps: [{ status: 7 }] }, 'steps[0].status'],
+  ['malformed JSON', '{', 'not valid UTF-8 JSON'],
+]) {
+  test(`rejects a batch file with ${name}`, async ({ page }) => {
+    await openEvidence(page);
+    await page.getByLabel('Saved batch result').setInputFiles(artifact('bad.json', body));
+    await expect(page.locator('#evidenceError')).toContainText(message);
+    await expect(viewer(page)).toBeEmpty();
+  });
+}
