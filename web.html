@@ -441,15 +441,15 @@ footer {
             <p>Renders saved campaigns as text, JSON, Markdown, JUnit or SARIF, with a terminal viewer.</p>
             <div class="tags"><span class="pill green">Available</span><span class="pill purple">CLI</span></div>
           </article>
+          <article class="tile">
+            <h4>Saved evidence viewer</h4>
+            <p>Reads saved campaign, report, redacted report and batch files in this browser tab. Nothing is uploaded or run.</p>
+            <div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span></div>
+          </article>
       </div>
 
       <h3 class="group">Planned · not available</h3>
       <div class="cards" id="plannedServices">
-          <article class="tile planned">
-            <h4>Saved evidence in the browser</h4>
-            <p>Read-only import of saved campaign, report and batch files.</p>
-            <div class="tags"><span class="pill amber">Planned</span></div>
-          </article>
           <article class="tile planned">
             <h4>Compatibility profiles</h4>
             <p>Scoped dispositions for declared properties, with identity and validity.</p>
@@ -586,9 +586,18 @@ footer {
       </div>
       <div class="glow-panel">
         <div class="search-row">
-          <label class="tab-btn">Saved batch result <input id="evidenceFile" type="file" accept=".json,application/json"></label>
+          <label class="check">Read as
+            <select id="evidenceKind">
+              <option value="campaign">Campaign</option>
+              <option value="report">Campaign report</option>
+              <option value="redacted_campaign_report">Redacted report</option>
+              <option value="batch">Batch result</option>
+            </select>
+          </label>
+          <label class="tab-btn">Open saved files <input id="evidenceFile" type="file" multiple accept=".json,application/json"></label>
         </div>
         <div id="evidenceError" class="muted hidden" role="alert" style="margin-top:12px;color:var(--red)"></div>
+        <div id="evidenceList" class="items" style="margin-top:12px"></div>
         <div id="evidenceView" class="grid" style="margin-top:14px"></div>
       </div>
     </div>
@@ -1549,9 +1558,75 @@ function checkRaw(snapshot, at) {
   each(snapshot.accounts, 'address:s owner:s lamports:u data_len:u', `${at}.accounts`);
 }
 
+const OUTCOMES_RUN = ['pass', 'setup_error', 'execution_failure', 'invariant_violation', 'suspected_vulnerability'];
+const FINDING = 'id:s invariant_id:s class:s severity:s expected:s observed:s deltas:a logs:a';
+const TOTALS = 'executed:u passed:u execution_failures:u invariant_violations:u setup_errors:u findings:u';
+// A trace is usable only if it has the supported version and belongs to its run.
+const matchedTrace = run => run.trace && run.trace.schema_version === 1 && run.trace.scenario_id === run.scenario_id ? run.trace : null;
+function checkRuns(d, spec, extra) {
+  d.runs.forEach((run, i) => {
+    const at = `runs[${i}]`;
+    check(run, spec, at);
+    need(OUTCOMES_RUN.includes(run.outcome), `${at}.outcome is not a known classification`);
+    extra(run, at);
+  });
+}
+function checkTrace(trace, at) {
+  check(trace, 'accounts:a steps:a initial:o observation_model:s? has_applicable_verdicts:b? provenance:o? required_property_evidence:o?', at);
+  trace.steps.forEach((st, i) => {
+    const step = `${at}.steps[${i}]`;
+    check(st, 'action:o before:o after:o status:o logs:a compute_units:u observation:o?', step);
+    if (st.observation) checkObservation(st.observation, step);
+    checkRaw(st.raw_before, `${step}.raw_before`);
+    checkRaw(st.raw_after, `${step}.raw_after`);
+  });
+  const required = trace.required_property_evidence;
+  if (required) {
+    check(required, 'properties:a', `${at}.required_property_evidence`);
+    each(required.properties, 'property_id:s definition_version:s positions:a', `${at}.required_property_evidence.properties`);
+    required.properties.forEach(prop => each(prop.positions, 'step_index:u outcome:o', `${at}.positions`));
+  }
+}
+
 // tagged: the document must declare this kind. legacy: may omit its version.
+// ids: identity fields shown for the kind.
 const READERS = {
+  campaign: {
+    ids: [['id', 'Campaign ID'], ['target', 'Target'], ['seed', 'Seed']],
+    check(d) {
+      check(d, 'id:s target:s seed:u runs:a', 'campaign');
+      checkRuns(d, 'scenario:o scenario_id:s outcome:s setup_error:s? trace:o? findings:a', (run, at) => {
+        check(run.scenario, 'name:s seed:u target:s mint:o actions:a initial_balance:u extensions:a?', `${at}.scenario`);
+        each(run.scenario.actions, 'kind:s', `${at}.scenario.actions`);
+        each(run.findings, FINDING, `${at}.findings`);
+        if (matchedTrace(run)) checkTrace(run.trace, `${at}.trace`);
+      });
+    }
+  },
+  report: {
+    ids: [['campaign_id', 'Campaign ID'], ['target', 'Target'], ['seed', 'Seed'], ['tokenscope_version', 'Producer version']],
+    check(d) {
+      check(d, 'campaign_id:s target:s seed:u totals:o runs:a findings:a', 'report');
+      check(d.totals, TOTALS, 'totals');
+      each(d.findings, FINDING, 'findings');
+      checkRuns(d, 'scenario_id:s name:s? outcome:s setup_error:s? finding_ids:a has_applicable_verdicts:b? expected_rejections:u? provenance:o?', () => {});
+    }
+  },
+  redacted_campaign_report: {
+    tagged: true,
+    ids: [['source_campaign_id', 'Source campaign ID'], ['source_campaign_sha256', 'Source campaign SHA-256']],
+    check(d) {
+      check(d, 'source_campaign_id:s? source_campaign_sha256:s totals:o runs:a', 'redacted report');
+      check(d.totals, TOTALS, 'totals');
+      checkRuns(d, 'scenario_id:s? outcome:s setup_error:s trace:s observation_model:s? has_applicable_verdicts:b? steps:a required_property_details:s required_positions:a findings:a',
+        (run, at) => {
+          each(run.steps, 'succeeded:b logs:s error:s', `${at}.steps`);
+          each(run.required_positions, 'property_index:u step_index:u status:s observation:s', `${at}.required_positions`);
+        });
+    }
+  },
   batch: {
+    ids: [['batch_id', 'Batch ID'], ['spec_sha256', 'Batch spec SHA-256'], ['target_id', 'Target']],
     legacy: true,
     check(d) {
       check(d, 'target_id:s steps:a findings:a call_names:a? batch_id:s? spec_sha256:s? accounts:o?', 'batch');
@@ -1608,10 +1683,24 @@ function identityNode(entry) {
     observed('Kind', entry.kind),
     optional('Schema version', d.schema_version, 'Unknown: legacy unversioned result'),
     entry.digest ? observed('SHA-256 of file bytes', entry.digest) : unknown('SHA-256 of file bytes', 'Unavailable: this page is not in a secure context'),
-    ...(entry.kind === 'batch' ? [optional('Batch ID', d.batch_id), optional('Batch spec SHA-256', d.spec_sha256), optional('Target', d.target_id)] : [])
+    ...READERS[entry.kind].ids.map(([key, label]) => optional(label, d[key])),
+    ...(entry.kind === 'redacted_campaign_report' ? [unknown('Target', 'Redacted'), unknown('Seed', 'Redacted')] : [])
   ] });
 }
+const totalsNode = d => sectionNode({ title: 'Recorded Totals', rows: TOTALS.split(' ').map(pair => {
+  const key = pair.split(':')[0];
+  return optional(key.replace('_', ' '), (d.totals || campaignTotals(d))[key]);
+}) });
+function campaignTotals(d) {
+  const count = outcome => d.runs.filter(r => r.outcome === outcome).length;
+  return { executed: d.runs.length, passed: count('pass'), execution_failures: count('execution_failure'),
+    invariant_violations: count('invariant_violation') + count('suspected_vulnerability'),
+    setup_errors: count('setup_error'), findings: d.runs.reduce((n, r) => n + r.findings.length, 0) };
+}
 const VIEWS = {
+  campaign: entry => [totalsNode(entry.data), originalNode(entry)],
+  report: entry => [totalsNode(entry.data), note('A report carries run summaries. Traces stay in its source campaign.'), originalNode(entry)],
+  redacted_campaign_report: entry => [totalsNode(entry.data), note('Quantities, identities and logs were withheld by the producer.'), originalNode(entry)],
   batch(entry) {
     const d = entry.data;
     const v = batchView(d, d.call_names || [], null);
@@ -1622,25 +1711,61 @@ const VIEWS = {
     return [card, ...batchNodes(v)];
   }
 };
+
+/* ---- Library: held in memory, cleared on reload ------------------- */
+const library = new Map();
+const evidenceList = document.getElementById('evidenceList');
 function showEntry(entry) {
-  const identity = identityNode(entry);
-  evidenceView.replaceChildren(identity, ...VIEWS[entry.kind](entry));
+  evidenceView.replaceChildren(identityNode(entry), ...(entry ? VIEWS[entry.kind](entry) : []));
+}
+function summaryText(entry) {
+  const d = entry.data;
+  if (entry.kind === 'batch') return `${d.target_id} · ${d.steps.length} step(s), ${d.findings.length} finding(s)`;
+  const outcomes = {};
+  d.runs.forEach(r => { outcomes[r.outcome] = (outcomes[r.outcome] || 0) + 1; });
+  const counts = Object.entries(outcomes).map(([k, n]) => `${n} ${k}`).join(', ') || 'no runs';
+  return `${d.id || d.campaign_id || d.source_campaign_id || 'ID withheld'} · ${d.target || 'target redacted'} · seed ${d.seed ?? 'redacted'} · ${counts}`;
+}
+function renderLibrary() {
+  evidenceList.replaceChildren();
+  renderList(evidenceList, [...library], ([key, entry]) => {
+    const row = fromHtml(`
+      <div class="finding">
+        <div class="finding-head">${pill(entry.kind, 'purple')}<strong>${esc(entry.name)}</strong>${pill(entry.digest.slice(0, 12), '')}
+          <button type="button" class="chip">Open</button><button type="button" class="chip">Remove</button></div>
+        <div class="finding-msg">${esc(summaryText(entry))}</div>
+      </div>`);
+    const [openButton, removeButton] = row.querySelectorAll('button');
+    openButton.addEventListener('click', () => showEntry(entry));
+    removeButton.addEventListener('click', () => {
+      library.delete(key);
+      evidenceView.replaceChildren();
+      renderLibrary();
+    });
+    return row;
+  });
 }
 function showEvidenceError(message) {
   evidenceError.textContent = message;
   evidenceError.classList.toggle('hidden', !message);
 }
 document.getElementById('evidenceFile').addEventListener('change', async e => {
-  const file = e.target.files[0];
-  if (!file) return;
-  showEvidenceError('');
-  evidenceView.replaceChildren();
-  try {
-    showEntry(await openSource('batch', file));
-  } catch (err) {
-    showEvidenceError(`${file.name}: ${err.message}`);
+  const kind = document.getElementById('evidenceKind').value;
+  const errors = [];
+  let last;
+  for (const file of [...e.target.files]) {
+    try {
+      last = await openSource(kind, file);
+      library.set(`${kind} ${last.digest || last.name}`, last);
+    } catch (err) {
+      errors.push(`${file.name}: ${err.message}`);
+    }
   }
   e.target.value = '';
+  showEvidenceError(errors.join(' | '));
+  renderLibrary();
+  if (last) showEntry(last);
+  else evidenceView.replaceChildren();
 });
 
 form.addEventListener('submit', e => {
