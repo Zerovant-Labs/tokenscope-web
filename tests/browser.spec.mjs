@@ -508,14 +508,15 @@ test('filters ordered campaign runs and keeps unknown counts visible', async ({ 
   await run(page, 0).locator('summary').first().click();
   await expect(value(page, 'Scenario ID')).toHaveText('sc_18483a733e61e886');
   await expect(value(page, 'Applicable verdicts')).toHaveText('Unknown');
-  await expect(value(page, 'Required properties')).toContainText('completeness is unknown');
+  await expect(value(page, 'Completeness')).toHaveText('Unknown');
+  await expect(value(page, 'Satisfaction')).toHaveText('Unknown');
   await expect(value(page, 'Transfer fee')).toHaveText('None configured');
 });
 
 test('shows required property coverage and exact scenario quantities', async ({ page }) => {
   await openSample(page, 'campaign', 'campaign-v1');
   await run(page, 0).locator('summary').first().click();
-  await expect(value(page, 'INV-ACCT-001 (tokenscope-framework/escrow/v1)')).toHaveText('required 1: held 1, violated 0, inapplicable 0, missing 0, unknown 0');
+  await expect(value(page, 'INV-ACCT-001 (tokenscope-framework/escrow/v1)')).toContainText('Complete · Satisfied · required 1: held 1, violated 0');
   await expect(value(page, 'Status').first()).toHaveText('held');
   await openFiles(page, 'campaign', sampleFile('exact-amounts'));
   await run(page, 0).locator('summary').first().click();
@@ -568,7 +569,7 @@ test('keeps a missing trace distinct from an empty one', async ({ page }) => {
   await openFiles(page, 'campaign', artifact('untraced.json', campaign));
   await run(page, 0).locator('summary').first().click();
   await expect(value(page, 'Trace')).toHaveText('missing');
-  await expect(value(page, 'Required properties')).toContainText('completeness is unknown');
+  await expect(value(page, 'Completeness')).toHaveText('Unknown');
   await expect(viewer(page)).not.toContainText('Execution Trace');
 });
 
@@ -608,7 +609,7 @@ test('reports required property status with reasons and missing evidence', async
   await openEvidence(page);
   await openFiles(page, 'campaign_property_catalog', artifact('catalog.json', profiles.catalog));
   await viewer(page).getByText(/^Run 0 ·/).click();
-  await expect(viewer(page)).toContainText('required 3, observed 2, held 1, violated 0, inapplicable 1, missing 1, unknown 0, excluded 0');
+  await expect(viewer(page)).toContainText('required 3: held 1, violated 0, permitted exclusion 0, inapplicable not permitted 1, missing 1, unknown 0 · observed 2');
   await expect(viewer(page)).toContainText('mock precondition unmet');
   await expect(viewer(page)).toContainText('observation_missing · observation missing');
   await viewer(page).getByText(/^Run 1 ·/).click();
@@ -660,4 +661,129 @@ test('warns about expiry and rejects unsupported dispositions', async ({ page })
   overstated.assessment.disposition = 'verified';
   await openFiles(page, 'compatibility_report', reportFile('overstated', overstated));
   await expect(page.locator('#evidenceError')).toContainText('disposition does not follow');
+});
+
+/* ---- V08 G4 and G5 -------------------------------------------------- */
+// The nine artifacts of Master PR #47, rebuilt byte for byte from the F01 samples.
+const sortedJson = v => Array.isArray(v) ? `[${v.map(sortedJson)}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${sortedJson(v[k])}`)}}` : JSON.stringify(v);
+function editedControl(change) {
+  const data = JSON.parse(evidence.samples['campaign-v1'].body);
+  change(data.runs[0].trace.required_property_evidence, data.runs[0].trace);
+  return sortedJson(data);
+}
+const outcome = (status, permitted) => editedControl(ledger => {
+  ledger.properties[0].positions[0].outcome = status;
+  ledger.properties[0].allow_inapplicable = permitted;
+});
+const synthetic = { status: 'inapplicable', reason: 'synthetic' };
+const v08 = [
+  // name, bytes, sha256 prefix, run status, completeness, satisfaction, position line
+  ['held', evidence.samples['campaign-v1'].body, 'ef4ed57281d4d24c', 'held', 'Complete', 'Satisfied', 'step 0: held'],
+  ['violated-position', outcome({ status: 'violated', observed: 'synthetic' }, false), 'e4cc2f9fbe93ecba', 'held', 'Complete', 'Violated', 'step 0: violated (synthetic)'],
+  ['missing-position', outcome({ status: 'missing' }, false), 'd184eda427d8b54e', 'held', 'Incomplete', 'Unknown', 'step 0: missing'],
+  ['unknown-position', outcome({ status: 'unknown', reason: 'synthetic' }, false), 'd980b14b716c7889', 'held', 'Incomplete', 'Unknown', 'step 0: unknown (synthetic)'],
+  ['inapplicable-not-permitted', outcome(synthetic, false), '76e7009de37ec20d', 'held', 'Incomplete', 'Unknown', 'step 0: inapplicable, not permitted (synthetic)'],
+  ['inapplicable-excluded', outcome(synthetic, true), 'c2fc2ce6e4c82a67', 'held', 'Complete', 'Unknown: no applicable position', 'step 0: permitted exclusion (synthetic)'],
+  ['stale-digest', editedControl(ledger => { ledger.observation_sha256 = '0'.repeat(64); }), '89f19dede8d40b29', 'unavailable', 'Unavailable', 'Unavailable', null],
+  ['none-applicable', evidence.samples['exact-amounts'].body, 'b2302e8d50ece0b4', 'untested', 'Unknown', 'Unknown', null],
+  ['unrecorded', evidence.samples.legacy.body, 'b69b2291ab1d8f5a', 'unavailable', 'Unknown', 'Unknown', null],
+];
+
+async function openRun(page, body) {
+  await openEvidence(page);
+  await openFiles(page, 'campaign', artifact('v08.json', body));
+  await run(page, 0).locator('summary').first().click();
+}
+
+for (const [name, body, prefix, status, complete, satisfied, position] of v08) {
+  test(`V08 ${name}: separates binding, completeness and satisfaction`, async ({ page }) => {
+    expect(createHash('sha256').update(body).digest('hex').slice(0, 16)).toBe(prefix);
+    await openRun(page, body);
+    await expect(value(page, 'Status').first()).toHaveText(status);
+    await expect(value(page, 'Completeness')).toHaveText(complete);
+    await expect(value(page, 'Satisfaction')).toHaveText(satisfied);
+    if (position) await expect(viewer(page).getByText(position, { exact: true })).toBeVisible();
+    if (name === 'stale-digest') {
+      await expect(value(page, 'Evidence binding')).toHaveText('Invalid: stale or mismatched observations');
+      await expect(value(page, 'held')).toHaveText('0');
+      await expect(run(page, 0)).not.toContainText(/\bheld\b/);
+    }
+  });
+}
+
+for (const [name, change] of [
+  ['an observation edited after the ledger was recorded', (ledger, trace) => { trace.steps[0].compute_units += 1; }],
+  ['a ledger moved from other observations', (ledger, trace) => { trace.accounts[0].label = 'other'; }],
+  ['changed provenance', (ledger, trace) => { trace.provenance.runtime_dependency_lock_sha256 = 'a'.repeat(64); }],
+]) {
+  test(`withholds verdicts for ${name}`, async ({ page }) => {
+    await openRun(page, editedControl(change));
+    await expect(value(page, 'Evidence binding')).toHaveText('Invalid: stale or mismatched observations');
+    await expect(value(page, 'Status').first()).toHaveText('unavailable');
+    await expect(run(page, 0)).not.toContainText(/step 0: held|Satisfied/);
+  });
+}
+
+test('verifies the binding when observations use fields outside the escrow control', async ({ page }) => {
+  // Fields the digest ignores must not break it; fields it cannot reproduce must not pass.
+  await openRun(page, editedControl(ledger => { ledger.unrecorded_note = 'ignored'; }));
+  await expect(value(page, 'Evidence binding')).toHaveText('Verified: the observation digest matches');
+  await openRun(page, editedControl((ledger, trace) => {
+    trace.steps[0].observation = { state_deltas: [{ var_name: 'v', contract: 'c', before: 1.5, after: 2 }] };
+  }));
+  await expect(value(page, 'Evidence binding')).toHaveText('Unavailable: the binding cannot be checked');
+  await expect(value(page, 'Status').first()).toHaveText('unavailable');
+});
+
+test('counts completeness and satisfaction separately across a campaign', async ({ page }) => {
+  await openRun(page, v08[1][1]);
+  await expect(value(page, 'complete')).toHaveText('1');
+  await expect(value(page, 'violated').first()).toHaveText('1');
+  await expect(value(page, 'satisfied')).toHaveText('0');
+});
+
+test('WEB10: separates catalog completeness and rejects inconsistent catalogs', async ({ page }) => {
+  await openEvidence(page);
+  await openFiles(page, 'campaign_property_catalog', artifact('catalog.json', profiles.catalog));
+  await viewer(page).getByText(/^Run 0 ·/).click();
+  await expect(viewer(page)).toContainText('Completeness: Incomplete · Satisfaction: Unknown');
+  await expect(viewer(page)).toContainText('permitted exclusion 0, inapplicable not permitted 1, missing 1');
+  await expect(viewer(page)).toContainText('cannot recompute their digest');
+  for (const [change, message] of [
+    [c => { c.runs[0].properties.value[0].positions[1].excluded = true; }, 'exclusion is not permitted'],
+    [c => { c.runs[0].properties.value[0].positions[0].outcome = { status: 'violated' }; }, 'counts disagree with its positions'],
+    [c => { c.runs[0].evidence_gap = 'observation_digest_mismatch'; }, 'despite observation_digest_mismatch'],
+  ]) {
+    const broken = structuredClone(profiles.catalog);
+    change(broken);
+    await openFiles(page, 'campaign_property_catalog', artifact('broken.json', broken));
+    await expect(page.locator('#evidenceError')).toContainText(message);
+  }
+});
+
+function reportWithCatalog(status) {
+  const report = structuredClone(profiles.reports.verified);
+  const required = report.profile.required_properties[0];
+  const catalog = structuredClone(profiles.catalog);
+  const counts = { required: 1, observed: 1, held: 0, violated: 0, inapplicable: 0, missing: 0, unknown: 0, excluded: 0 };
+  counts[status] = 1;
+  catalog.runs = [{ ...catalog.runs[0], scenario_id: report.profile.scope.scenario_ids[0],
+    properties: { state: 'observed', value: [{ property: required.property, allow_inapplicable: false, counts,
+      positions: [{ step_index: required.positions[0], applicability: 'applicable', outcome: { status }, observation: { state: 'observed' }, excluded: false }] }] } }];
+  report.catalog = catalog;
+  return report;
+}
+
+test('WEB11: rejects a satisfied report that its catalog does not support', async ({ page }) => {
+  await openEvidence(page);
+  await openFiles(page, 'compatibility_report', artifact('supported.json', reportWithCatalog('held')));
+  await expect(value(page, 'Disposition')).toHaveText('verified');
+  await expect(viewer(page)).toContainText('Required Property Status');
+  for (const status of ['violated', 'missing', 'unknown', 'inapplicable']) {
+    await openFiles(page, 'compatibility_report', artifact(`${status}.json`, reportWithCatalog(status)));
+    await expect(page.locator('#evidenceError')).toContainText(`${status}.json: Invalid artifact: the property catalog does not support`);
+  }
+  await openFiles(page, 'compatibility_report', artifact('bare.json', profiles.reports.verified));
+  await expect(viewer(page)).toContainText('cannot check the disposition against property evidence');
 });
