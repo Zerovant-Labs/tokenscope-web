@@ -44,14 +44,15 @@ For history, the page was extracted against the
 
 The provider is a local tool. By default it has no authentication, allows any
 origin and serves the execution route. The
-[service boundary](https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/decisions/service-boundary.md)
-keeps `POST /api/sbf-run` off any listener an untrusted caller can reach; owner
-acceptance of that decision is pending. An operator can set the optional
-[access policy](https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/operations/service-access.md),
+[service boundary](https://github.com/Zerovant-Labs/tokenscope/blob/94804eef984f7baf368bd83e8c03bfdcd9d8d437/docs/decisions/service-boundary.md)
+keeps `POST /api/sbf-run` off any listener an untrusted caller can reach. An
+operator can set the optional
+[access policy](https://github.com/Zerovant-Labs/tokenscope/blob/94804eef984f7baf368bd83e8c03bfdcd9d8d437/docs/operations/service-access.md),
 which adds `401`, `403` and `429` denials without changing request or response
 shapes. The embedded page holds no token, so with a token set its own API calls
 receive `401`. The page shows the returned error. It does not authenticate
-users or separate tenants.
+users or separate tenants. The [deployment policy](deployment.md) covers what
+may be served and how to verify it.
 
 ## Consumer fixture adapters
 
