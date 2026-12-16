@@ -492,5 +492,37 @@
       },
       "rpc_errors": []
     }
+  },
+  "failures": {
+    "unauthorized": {
+      "status": 401,
+      "body": {
+        "error": "authentication required"
+      }
+    },
+    "originDenied": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "executionDisabled": {
+      "status": 403,
+      "body": {
+        "error": "execution is disabled by deployment policy"
+      }
+    },
+    "rateLimited": {
+      "status": 429,
+      "body": {
+        "error": "rate limit exceeded"
+      }
+    },
+    "serverError": {
+      "status": 500,
+      "body": {
+        "error": "report serialization failed"
+      }
+    }
   }
 }
