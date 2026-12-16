@@ -248,6 +248,9 @@ label.check {
 
 .results-wrap { margin-top: 20px; }
 .hidden { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+label.tab-btn { position: relative; }
+label.tab-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .pill {
 	display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
@@ -521,7 +524,7 @@ footer {
 						<div class="controls-row" style="margin-top:0;margin-bottom:8px">
 							<span class="muted" style="font-family:var(--mono);font-size:0.8rem">Optional Anchor 0.30+ IDL JSON override (for programs without an on-chain IDL):</span>
 							<div style="display:flex;gap:8px;align-items:center">
-								<label class="tab-btn" style="padding:4px 10px;font-size:0.78rem">Load .json <input id="idlFileInput" type="file" accept=".json,application/json" style="display:none" /></label>
+								<label class="tab-btn" style="padding:4px 10px;font-size:0.78rem">Load .json <input id="idlFileInput" class="sr-only" type="file" accept=".json,application/json" /></label>
 								<button type="button" class="tab-btn" id="clearIdlBtn" style="padding:4px 10px;font-size:0.78rem">Clear</button>
 							</div>
 						</div>
@@ -536,7 +539,7 @@ footer {
 							<button type="button" class="tab-btn spec-preset" data-preset="escrow_vuln">Devnet Escrow Bug (1000-&gt;980)</button>
 							<button type="button" class="tab-btn spec-preset" data-preset="escrow_corr">Devnet Escrow Fixed (980==980)</button>
 							<button type="button" class="tab-btn spec-preset" data-preset="orca_bundle">Orca Mainnet Position Bundle</button>
-							<label class="tab-btn" style="padding:5px 11px;font-size:0.8rem">Upload .json <input id="specFileInput" type="file" accept=".json,application/json" style="display:none" /></label>
+							<label class="tab-btn" style="padding:5px 11px;font-size:0.8rem">Upload .json <input id="specFileInput" class="sr-only" type="file" accept=".json,application/json" /></label>
 						</div>
 						<div style="display:flex;gap:10px;align-items:center">
 							<select id="specClusterSel" aria-label="Spec Cluster">
@@ -552,6 +555,7 @@ footer {
 					<div class="muted" style="margin-top:8px;font-family:var(--mono);font-size:0.78rem">Executes multi-step <code>GenericBatchSpec</code> JSON via <code>POST /api/sbf-run</code> in Mollusk SVM (fetches live bytecode by <code>config.program_id</code>, computes byte-level <code>value_flows</code>, <code>state_deltas</code>, <code>checks</code> &amp; SARIF 2.1.0).</div>
 				</form>
 
+				<div id="announcer" class="sr-only" role="status"></div>
 				<div id="loadingBox" class="loading">
 					<div class="spinner"></div>
 					<div>
@@ -1208,7 +1212,56 @@ function formatPlainText(r) {
 	return lines.join('\n');
 }
 
+/* ---- Request lifecycle --------------------------------------------
+	 Scans and batches share one result panel, so only the newest request may
+	 write to it. Each has a deadline, and its progress is announced. */
+const DEADLINE_MS = 3 * 60 * 1000;
+const announcer = document.getElementById('announcer');
+const announce = text => { announcer.textContent = text.replace(/\s+/g, ' ').trim(); };
+let pending = null;
+
+function supersede() {
+	if (pending) pending.abort();
+	pending = null;
+	scanBtn.disabled = specRunBtn.disabled = false;
+	loadingBox.classList.remove('show');
+}
+
+// send(signal) resolves to the function that renders its response.
+async function runRequest(button, send) {
+	const request = pending = new AbortController();
+	let timedOut = false;
+	const timer = setTimeout(() => { timedOut = true; request.abort(); }, DEADLINE_MS);
+	button.disabled = true;
+	loadingBox.classList.add('show');
+	resultsWrap.classList.add('hidden');
+	lastSarif = null;
+	sarifTabBtn.classList.add('hidden');
+	downloadSarifBtn.classList.add('hidden');
+	setActiveResultTab('visual');
+	announce('Request sent. Waiting for the server.');
+	try {
+		const render = await send(request.signal);
+		if (pending !== request) return;
+		render();
+		announce(`Result ready. ${bannerEl.querySelector('strong').textContent}`);
+	} catch (err) {
+		if (pending !== request) return;
+		const message = timedOut ? 'No answer after 3 minutes. The server may still be working; you can try again.'
+			: err.message || String(err);
+		showErrorBanner(message, err.raw || message);
+	} finally {
+		clearTimeout(timer);
+		if (pending === request) {
+			pending = null;
+			button.disabled = false;
+			loadingBox.classList.remove('show');
+		}
+	}
+}
+
 async function runScan(rawInput, clusterVal, profileFlag) {
+	supersede();
 	const idlText = customIdlInput.value.trim();
 	let parsedIdl = null;
 	if (idlText) {
@@ -1220,39 +1273,30 @@ async function runScan(rawInput, clusterVal, profileFlag) {
 		}
 	}
 
-	scanBtn.disabled = true;
-	loadingBox.classList.add('show');
-	resultsWrap.classList.add('hidden');
-	lastSarif = null;
-	sarifTabBtn.classList.add('hidden');
-	downloadSarifBtn.classList.add('hidden');
-	setActiveResultTab('visual');
-	try {
+	await runRequest(scanBtn, async signal => {
 		let data;
 		if (parsedIdl) {
 			data = await requestJson('/api/scan', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: toJson({ input: rawInput, cluster: clusterVal || null, profile_only: !!profileFlag, idl: parsedIdl }, 0)
+				body: toJson({ input: rawInput, cluster: clusterVal || null, profile_only: !!profileFlag, idl: parsedIdl }, 0),
+				signal
 			});
 		} else {
 			const q = new URLSearchParams();
 			q.set('input', rawInput);
 			if (clusterVal) q.set('cluster', clusterVal);
 			if (profileFlag) q.set('profile_only', 'true');
-			data = await requestJson(`/api/scan?${q.toString()}`);
+			data = await requestJson(`/api/scan?${q.toString()}`, { signal });
 		}
-		renderReport(data);
-		const share = new URL(window.location.href);
-		share.searchParams.set('input', rawInput);
-		if (clusterVal) share.searchParams.set('cluster', clusterVal); else share.searchParams.delete('cluster');
-		window.history.replaceState(null, '', share.toString());
-	} catch (err) {
-		showErrorBanner(err.message || String(err), err.raw || String(err));
-	} finally {
-		scanBtn.disabled = false;
-		loadingBox.classList.remove('show');
-	}
+		return () => {
+			renderReport(data);
+			const share = new URL(window.location.href);
+			share.searchParams.set('input', rawInput);
+			if (clusterVal) share.searchParams.set('cluster', clusterVal); else share.searchParams.delete('cluster');
+			window.history.replaceState(null, '', share.toString());
+		};
+	});
 }
 
 function showErrorBanner(msg, raw) {
@@ -1263,9 +1307,11 @@ function showErrorBanner(msg, raw) {
 	tabVisual.replaceChildren();
 	setRawViews({ json: () => raw, text: () => raw });
 	resultsWrap.classList.remove('hidden');
+	announce(`Error. ${msg}`);
 }
 
 async function runBatchSpec(rawSpecText, clusterOverride) {
+	supersede();
 	let specObj;
 	try {
 		specObj = parseJson(rawSpecText);
@@ -1275,25 +1321,17 @@ async function runBatchSpec(rawSpecText, clusterOverride) {
 		return;
 	}
 	if (clusterOverride) specObj.cluster = clusterOverride;
-	specRunBtn.disabled = true;
-	loadingBox.classList.add('show');
-	resultsWrap.classList.add('hidden');
-	setActiveResultTab('visual');
-	try {
+	await runRequest(specRunBtn, async signal => {
 		const data = await requestJson('/api/sbf-run', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: toJson(specObj, 0)
+			body: toJson(specObj, 0),
+			signal
 		});
-		renderBatch(Object.assign(
+		return () => renderBatch(Object.assign(
 			batchView(data.output || {}, (specObj.calls || []).map(c => c && c.fn_name), specObj.checks || []),
 			{ cluster: data.cluster, programId: data.program_id, sarif: data.sarif || {} }));
-	} catch (err) {
-		showErrorBanner(err.message || String(err), err.raw || String(err));
-	} finally {
-		specRunBtn.disabled = false;
-		loadingBox.classList.remove('show');
-	}
+	});
 }
 
 /* ---- Batch view model and components ------------------------------ */
