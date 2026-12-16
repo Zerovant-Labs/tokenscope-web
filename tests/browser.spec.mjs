@@ -60,8 +60,8 @@ test('serves the generated page and exposes the initial scanner on mobile', asyn
     expect(response.headers()['content-type']).toContain('text/html');
     expect(await response.body()).toEqual(pageAsset);
   }
-  await expect(page).toHaveTitle('TokenScope Scanner — SVM Security Studio');
-  await expect(page.getByRole('heading', { name: 'Audit Any Program Live' })).toBeVisible();
+  await expect(page).toHaveTitle('TokenScope — Evidence-based testing for Solana programs');
+  await expect(page.getByRole('heading', { name: 'Program scanner' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Cluster', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Scan Program' })).toBeEnabled();
   await expect(page.locator('#resultsWrap')).toBeHidden();
@@ -214,4 +214,81 @@ test('delivers exact integer digits to the page', async ({ page }) => {
   const text = await page.evaluate(async () => (await fetch('/api/sbf-run', { method: 'POST' })).text());
   expect(text).toBe(fixtures.exactBatchBody);
   expect(text).toContain('18446744073709551615');
+});
+
+test('separates available capabilities from planned services', async ({ page }) => {
+  await page.goto('/');
+  const available = page.locator('#availableServices article');
+  const planned = page.locator('#plannedServices article');
+  await expect(available).toHaveCount(5);
+  await expect(planned).toHaveCount(4);
+  for (const tile of await available.all()) await expect(tile.getByText('Available', { exact: true })).toBeVisible();
+  for (const tile of await planned.all()) {
+    await expect(tile.getByText('Planned', { exact: true })).toBeVisible();
+    await expect(tile.getByText('Available', { exact: true })).toHaveCount(0);
+  }
+  await expect(page.locator('#plannedServices a, #plannedServices button')).toHaveCount(0);
+});
+
+test('backs every headline figure with a source and offers a public contact', async ({ page }) => {
+  await page.goto('/');
+  const figures = page.locator('.facts li');
+  await expect(figures).toHaveCount(4);
+  for (const figure of await figures.all()) {
+    await expect(figure.getByRole('link')).toHaveAttribute('href', /^https:\/\/github\.com\/Zerovant-Labs\//);
+  }
+  await expect(page.getByRole('link', { name: 'Open a project issue' }))
+    .toHaveAttribute('href', 'https://github.com/Zerovant-Labs/tokenscope/issues');
+  await expect(page.locator('body')).not.toContainText(/CAUGHT|SCORE 75|any program/i);
+});
+
+test('loads without a splash, canvas or running animation', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.locator('canvas')).toHaveCount(0);
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
+test('renders a large batch incrementally', async ({ page }) => {
+  const steps = Array.from({ length: 400 }, () => ({ status: 'ok', compute_units: 1, logs: ['log line'] }));
+  await runBatch(page, { ...fixtures.sparseBatch, output: { target_id: 'large', steps, findings: [] } });
+  const cards = page.locator('#tabVisual .card').filter({ hasText: 'SVM Runtime Logs' });
+  await expect(cards).toHaveCount(25);
+  await expect(page.locator('#tabVisual pre')).toHaveCount(0);
+  for (const pane of ['#tabJson', '#tabText', '#tabSarif']) await expect(page.locator(pane)).toBeEmpty();
+  await page.getByRole('button', { name: 'Show 25 more (375 not shown)' }).click();
+  await expect(cards).toHaveCount(50);
+  await cards.first().getByText('SVM Runtime Logs (1)').click();
+  await expect(cards.first().locator('pre')).toHaveText('log line');
+  await page.getByRole('button', { name: 'Plain Text' }).click();
+  await expect(page.locator('#tabText')).toContainText('step 399 ');
+});
+
+test('keeps exact integers on screen, in exports and in requests', async ({ page }) => {
+  await runBatch(page, fixtures.exactBatchBody);
+  const visual = page.locator('#tabVisual');
+  await expect(visual).toContainText('18446744073709551615 -> 9007199254740993');
+  await expect(visual).toContainText('-18437736874454810622');
+  await expect(visual).toContainText('escrow.recorded: 9007199254740993 -> 18446744073709551615');
+  await page.getByRole('button', { name: 'JSON Report' }).click();
+  await expect(page.locator('#tabJson')).toContainText('"before": 18446744073709551615');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download .sarif' }).click();
+  expect(await readFile(await (await pending).path(), 'utf8')).toContain('"total": 18446744073709551615');
+
+  const spec = '{"config":{"program_id":"11111111111111111111111111111111","amount":18446744073709551615},"calls":[],"checks":[]}';
+  await page.getByRole('textbox', { name: 'GenericBatchSpec JSON' }).fill(spec);
+  const request = page.waitForRequest('**/api/sbf-run');
+  await page.getByRole('button', { name: 'Run Spec in SVM' }).click();
+  expect((await request).postData()).toBe(spec);
+});
+
+test('reports a non-JSON provider failure', async ({ page }) => {
+  await serveScan(page, '<html>bad gateway</html>', 502);
+  await page.goto('/');
+  await page.locator('#inputBox').fill(fixtures.scan.input);
+  await page.getByRole('button', { name: 'Scan Program' }).click();
+  await expect(page.locator('#banner')).toContainText('HTTP 502: the response was not JSON');
+  await expect(page.getByRole('button', { name: 'Scan Program' })).toBeEnabled();
 });
