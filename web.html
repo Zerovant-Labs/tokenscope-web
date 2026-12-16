@@ -443,7 +443,7 @@ footer {
 					</article>
 					<article class="tile">
 						<h4>Saved evidence viewer</h4>
-						<p>Reads saved campaign, report, redacted report and batch files in this browser tab. Nothing is uploaded or run.</p>
+						<p>Reads saved campaigns, reports, batches, report exports and evidence packages in this browser tab, with checksums and downloads. Nothing is uploaded or run.</p>
 						<div class="tags"><span class="pill green">Available</span><span class="pill blue">Web</span></div>
 					</article>
 					<article class="tile">
@@ -596,9 +596,19 @@ footer {
 							<option value="issuer_policy_profile">Issuer policy profile</option>
 							<option value="campaign_property_catalog">Property catalog</option>
 							<option value="compatibility_report">Compatibility report</option>
+							<option value="trace">Execution trace</option>
+							<option value="text_report">Text report</option>
+							<option value="markdown_report">Markdown report</option>
+							<option value="junit_report">JUnit XML</option>
+							<option value="sarif">SARIF 2.1.0</option>
+							<option value="portable_evidence">Portable evidence package</option>
 						</select>
 					</label>
-					<label class="tab-btn">Open saved files <input id="evidenceFile" type="file" multiple accept=".json,application/json"></label>
+					<label class="tab-btn">Open saved files <input id="evidenceFile" type="file" multiple accept=".json,.sarif,.xml,.txt,.md"></label>
+				</div>
+				<div class="controls-row">
+					<input id="expectedDigest" type="text" aria-label="Expected SHA-256" placeholder="Expected SHA-256 (required for packages)" autocomplete="off" spellcheck="false">
+					<label class="check"><input id="privateAccess" type="checkbox"> I am authorized to open private evidence</label>
 				</div>
 				<div id="evidenceError" class="muted hidden" role="alert" style="margin-top:12px;color:var(--red)"></div>
 				<div id="evidenceList" class="items" style="margin-top:12px"></div>
@@ -1661,7 +1671,68 @@ function catalogSupports(profile, catalog) {
 
 // tagged: the document must declare this kind. legacy: may omit its version.
 // ids: identity fields shown for the kind.
+const MEMBER_KINDS = ['campaign', 'trace', 'report', 'redacted_campaign_report', 'batch'];
+const plainText = text => { need(!text.includes('\0'), 'not a text document'); return {}; };
 const READERS = {
+	trace: {
+		ids: [['scenario_id', 'Scenario ID'], ['target', 'Target']],
+		check(d) {
+			check(d, 'scenario_id:s target:s', 'trace');
+			checkTrace(d, 'trace');
+		}
+	},
+	text_report: { parse: plainText },
+	markdown_report: { parse: plainText },
+	junit_report: {
+		parse(text) {
+			need(!/<!DOCTYPE|<!ENTITY/i.test(text), 'document type declarations are not accepted');
+			const doc = new DOMParser().parseFromString(text, 'application/xml');
+			need(!doc.getElementsByTagName('parsererror').length, 'not well-formed XML');
+			const root = doc.documentElement;
+			need(/^testsuites?$/.test(root.tagName), 'not a JUnit document');
+			const suites = root.tagName === 'testsuite' ? [root] : [...root.getElementsByTagName('testsuite')];
+			return { suites: suites.map(x => ['name', 'tests', 'failures', 'errors', 'skipped'].map(a => `${a} ${x.getAttribute(a) ?? 'not recorded'}`).join(' · ')) };
+		}
+	},
+	sarif: {
+		unversioned: true,
+		check(d) {
+			need(d.version === '2.1.0', 'not a SARIF 2.1.0 document');
+			check(d, 'runs:a', 'sarif');
+			each(d.runs, 'tool:o results:a?', 'runs');
+			d.runs.forEach((run, i) => each(run.results, 'message:o', `runs[${i}].results`));
+		}
+	},
+	// PROVENANCE-1: the archive digest is checked before any member is read.
+	portable_evidence: {
+		tagged: true,
+		trusted: true,
+		ids: [['audience', 'Audience']],
+		check(d) {
+			check(d, 'audience:s entries:a', 'package');
+			need(d.audience === 'private' || d.audience === 'shareable', 'unknown package audience');
+			need(d.audience !== 'private' || document.getElementById('privateAccess').checked,
+				'this package is private: confirm that you are authorized to open private evidence');
+			need(d.entries.length > 0 && d.entries.length <= 64, 'a package has 1 to 64 members');
+			const names = new Set();
+			d.entries.forEach((e, i) => {
+				check(e, 'name:s kind:s redaction:s byte_count:u sha256:s source_json:s', `entries[${i}]`);
+				need(/^[A-Za-z0-9][\w.-]{0,95}$/.test(e.name) && !names.has(e.name.toLowerCase()), 'invalid or duplicate member name');
+				names.add(e.name.toLowerCase());
+				need(MEMBER_KINDS.includes(e.kind), `entries[${i}].kind is not a saved source kind`);
+				const redacted = e.kind === 'redacted_campaign_report';
+				need(e.redaction === (redacted ? 'redacted' : 'source_as_saved') && (d.audience !== 'shareable' || redacted),
+					'member redaction conflicts with its kind or the package audience');
+			});
+		},
+		async verify(d) {
+			for (const e of d.entries) {
+				const bytes = new TextEncoder().encode(e.source_json);
+				need(bytes.length === Number(e.byte_count) && await digestOf(bytes) === e.sha256, `member ${e.name} does not match its manifest`);
+				e.entry = await readBytes(e.kind, bytes, e.name, e.sha256);
+			}
+		}
+	},
 	compatibility_report: {
 		unversioned: true,
 		ids: [['profile_sha256', 'Profile SHA-256'], ['issuer_policy_profile_sha256', 'Issuer policy profile SHA-256'], ['evidence_sha256', 'Evidence SHA-256']],
@@ -1774,40 +1845,94 @@ function readSource(kind, data) {
 	reader.check(data);
 }
 
-async function openSource(kind, file) {
-	need(file.size <= MAX_SOURCE, 'the file exceeds the 32 MiB limit');
-	const bytes = await file.arrayBuffer();
-	let text, data;
-	try {
-		text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-		data = parseJson(text);
-	} catch (_) { need(false, 'not valid UTF-8 JSON'); }
-	readSource(kind, data);
-	if (READERS[kind].verify) await READERS[kind].verify(data);
-	return { kind, data, text, digest: await digestOf(bytes), name: file.name };
-}
 async function digestOf(bytes) {
 	if (!crypto.subtle) return '';
 	return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
 }
+async function readBytes(kind, bytes, name, expected) {
+	const reader = READERS[kind];
+	const digest = await digestOf(bytes);
+	if (reader.trusted) need(expected, 'enter the trusted SHA-256 recorded for this package');
+	need(!expected || digest === expected, digest ? 'the file does not match the expected SHA-256'
+		: 'the SHA-256 cannot be checked outside a secure context');
+	let text, data;
+	try {
+		text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+		if (!reader.parse) data = parseJson(text);
+	} catch (_) { need(false, 'not valid UTF-8 JSON'); }
+	if (reader.parse) data = reader.parse(text);
+	else readSource(kind, data);
+	if (reader.verify) await reader.verify(data);
+	return { kind, data, text, digest, name, bytes, checked: !!expected };
+}
+async function openSource(kind, file, expected) {
+	need(file.size <= MAX_SOURCE, 'the file exceeds the 32 MiB limit');
+	return readBytes(kind, new Uint8Array(await file.arrayBuffer()), file.name, expected);
+}
+function saveFile(bytes, name) {
+	const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = name.replace(/[^\w.-]+/g, '_');
+	a.click();
+	URL.revokeObjectURL(url);
+}
+function actionButton(label, run) {
+	const button = fromHtml(`<button type="button" class="chip">${esc(label)}</button>`);
+	button.addEventListener('click', run);
+	return button;
+}
 
 const evidenceView = document.getElementById('evidenceView');
 const evidenceError = document.getElementById('evidenceError');
-const originalNode = entry => lazyDetails('Original JSON', body => {
+const originalNode = entry => lazyDetails(READERS[entry.kind].parse ? 'Original file' : 'Original JSON', body => {
 	const pre = fromHtml('<pre class="raw"></pre>');
 	pre.textContent = entry.text;
 	body.append(pre);
 });
+function redactionRow(entry) {
+	const label = 'Redaction';
+	if (entry.kind === 'redacted_campaign_report') return observed(label, 'Redacted by the producer');
+	if (entry.kind === 'portable_evidence') return observed(label, entry.data.audience === 'shareable'
+		? 'Every member is a redacted report' : 'Private: members can hold unredacted sources');
+	if (MEMBER_KINDS.includes(entry.kind)) return observed(label, 'Source as saved, not redacted');
+	return unknown(label, 'Not recorded by this format; treat it as private');
+}
 function identityNode(entry) {
 	const d = entry.data;
-	return sectionNode({ title: 'Artifact Identity', rows: [
+	const version = d.schema_version !== undefined ? [observed('Schema version', d.schema_version)]
+		: entry.kind === 'batch' ? [unknown('Schema version', 'Unknown: legacy unversioned result')] : [];
+	const card = sectionNode({ title: 'Artifact Identity', rows: [
 		observed('File', entry.name),
 		observed('Kind', entry.kind),
-		optional('Schema version', d.schema_version, 'Unknown: legacy unversioned result'),
+		...version,
 		entry.digest ? observed('SHA-256 of file bytes', entry.digest) : unknown('SHA-256 of file bytes', 'Unavailable: this page is not in a secure context'),
-		...READERS[entry.kind].ids.map(([key, label]) => optional(label, d[key])),
+		entry.checked ? observed('Checksum check', 'Matches the expected SHA-256') : unknown('Checksum check', 'Not compared with a trusted receipt'),
+		redactionRow(entry),
+		...(READERS[entry.kind].ids || []).map(([key, label]) => optional(label, d[key])),
 		...(entry.kind === 'redacted_campaign_report' ? [unknown('Target', 'Redacted'), unknown('Seed', 'Redacted')] : [])
 	] });
+	card.append(actionButton('Download original', () => saveFile(entry.bytes, entry.name)));
+	return card;
+}
+function textNodes(entry) {
+	const card = cardNode('Report Text');
+	const pre = fromHtml('<pre class="raw"></pre>');
+	pre.textContent = entry.text.slice(0, 20000);
+	card.append(pre);
+	if (entry.text.length > 20000) card.append(note('Showing the first 20000 characters. Open the original file for the rest.'));
+	return [card, originalNode(entry)];
+}
+function packageNode(d) {
+	const card = cardNode('Package Members', note('Every member matched its manifest and was validated. Members are read in this tab; none is extracted or run.'));
+	group(card, 'Members', d.entries, e => {
+		const row = fromHtml(`<div class="finding"><div class="finding-head">${pill(e.kind, 'purple')}<strong>${esc(e.name)}</strong>${pill(e.redaction, '')}</div><div class="finding-msg">${esc(`${e.byte_count} bytes · sha256 ${e.sha256}`)}</div></div>`);
+		row.firstElementChild.append(
+			actionButton('Open', () => { library.set(`${e.kind} ${e.sha256}`, e.entry); renderLibrary(); showEntry(e.entry); }),
+			actionButton('Download', () => saveFile(e.entry.bytes, e.name)));
+		return row;
+	});
+	return card;
 }
 const totalsNode = d => sectionNode({ title: 'Recorded Totals', rows: TOTALS.split(' ').map(pair => {
 	const key = pair.split(':')[0];
@@ -2224,6 +2349,22 @@ function reportNodes(d) {
 }
 
 const VIEWS = {
+	trace: entry => [...traceNodes(entry.data), originalNode(entry)],
+	text_report: textNodes,
+	markdown_report: textNodes,
+	junit_report(entry) {
+		const card = cardNode('JUnit Suites', note('Counts are as recorded in the file.'));
+		group(card, 'Suites', entry.data.suites, x => fromHtml(`<div class="finding-msg">${esc(x)}</div>`));
+		return [card, originalNode(entry)];
+	},
+	sarif(entry) {
+		const results = entry.data.runs.flatMap(run => run.results || []);
+		const card = cardNode(`SARIF Results (${results.length})`, note('An empty result list does not show that every check ran.'));
+		group(card, 'Results', results, x => fromHtml(
+			`<div class="finding-msg">${esc(`${x.level ?? 'level not recorded'} ${x.ruleId ?? 'rule not recorded'}: ${x.message.text ?? ''}`)}</div>`));
+		return [card, originalNode(entry)];
+	},
+	portable_evidence: entry => [packageNode(entry.data), originalNode(entry)],
 	compatibility_report: entry => [...reportNodes(entry.data), originalNode(entry)],
 	compatibility_profile: entry => [declarationNode(entry.data), note('A declaration states what to assess. It is not a result.'), originalNode(entry)],
 	issuer_policy_profile: entry => [declarationNode(entry.data), originalNode(entry)],
@@ -2250,6 +2391,10 @@ function showEntry(entry) {
 }
 function summaryText(entry) {
 	const d = entry.data;
+	if (READERS[entry.kind].parse) return `${entry.bytes.length} bytes`;
+	if (entry.kind === 'sarif') return `${d.runs.length} run(s)`;
+	if (entry.kind === 'portable_evidence') return `${d.audience} · ${d.entries.length} member(s)`;
+	if (entry.kind === 'trace') return `${d.scenario_id} · ${d.target} · ${d.steps.length} step(s)`;
 	if (entry.kind === 'compatibility_report') return `${d.assessment.disposition} · ${d.profile.profile.id}@${d.profile.profile.version} · ${d.profile.target.target_id}`;
 	if (d.profile) return `${d.profile.id}@${d.profile.version}`;
 	if (entry.kind === 'campaign_property_catalog') return `${d.campaign_id} · ${d.target} · ${d.runs.length} run(s)`;
@@ -2290,7 +2435,7 @@ document.getElementById('evidenceFile').addEventListener('change', async e => {
 	let last;
 	for (const file of [...e.target.files]) {
 		try {
-			last = await openSource(kind, file);
+			last = await openSource(kind, file, document.getElementById('expectedDigest').value.trim().toLowerCase());
 			library.set(`${kind} ${last.digest || last.name}`, last);
 		} catch (err) {
 			errors.push(`${file.name}: ${err.message}`);

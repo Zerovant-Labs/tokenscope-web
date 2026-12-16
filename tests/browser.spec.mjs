@@ -787,3 +787,86 @@ test('WEB11: rejects a satisfied report that its catalog does not support', asyn
   await openFiles(page, 'compatibility_report', artifact('bare.json', profiles.reports.verified));
   await expect(viewer(page)).toContainText('cannot check the disposition against property evidence');
 });
+
+const sha = body => createHash('sha256').update(body).digest('hex');
+const downloaded = async (page, name) => {
+  const pending = page.waitForEvent('download');
+  await viewer(page).getByRole('button', { name }).first().click();
+  return readFile(await (await pending).path(), 'utf8');
+};
+const exportsByKind = {
+  text_report: ['report.txt', 'campaign cp_1 <img src=x onerror="window.__injected=1">\n'],
+  markdown_report: ['report.md', '# Report\r\n[link](javascript:alert(1)) <script>window.__injected=1</script>\r\n'],
+  junit_report: ['junit.xml', '<?xml version="1.0"?><testsuites><testsuite name="t" tests="3" failures="1" errors="0" skipped="1"/></testsuites>'],
+  sarif: ['report.sarif', '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"TokenScope"}},"results":[{"ruleId":"INV-ACCT-001","level":"error","message":{"text":"mock result"}}]}]}'],
+};
+
+test('reads saved report exports as text and downloads the original bytes', async ({ page }) => {
+  const requests = await openEvidence(page);
+  for (const [kind, [name, body]] of Object.entries(exportsByKind)) {
+    await openFiles(page, kind, artifact(name, body));
+    await expect(value(page, 'SHA-256 of file bytes')).toHaveText(sha(body));
+    await expect(value(page, 'Redaction')).toContainText('treat it as private');
+    await expect(value(page, 'Checksum check')).toContainText('Not compared');
+    expect(await downloaded(page, 'Download original')).toBe(body);
+  }
+  await expect(viewer(page)).toContainText('error INV-ACCT-001: mock result');
+  await openFiles(page, 'junit_report', artifact('junit.xml', exportsByKind.junit_report[1]));
+  await expect(viewer(page)).toContainText('name t · tests 3 · failures 1 · errors 0 · skipped 1');
+  await openFiles(page, 'markdown_report', artifact('report.md', exportsByKind.markdown_report[1]));
+  await expect(viewer(page).locator('pre').first()).toContainText('<script>');
+  await expect(viewer(page).locator('a, img, script')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__injected)).toBeUndefined();
+  await openFiles(page, 'junit_report', artifact('dtd.xml', '<!DOCTYPE x [<!ENTITY a "b">]><testsuites/>'));
+  await expect(page.locator('#evidenceError')).toContainText('document type declarations are not accepted');
+  expect(requests.filter(url => !url.startsWith('blob:'))).toEqual([]);
+});
+
+function evidencePackage(audience, names, change = () => {}) {
+  const entries = names.map(name => {
+    const { kind, body } = evidence.samples[name];
+    return { name: `${name}.json`, kind, redaction: kind === 'redacted_campaign_report' ? 'redacted' : 'source_as_saved',
+      byte_count: Buffer.byteLength(body), sha256: sha(body), source_json: body };
+  });
+  const data = { kind: 'portable_evidence', schema_version: 1, audience, entries };
+  change(data);
+  const body = JSON.stringify(data);
+  return { body, digest: sha(body), file: artifact('package.json', body) };
+}
+
+test('opens a portable package only with its trusted digest and private access', async ({ page }) => {
+  await openEvidence(page);
+  const pack = evidencePackage('private', ['campaign-v1', 'missing']);
+  const error = page.locator('#evidenceError');
+  await openFiles(page, 'portable_evidence', pack.file);
+  await expect(error).toContainText('enter the trusted SHA-256');
+  await page.getByLabel('Expected SHA-256').fill('0'.repeat(64));
+  await openFiles(page, 'portable_evidence', pack.file);
+  await expect(error).toContainText('does not match the expected SHA-256');
+  await page.getByLabel('Expected SHA-256').fill(pack.digest);
+  await openFiles(page, 'portable_evidence', pack.file);
+  await expect(error).toContainText('this package is private');
+  await page.getByLabel(/authorized to open private evidence/).check();
+  await openFiles(page, 'portable_evidence', pack.file);
+  await expect(value(page, 'Checksum check')).toHaveText('Matches the expected SHA-256');
+  await expect(value(page, 'Redaction')).toContainText('unredacted');
+  expect(await downloaded(page, 'Download')).toBeTruthy();
+  await viewer(page).locator('.finding').filter({ hasText: 'campaign-v1.json' }).getByRole('button', { name: 'Open' }).click();
+  await expect(value(page, 'Campaign ID')).toHaveText('cp_1c24c9e2fade991e');
+});
+
+for (const [name, audience, change, message] of [
+  ['an altered member', 'private', d => { d.entries[0].source_json += ' '; }, 'does not match its manifest'],
+  ['private sources in a shareable package', 'shareable', () => {}, 'redaction conflicts'],
+  ['a path as a member name', 'private', d => { d.entries[0].name = '../x'; }, 'invalid or duplicate member name'],
+]) {
+  test(`rejects a package with ${name}`, async ({ page }) => {
+    await openEvidence(page);
+    const pack = evidencePackage(audience, ['campaign-v1'], change);
+    await page.getByLabel('Expected SHA-256').fill(pack.digest);
+    await page.getByLabel(/authorized to open private evidence/).check();
+    await openFiles(page, 'portable_evidence', pack.file);
+    await expect(page.locator('#evidenceError')).toContainText(message);
+    await expect(viewer(page)).toBeEmpty();
+  });
+}
