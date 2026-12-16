@@ -222,8 +222,8 @@ test('separates available capabilities from planned services', async ({ page }) 
   await page.goto('/');
   const available = page.locator('#availableServices article');
   const planned = page.locator('#plannedServices article');
-  await expect(available).toHaveCount(6);
-  await expect(planned).toHaveCount(3);
+  await expect(available).toHaveCount(7);
+  await expect(planned).toHaveCount(2);
   for (const tile of await available.all()) await expect(tile.getByText('Available', { exact: true })).toBeVisible();
   for (const tile of await planned.all()) {
     await expect(tile.getByText('Planned', { exact: true })).toBeVisible();
@@ -626,4 +626,38 @@ test('lists the pinned extension matrix on request', async ({ page }) => {
   await page.locator('#matrix').getByRole('button').click();
   await expect(page.locator('#matrix tbody tr')).toHaveCount(28);
   await expect(page.locator('#matrix')).toContainText('PermissionedBurnUnsupported');
+});
+
+const reportFile = (name, report = profiles.reports[name]) => artifact(`${name}.json`, report);
+
+test('presents all six scoped dispositions with identity and validity', async ({ page }) => {
+  const requests = await openEvidence(page);
+  await openFiles(page, 'compatibility_report', ...Object.keys(profiles.reports).map(name => reportFile(name)));
+  const list = page.locator('#evidenceList');
+  await expect(list).toContainText('verified 1 · restricted 1 · unsupported 1 · untested 1 · inconclusive 1 · failed 1');
+  for (const name of Object.keys(profiles.reports)) {
+    await list.locator('.finding').filter({ hasText: `${name}.json` }).getByRole('button', { name: 'Open' }).click();
+    await expect(value(page, 'Disposition')).toHaveText(name);
+    await expect(value(page, 'Runtime')).toHaveText('synthetic-runtime 1');
+    await expect(value(page, 'Program ELF SHA-256')).toHaveText('a'.repeat(64));
+    await expect(value(page, 'Validity now')).toHaveText('Within its validity window');
+    await expect(viewer(page)).toContainText('not a general safety statement');
+    await expect(viewer(page)).not.toContainText(/score|\/ ?100/i);
+  }
+  await expect(viewer(page)).toContainText('Required Property Status');
+  expect(requests).toEqual([]);
+});
+
+test('warns about expiry and rejects unsupported dispositions', async ({ page }) => {
+  await openEvidence(page);
+  const expired = structuredClone(profiles.reports.verified);
+  expired.profile.validity.expires_at = 1750000000;
+  expired.assessment.assessed_at = 1720000000;
+  await openFiles(page, 'compatibility_report', reportFile('expired', expired));
+  await expect(value(page, 'Validity now')).toHaveText('Expired');
+  await expect(viewer(page)).toContainText('Do not treat this recorded disposition as current.');
+  const overstated = structuredClone(profiles.reports.inconclusive);
+  overstated.assessment.disposition = 'verified';
+  await openFiles(page, 'compatibility_report', reportFile('overstated', overstated));
+  await expect(page.locator('#evidenceError')).toContainText('disposition does not follow');
 });

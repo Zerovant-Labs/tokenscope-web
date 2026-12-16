@@ -105,5 +105,586 @@
         }
       }
     ]
+  },
+  "reports": {
+    "verified": {
+      "profile": {
+        "kind": "compatibility_profile",
+        "schema_version": 1,
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "target": {
+          "target_id": "synthetic-target",
+          "program_id": "synthetic-program",
+          "elf_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "runtime": {
+          "name": "synthetic-runtime",
+          "version": "1",
+          "dependency_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "issuer_policy": {
+          "declaration": {
+            "id": "synthetic-issuer",
+            "version": "1"
+          },
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "scope": {
+          "kind": "campaign",
+          "observation_model": "generic",
+          "scenario_ids": [
+            "sc_0123456789abcdef"
+          ]
+        },
+        "exclusions": [],
+        "validity": {
+          "not_before": 1700000000,
+          "expires_at": 4000000000
+        },
+        "required_properties": [
+          {
+            "property": {
+              "producer_namespace": "campaign_registry",
+              "property_id": "INV-CUST-001",
+              "definition_version": "synthetic-catalog/1"
+            },
+            "positions": [
+              0
+            ],
+            "allow_inapplicable": false
+          }
+        ]
+      },
+      "profile_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "issuer_policy_profile": {
+        "id": "synthetic-issuer-policy",
+        "version": "1"
+      },
+      "issuer_policy_profile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "evidence_sha256": null,
+      "assessment": {
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "assessed_at": 1750000000,
+        "disposition": "verified",
+        "reason": "required_properties_held",
+        "scope": {
+          "target": "matched",
+          "runtime": "matched",
+          "issuer_policy": "matched",
+          "scope": "matched"
+        },
+        "evidence": {
+          "state": "observed",
+          "value": "satisfied"
+        }
+      },
+      "catalog": null
+    },
+    "restricted": {
+      "profile": {
+        "kind": "compatibility_profile",
+        "schema_version": 1,
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "target": {
+          "target_id": "synthetic-target",
+          "program_id": "synthetic-program",
+          "elf_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "runtime": {
+          "name": "synthetic-runtime",
+          "version": "1",
+          "dependency_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "issuer_policy": {
+          "declaration": {
+            "id": "synthetic-issuer",
+            "version": "1"
+          },
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "scope": {
+          "kind": "campaign",
+          "observation_model": "generic",
+          "scenario_ids": [
+            "sc_0123456789abcdef"
+          ]
+        },
+        "exclusions": [
+          {
+            "subject": "batch transfers",
+            "reason": "This scope covers single transfers."
+          }
+        ],
+        "validity": {
+          "not_before": 1700000000,
+          "expires_at": 4000000000
+        },
+        "required_properties": [
+          {
+            "property": {
+              "producer_namespace": "campaign_registry",
+              "property_id": "INV-CUST-001",
+              "definition_version": "synthetic-catalog/1"
+            },
+            "positions": [
+              0
+            ],
+            "allow_inapplicable": false
+          }
+        ]
+      },
+      "profile_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "issuer_policy_profile": {
+        "id": "synthetic-issuer-policy",
+        "version": "1"
+      },
+      "issuer_policy_profile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "evidence_sha256": null,
+      "assessment": {
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "assessed_at": 1750000000,
+        "disposition": "restricted",
+        "reason": "required_properties_held",
+        "scope": {
+          "target": "matched",
+          "runtime": "matched",
+          "issuer_policy": "matched",
+          "scope": "matched"
+        },
+        "evidence": {
+          "state": "observed",
+          "value": "satisfied"
+        }
+      },
+      "catalog": null
+    },
+    "unsupported": {
+      "profile": {
+        "kind": "compatibility_profile",
+        "schema_version": 1,
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "target": {
+          "target_id": "synthetic-target",
+          "program_id": "synthetic-program",
+          "elf_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "runtime": {
+          "name": "synthetic-runtime",
+          "version": "1",
+          "dependency_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "issuer_policy": {
+          "declaration": {
+            "id": "synthetic-issuer",
+            "version": "1"
+          },
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "scope": {
+          "kind": "campaign",
+          "observation_model": "generic",
+          "scenario_ids": [
+            "sc_0123456789abcdef"
+          ]
+        },
+        "exclusions": [],
+        "validity": {
+          "not_before": 1700000000,
+          "expires_at": 4000000000
+        },
+        "required_properties": [
+          {
+            "property": {
+              "producer_namespace": "campaign_registry",
+              "property_id": "INV-CUST-001",
+              "definition_version": "synthetic-catalog/1"
+            },
+            "positions": [
+              0
+            ],
+            "allow_inapplicable": false
+          }
+        ]
+      },
+      "profile_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "issuer_policy_profile": {
+        "id": "synthetic-issuer-policy",
+        "version": "1"
+      },
+      "issuer_policy_profile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "evidence_sha256": null,
+      "assessment": {
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "assessed_at": 1750000000,
+        "disposition": "unsupported",
+        "reason": "declared_unsupported",
+        "scope": {
+          "target": "matched",
+          "runtime": "matched",
+          "issuer_policy": "matched",
+          "scope": "matched"
+        },
+        "evidence": {
+          "state": "observed",
+          "value": "unsupported"
+        }
+      },
+      "catalog": null
+    },
+    "untested": {
+      "profile": {
+        "kind": "compatibility_profile",
+        "schema_version": 1,
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "target": {
+          "target_id": "synthetic-target",
+          "program_id": "synthetic-program",
+          "elf_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "runtime": {
+          "name": "synthetic-runtime",
+          "version": "1",
+          "dependency_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "issuer_policy": {
+          "declaration": {
+            "id": "synthetic-issuer",
+            "version": "1"
+          },
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "scope": {
+          "kind": "campaign",
+          "observation_model": "generic",
+          "scenario_ids": [
+            "sc_0123456789abcdef"
+          ]
+        },
+        "exclusions": [],
+        "validity": {
+          "not_before": 1700000000,
+          "expires_at": 4000000000
+        },
+        "required_properties": [
+          {
+            "property": {
+              "producer_namespace": "campaign_registry",
+              "property_id": "INV-CUST-001",
+              "definition_version": "synthetic-catalog/1"
+            },
+            "positions": [
+              0
+            ],
+            "allow_inapplicable": false
+          }
+        ]
+      },
+      "profile_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "issuer_policy_profile": {
+        "id": "synthetic-issuer-policy",
+        "version": "1"
+      },
+      "issuer_policy_profile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "evidence_sha256": null,
+      "assessment": {
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "assessed_at": 1750000000,
+        "disposition": "untested",
+        "reason": "no_assessment_attempted",
+        "scope": {
+          "target": "matched",
+          "runtime": "matched",
+          "issuer_policy": "matched",
+          "scope": "matched"
+        },
+        "evidence": {
+          "state": "observed",
+          "value": "untested"
+        }
+      },
+      "catalog": null
+    },
+    "inconclusive": {
+      "profile": {
+        "kind": "compatibility_profile",
+        "schema_version": 1,
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "target": {
+          "target_id": "synthetic-target",
+          "program_id": "synthetic-program",
+          "elf_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "runtime": {
+          "name": "synthetic-runtime",
+          "version": "1",
+          "dependency_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "issuer_policy": {
+          "declaration": {
+            "id": "synthetic-issuer",
+            "version": "1"
+          },
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "scope": {
+          "kind": "campaign",
+          "observation_model": "generic",
+          "scenario_ids": [
+            "sc_0123456789abcdef"
+          ]
+        },
+        "exclusions": [],
+        "validity": {
+          "not_before": 1700000000,
+          "expires_at": 4000000000
+        },
+        "required_properties": [
+          {
+            "property": {
+              "producer_namespace": "campaign_registry",
+              "property_id": "INV-CUST-001",
+              "definition_version": "synthetic-catalog/1"
+            },
+            "positions": [
+              0
+            ],
+            "allow_inapplicable": false
+          }
+        ]
+      },
+      "profile_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "issuer_policy_profile": {
+        "id": "synthetic-issuer-policy",
+        "version": "1"
+      },
+      "issuer_policy_profile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "evidence_sha256": null,
+      "assessment": {
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "assessed_at": 1750000000,
+        "disposition": "inconclusive",
+        "reason": "scope_unresolved",
+        "scope": {
+          "target": "matched",
+          "runtime": "mismatched",
+          "issuer_policy": "matched",
+          "scope": "matched"
+        },
+        "evidence": {
+          "state": "observed",
+          "value": "satisfied"
+        }
+      },
+      "catalog": null
+    },
+    "failed": {
+      "profile": {
+        "kind": "compatibility_profile",
+        "schema_version": 1,
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "target": {
+          "target_id": "synthetic-target",
+          "program_id": "synthetic-program",
+          "elf_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "runtime": {
+          "name": "synthetic-runtime",
+          "version": "1",
+          "dependency_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "issuer_policy": {
+          "declaration": {
+            "id": "synthetic-issuer",
+            "version": "1"
+          },
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "scope": {
+          "kind": "campaign",
+          "observation_model": "generic",
+          "scenario_ids": [
+            "sc_0123456789abcdef"
+          ]
+        },
+        "exclusions": [],
+        "validity": {
+          "not_before": 1700000000,
+          "expires_at": 4000000000
+        },
+        "required_properties": [
+          {
+            "property": {
+              "producer_namespace": "campaign_registry",
+              "property_id": "INV-CUST-001",
+              "definition_version": "synthetic-catalog/1"
+            },
+            "positions": [
+              0
+            ],
+            "allow_inapplicable": false
+          }
+        ]
+      },
+      "profile_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "issuer_policy_profile": {
+        "id": "synthetic-issuer-policy",
+        "version": "1"
+      },
+      "issuer_policy_profile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "evidence_sha256": null,
+      "assessment": {
+        "profile": {
+          "id": "synthetic-custody",
+          "version": "1"
+        },
+        "assessed_at": 1750000000,
+        "disposition": "failed",
+        "reason": "required_property_violated",
+        "scope": {
+          "target": "matched",
+          "runtime": "matched",
+          "issuer_policy": "matched",
+          "scope": "matched"
+        },
+        "evidence": {
+          "state": "observed",
+          "value": "violated"
+        }
+      },
+      "catalog": {
+        "kind": "campaign_property_catalog",
+        "schema_version": 1,
+        "campaign_id": "cp_0123456789abcdef",
+        "target": "synthetic-target",
+        "source_campaign_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "runs": [
+          {
+            "run_position": 0,
+            "scenario_id": "sc_0123456789abcdef",
+            "outcome": "pass",
+            "trace": {
+              "state": "observed",
+              "value": null
+            },
+            "evidence_gap": null,
+            "findings": [],
+            "properties": {
+              "state": "observed",
+              "value": [
+                {
+                  "property": {
+                    "producer_namespace": "campaign_registry",
+                    "property_id": "INV-CUST-001",
+                    "definition_version": "synthetic-catalog/1"
+                  },
+                  "preconditions": [],
+                  "expected": {
+                    "state": "unknown"
+                  },
+                  "allow_inapplicable": false,
+                  "counts": {
+                    "required": 3,
+                    "observed": 2,
+                    "held": 1,
+                    "violated": 0,
+                    "inapplicable": 1,
+                    "missing": 1,
+                    "unknown": 0,
+                    "excluded": 0
+                  },
+                  "positions": [
+                    {
+                      "step_index": 0,
+                      "observation": {
+                        "state": "observed",
+                        "value": null
+                      },
+                      "applicability": "applicable",
+                      "outcome": {
+                        "status": "held"
+                      },
+                      "absence_reason": null,
+                      "excluded": false
+                    },
+                    {
+                      "step_index": 1,
+                      "observation": {
+                        "state": "observed",
+                        "value": null
+                      },
+                      "applicability": "inapplicable",
+                      "outcome": {
+                        "status": "inapplicable",
+                        "reason": "mock precondition unmet"
+                      },
+                      "absence_reason": null,
+                      "excluded": false
+                    },
+                    {
+                      "step_index": 2,
+                      "observation": {
+                        "state": "missing"
+                      },
+                      "applicability": "unknown",
+                      "outcome": {
+                        "status": "missing"
+                      },
+                      "absence_reason": "observation_missing",
+                      "excluded": false
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "run_position": 1,
+            "scenario_id": "sc_fedcba9876543210",
+            "outcome": "setup_error",
+            "trace": {
+              "state": "absent"
+            },
+            "evidence_gap": "setup_trace_absent",
+            "findings": [],
+            "properties": {
+              "state": "unavailable"
+            }
+          }
+        ]
+      }
+    }
   }
 }
