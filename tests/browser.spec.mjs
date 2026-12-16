@@ -627,6 +627,10 @@ test('lists the pinned extension matrix on request', async ({ page }) => {
   await page.locator('#matrix').getByRole('button').click();
   await expect(page.locator('#matrix tbody tr')).toHaveCount(28);
   await expect(page.locator('#matrix')).toContainText('PermissionedBurnUnsupported');
+  for (const name of ['TokenMetadata', 'TokenGroup', 'TokenGroupMember']) {
+    await expect(page.locator('#matrix')).toContainText(`${name}Supported`);
+  }
+  await expect(page.locator('#matrix')).toContainText('ConfidentialMintBurnUnsupported');
 });
 
 const reportFile = (name, report = profiles.reports[name]) => artifact(`${name}.json`, report);
@@ -1747,5 +1751,18 @@ test('restores exact integers at any position and leaves digit strings as text',
     '{"__proto__":18446744073709551615,"text":"18446744073709551615"}',
     '{"digest":"1234567890123456789","n":7}',
     '[0.12345678901234568,1000]',
+  ]);
+});
+
+test('links current references at the adopted revisions', async ({ page }) => {
+  await page.goto('/');
+  const links = await page.locator('a[href*="/blob/"], a[href*="/tree/"]')
+    .evaluateAll(nodes => [...new Set(nodes.map(node => node.getAttribute('href')))].sort());
+  const framework = 'https://github.com/Zerovant-Labs/tokenscope-framework/blob/50425c1d1cfd5f2bbed8545c1249974d32f16942';
+  expect(links).toEqual([
+    `${framework}/docs/invariants.md`,
+    `${framework}/docs/supported-extensions.md`,
+    'https://github.com/Zerovant-Labs/tokenscope-scan/blob/258fa46487c68e9142856b6c29874eddecff7f1a/docs/scanner.md',
+    'https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/http-contract.md',
   ]);
 });
