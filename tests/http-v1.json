@@ -110,5 +110,124 @@
     "idl": null,
     "idl_note": "<img src=x onerror=\"window.__injected=1\">",
     "autoscan": null
+  },
+  "metadata": {
+    "upgradeable": {
+      "input": "11111111111111111111111111111112",
+      "status": "program",
+      "summary": "Synthetic upgradeable program.",
+      "address": "11111111111111111111111111111112",
+      "cluster_hint": null,
+      "cluster": "devnet",
+      "found_on": [
+        {
+          "cluster": "devnet",
+          "kind": {
+            "kind": "upgradeable_program",
+            "programdata": "MockProgramData1111111111111111111111111111"
+          }
+        }
+      ],
+      "known_name": null,
+      "input_error": null,
+      "program": {
+        "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+        "programdata": "MockProgramData1111111111111111111111111111",
+        "deploy_slot": 250000000,
+        "upgradeable": true,
+        "upgrade_authority": "MockAuthority111111111111111111111111111111",
+        "elf_size": 4096,
+        "elf_sha256": "76afa315ed6cf60240bb7b09a5c1e647e52706d9ce2d271862456e67a819685c",
+        "sbpf_version": null,
+        "references_token_2022": true,
+        "references_spl_token": false,
+        "references_associated_token": false,
+        "anchor_framework": false,
+        "loads_in_svm": false,
+        "load_error": "mock verifier rejection"
+      },
+      "idl": {
+        "address": "MockIdl111111111111111111111111111111111111",
+        "name": "mock_vault",
+        "format": "anchor030",
+        "instructions": [
+          "open",
+          "deposit"
+        ],
+        "resolvable_accounts": 1,
+        "total_accounts": 3
+      },
+      "idl_note": null,
+      "notes": [],
+      "autoscan": null,
+      "rpc_errors": []
+    },
+    "authorityUnknown": {
+      "input": "11111111111111111111111111111112",
+      "status": "program",
+      "summary": "Synthetic program without loader metadata.",
+      "address": "11111111111111111111111111111112",
+      "cluster_hint": null,
+      "cluster": "devnet",
+      "found_on": [
+        {
+          "cluster": "devnet",
+          "kind": {
+            "kind": "legacy_program",
+            "loader": "BPFLoader2111111111111111111111111111111111"
+          }
+        }
+      ],
+      "known_name": null,
+      "input_error": null,
+      "program": {
+        "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+        "programdata": null,
+        "deploy_slot": null,
+        "upgradeable": false,
+        "upgrade_authority": null,
+        "elf_size": 4096,
+        "elf_sha256": "76afa315ed6cf60240bb7b09a5c1e647e52706d9ce2d271862456e67a819685c",
+        "sbpf_version": null,
+        "references_token_2022": true,
+        "references_spl_token": false,
+        "references_associated_token": false,
+        "anchor_framework": false,
+        "loads_in_svm": false,
+        "load_error": null
+      },
+      "idl": null,
+      "idl_note": "IDL account lookup failed: mock timeout",
+      "notes": [],
+      "autoscan": null,
+      "rpc_errors": [
+        "devnet RPC: mock timeout"
+      ]
+    },
+    "tokenMint": {
+      "input": "11111111111111111111111111111112",
+      "status": "not_a_program",
+      "summary": "Synthetic token mint.",
+      "address": "11111111111111111111111111111112",
+      "cluster_hint": null,
+      "cluster": "devnet",
+      "found_on": [
+        {
+          "cluster": "devnet",
+          "kind": {
+            "kind": "token_mint",
+            "token_program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+          }
+        }
+      ],
+      "known_name": null,
+      "input_error": null,
+      "program": null,
+      "idl": null,
+      "idl_note": null,
+      "notes": [],
+      "autoscan": null,
+      "rpc_errors": []
+    }
   }
 }

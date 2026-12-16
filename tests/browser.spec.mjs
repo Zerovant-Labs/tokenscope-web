@@ -292,3 +292,54 @@ test('reports a non-JSON provider failure', async ({ page }) => {
   await expect(page.locator('#banner')).toContainText('HTTP 502: the response was not JSON');
   await expect(page.getByRole('button', { name: 'Scan Program' })).toBeEnabled();
 });
+
+const field = (page, name) => page.locator(`#tabVisual [data-field="${name}"]`);
+
+test('presents observed program metadata and labels bytecode references', async ({ page }) => {
+  const report = fixtures.metadata.upgradeable;
+  await scan(page, report);
+  await expect(field(page, 'Account type')).toContainText('devnet: Upgradeable program');
+  await expect(field(page, 'Cluster')).toHaveText('devnet');
+  await expect(field(page, 'Loader')).toContainText('BPF Upgradeable Loader');
+  await expect(field(page, 'Program SHA-256')).toHaveText(report.program.elf_sha256);
+  await expect(field(page, 'Upgrade authority')).toHaveText(report.program.upgrade_authority);
+  await expect(field(page, 'Local SVM load')).toHaveText('Failed: mock verifier rejection');
+  await expect(field(page, 'Token-2022 program key')).toHaveText('Found in the bytes');
+  await expect(field(page, 'Resolvable accounts')).toHaveText('1 of 3');
+  await expect(page.locator('#tabVisual')).toContainText('do not prove that the program uses them');
+  await page.getByText('Instruction names (2)').click();
+  await expect(page.locator('#tabVisual')).toContainText('deposit');
+});
+
+test('does not turn missing loader metadata into immutability', async ({ page }) => {
+  await scan(page, fixtures.metadata.authorityUnknown);
+  await expect(field(page, 'Upgrade authority')).toHaveAttribute('data-state', 'unknown');
+  await expect(field(page, 'Deployment slot')).toHaveText('Unknown: not recorded');
+  await expect(field(page, 'Local SVM load')).toHaveText('Not attempted');
+  await expect(field(page, 'IDL summary')).toHaveText('None returned');
+  await expect(field(page, 'IDL note')).toContainText('lookup failed');
+  await expect(page.locator('#tabVisual')).toContainText('cluster coverage is partial');
+  await expect(page.locator('#resultsWrap')).not.toContainText(/immutable\)|NO UPGRADE AUTHORITY/);
+});
+
+test('records a legacy loader as having no upgrade authority', async ({ page }) => {
+  await scan(page, fixtures.scanV1.samples.profile.body);
+  await expect(field(page, 'Upgrade authority')).toHaveText('None: this loader does not support upgrades');
+  await expect(field(page, 'Token-2022 program key')).toHaveText('Not found in the bytes');
+});
+
+test('keeps account presence unknown after an RPC failure', async ({ page }) => {
+  await scan(page, fixtures.scanV1.samples.unknown.body);
+  await expect(field(page, 'Account type')).toHaveText('Unknown: the RPC lookup failed');
+  await expect(field(page, 'Program profile')).toHaveText('Unavailable: no profile was returned');
+  await expect(page.locator('#tabVisual')).toContainText('devnet RPC: mock timeout');
+});
+
+test('names a non-program account type and fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await scan(page, fixtures.metadata.tokenMint);
+  await expect(field(page, 'Account type')).toContainText('devnet: Token mint (token program TokenzQd');
+  await page.getByRole('button', { name: 'Plain Text' }).click();
+  await expect(page.locator('#tabText')).toContainText('Account type: devnet: Token mint');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
