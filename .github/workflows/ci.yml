@@ -22,6 +22,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm test
+      - name: Check evidence and scanner tests in Firefox
+        run: |
+          npx playwright install --with-deps firefox
+          BROWSER=firefox npx playwright test -g "RG-1|V08|VIEW-1|declaration identity|WEB1|not-compared|historical ok|fee score|unscored|evidence$|legacy score|uses GET|custom IDL|batch response|batch error|keyboard|contrast|live region|selected views|accessible name|horizontal page|exact integer|portable package|report exports|literally|provider text"
       - name: Verify generated bundle
         run: |
           cmp web.html dist/web.html

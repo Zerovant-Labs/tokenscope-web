@@ -92,6 +92,14 @@ the running provider.
   same JSON numbers in exports.
 - **Unrecognized values.** An unrecognized status or comparison outcome stays
   visible and supplies no passing evidence.
+- **Not compared.** A `not-compared` check means the fee replay succeeded but no
+  amount could be compared. It is shown as not eligible for a score, and a
+  report with no eligible check has no score.
+- **Historical `ok`.** Scan
+  [`258fa46` and earlier](https://github.com/Zerovant-Labs/tokenscope-scan/blob/67fa1ef823a8632b72737a6acc486c8cb65b13ed/docs/scanner.md#sc02-comparison-eligibility-correction)
+  could record `ok` without comparing an amount. The response does not name its
+  scanner revision, so the page says this beside every `ok` result. It does not
+  change the recorded outcome or score.
 
 ## States that depend on other producers
 

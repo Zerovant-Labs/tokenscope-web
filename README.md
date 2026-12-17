@@ -26,6 +26,16 @@ The HTML, CSS, JavaScript, and favicon are available from the embedded page
 without a network asset download. The scanner and batch forms call the
 same-origin [HTTP contract](docs/http-contract-v1.md).
 
+## Documentation
+
+- [Viewing saved evidence](docs/guides/web-evidence.md): supported files, how
+  to read the results, and limits.
+- [Browser HTTP contract v1](docs/http-contract-v1.md): requests, response
+  fields and comparison outcomes.
+- [Deployment policy](docs/deployment.md): what may be served and how to verify
+  it.
+- [Execution plan](docs/planning/README.md): planned work and its gates.
+
 ## Develop and test
 
 Run `npm run preview` and open `http://127.0.0.1:41900/` to work against
@@ -44,6 +54,14 @@ The Chromium tests exercise the built bundle, mobile layout, the loading and
 empty states, the scanner's GET and POST shapes, batch error handling, and
 SARIF download. The suite intercepts external web requests. Web CI verifies
 the same build and retains the artifact and digest for the tested revision.
+
+CI runs the whole suite on Chromium, then the evidence and scanner tests on
+Firefox. To run tests in another engine, install it once and set `BROWSER`:
+
+```sh
+npx playwright install firefox webkit
+BROWSER=firefox npm test
+```
 
 ## Source history and license
 
