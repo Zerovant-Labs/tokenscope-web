@@ -294,6 +294,9 @@ test('monitoring history is imported, flags a stale report, is acknowledged and 
   const history = view.getByRole('region', { name: 'Change history' });
   await expect(history).toContainText('deploy_slot: 10 → 20');
   await expect(history).toContainText('Could not be verified');
+  await expect(history).toContainText('Not compared');
+  await expect(history).not.toContainText('None recorded');
+  await expect(view).toContainText('Highest sequence 5; no gaps.');
   await expect(view).toContainText('Nothing here polls the network, sends a notice or runs a retest.');
   // The same file again adds nothing.
   await page.getByLabel('Scan events (JSON)').setInputFiles('tests/fixtures/monitoring/events.json');

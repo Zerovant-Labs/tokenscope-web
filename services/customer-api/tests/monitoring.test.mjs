@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
+import { changes, importSummary, rangeText, sequenceStatus } from '../../../apps/customer/monitoring.mjs';
 import { schema, valid } from '../src/server.mjs';
 import { world } from './helpers.mjs';
 
@@ -126,5 +127,45 @@ describe('monitoring records', () => {
     assert.equal(left.length, fixture.events.length);
     assert.ok(left.every(i => i.engagement_id === a.records.engagements.id));
     assert.equal((await w.ok('GET', `${a.base}/preferences`, a.owner.token)).items.some(p => p.engagement_id === second), false);
+  });
+
+  test('sequence numbers are tracked per engagement: out of order, gaps and their filling are reported', async () => {
+    const at = n => ({ ...structuredClone(fixture.events[1]), sequence: n });
+    const send = events => importAll(b.owner, b, events).then(r => r.map(([status]) => status));
+    const state = async () => sequenceStatus((await w.ok('GET', `${b.base}/monitorevents`, b.owner.token)).items);
+    assert.deepEqual(await send([at(5), at(3), at(1)]), [201, 201, 201]);
+    assert.deepEqual(await state(), { highest: 5, gaps: [[2, 2], [4, 4]] });
+    const before = await state();
+    assert.deepEqual(await send([at(2)]), [201]);
+    const after = await state();
+    assert.deepEqual(after, { highest: 5, gaps: [[4, 4]] });
+    assert.equal(importSummary({ before, after, imported: [2], skipped: 0, conflicts: [] }),
+      'Imported 1 event; 0 already present. Filled gaps: 2. Gaps remain: 4.');
+    assert.equal(rangeText(sequenceStatus([{ event: { sequence: 3 } }, { event: { sequence: 9 } }]).gaps), '1–2, 4–8');
+    // A huge number is one range, not a long list.
+    assert.deepEqual(sequenceStatus([{ event: { sequence: 9_000_000_000_000 } }]).gaps, [[1, 8_999_999_999_999]]);
+  });
+
+  test('a different event under an imported sequence is refused as a conflict, never dropped or replaced', async () => {
+    const stored = (await w.ok('GET', `${b.base}/monitorevents`, b.owner.token)).items;
+    const original = stored.find(i => i.event.sequence === 3);
+    const send = event => w.call('POST', `${b.base}/monitorevents`, b.owner.token, { engagement_id: b.records.engagements.id, event });
+    assert.deepEqual(await send(original.event), [409, { error: 'event already imported' }]);
+    // Same sequence, another subscription (a second state file) or other content.
+    assert.deepEqual(await send({ ...original.event, subscription: 'sub-2' }), [409, { error: 'conflicting event for this sequence' }]);
+    assert.deepEqual(await send({ ...original.event, kind: 'unverifiable', current: null, observed_slot: null }),
+      [409, { error: 'conflicting event for this sequence' }]);
+    const after = (await w.ok('GET', `${b.base}/monitorevents`, b.owner.token)).items;
+    assert.equal(after.length, stored.length);
+    assert.deepEqual(after.find(i => i.id === original.id), original);
+    assert.match(importSummary({ before: { gaps: [] }, after: { gaps: [] }, imported: [], skipped: 1, conflicts: [3] }),
+      /Conflicting events not imported: sequence 3\./);
+  });
+
+  test('an unverifiable event says nothing was compared, not that nothing changed', () => {
+    const unverifiable = fixture.events.find(e => e.kind === 'unverifiable');
+    assert.equal(changes(unverifiable), 'Not compared');
+    assert.equal(changes({ ...unverifiable, indeterminate: ['loader'] }), 'Not compared: loader');
+    assert.match(changes(fixture.events[1]), /deploy_slot: 10 → 20/);
   });
 });

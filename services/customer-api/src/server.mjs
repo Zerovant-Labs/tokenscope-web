@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createArtifactAccess, createArtifactStore, IntegrityError, MAX_ARTIFACT_BYTES, MAX_ORGANIZATION_BYTES } from './artifact-access.mjs';
 import { createAuditTrail } from './audit-events.mjs';
@@ -245,9 +246,10 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     // WEB17: Scan's monitor events, imported as recorded. Nothing here polls, notifies or retests.
     monitorevent: (principal, bucket, body) => {
       openEngagement(bucket, body.engagement_id);
-      const { subscription, sequence } = body.event;
-      if ([...bucket.monitorevent.values()].some(m => m.engagement_id === body.engagement_id
-        && m.event.subscription === subscription && m.event.sequence === sequence)) stop(409, 'event already imported');
+      // One Scan state file per engagement: its sequence numbers are unique within it.
+      // The same event again is a repeat; anything else under that number conflicts and is refused, not dropped.
+      const same = [...bucket.monitorevent.values()].find(m => m.engagement_id === body.engagement_id && m.event.sequence === body.event.sequence);
+      if (same) stop(409, isDeepStrictEqual(same.event, body.event) ? 'event already imported' : 'conflicting event for this sequence');
       return { engagement_id: body.engagement_id, imported_by: principal.accountId, event: body.event };
     },
     acknowledgment: (principal, bucket, body) => {

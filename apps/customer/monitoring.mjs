@@ -21,8 +21,40 @@ export const FRESHNESS = {
 
 // Before and after, for the fields that changed.
 export function changes(event) {
+  // A read that failed compared nothing: that is not the same as no change.
+  if (event.kind === 'unverifiable' || !event.current) return event.indeterminate.length ? `Not compared: ${event.indeterminate.join(', ')}` : 'Not compared';
   const rows = event.changed.map(name => `${name}: ${shown(event.previous[name])} → ${shown(event.current?.[name])}`);
   return rows.length ? rows.join('; ') : 'None recorded';
+}
+
+// One Scan state file per engagement, so sequence numbers form one series from 1.
+// Gaps are returned as ranges, so a huge number cannot make a huge list.
+export function sequenceStatus(items) {
+  const seen = [...new Set(items.map(i => i.event.sequence))].sort((a, b) => a - b);
+  const gaps = [];
+  let next = 1;
+  for (const n of seen) {
+    if (n > next) gaps.push([next, n - 1]);
+    next = n + 1;
+  }
+  return { highest: seen.at(-1) ?? 0, gaps };
+}
+export const rangeText = gaps => gaps.map(([a, b]) => a === b ? String(a) : `${a}–${b}`).join(', ');
+
+// What an import did to the gaps. `imported` lists the sequence numbers it added.
+export function importSummary({ before, after, imported, skipped, conflicts }) {
+  const inGap = n => before.gaps.some(([a, b]) => n >= a && n <= b);
+  const filled = [];
+  for (const n of imported.filter(inGap).sort((x, y) => x - y)) {
+    if (filled.length && filled.at(-1)[1] === n - 1) filled.at(-1)[1] = n;
+    else filled.push([n, n]);
+  }
+  const added = imported.length;
+  let text = `Imported ${added} event${added === 1 ? '' : 's'}; ${skipped} already present.`;
+  if (filled.length) text += ` Filled gaps: ${rangeText(filled)}.`;
+  if (after.gaps.length) text += ` Gaps remain: ${rangeText(after.gaps)}.`;
+  if (conflicts.length) text += ` Conflicting events not imported: sequence ${conflicts.join(', ')}.`;
+  return text;
 }
 
 // Latest event of each watched program, in order of sequence.
@@ -57,6 +89,13 @@ export function monitoringSection(engagement, mine, context) {
     watched.map(({ latest, items: group }) => [latest.address, latest.cluster, FRESHNESS[latest.report_freshness] ?? 'Unknown',
       group.map(g => g.event.observed_slot).filter(s => s !== null).at(-1) ?? 'Never read', group.length, group.filter(g => !ackOf(g)).length]),
     'No monitoring history is imported. That does not show the program is unchanged.'));
+
+  const status = sequenceStatus(items);
+  if (items.length) {
+    section.append(element('p', status.gaps.length
+      ? `Warning: events are missing from the history. Highest sequence ${status.highest}; missing ${rangeText(status.gaps)}. Import the rest of the Scan state file.`
+      : `Highest sequence ${status.highest}; no gaps.`, status.gaps.length ? { role: 'alert' } : {}));
+  }
 
   const newestFirst = [...items].sort((a, b) => b.created_at - a.created_at || b.event.sequence - a.event.sequence);
   section.append(table('Change history', ['Event', 'Program', 'What happened', 'Observed slot', 'Changed', 'Report after', 'Acknowledged'],
@@ -102,7 +141,7 @@ export function monitoringSection(engagement, mine, context) {
   if (writer && engagement.status === 'active') {
     const form = element('form', null, { 'aria-label': 'Import monitoring events' });
     form.append(element('h4', 'Import monitoring events'));
-    form.append(element('p', 'A JSON file of Scan monitor events, version 1. Events already imported are skipped.'));
+    form.append(element('p', 'A JSON file of Scan monitor events, version 1, from one Scan state file for this engagement. Events can arrive in any order and in parts. Events already imported are skipped; a different event under the same sequence number is refused and reported.'));
     const file = field(form, 'Scan events (JSON)', element('input', null, { type: 'file', accept: '.json,application/json', required: '' }));
     form.append(element('button', 'Import events'));
     form.addEventListener('submit', async event => {
@@ -118,19 +157,27 @@ export function monitoringSection(engagement, mine, context) {
       if (parsed?.version !== 1 || !Array.isArray(parsed.events) || !parsed.events.length || parsed.events.length > MAX_IMPORT) {
         return announce(`Expected version 1 with 1 to ${MAX_IMPORT} events.`);
       }
-      let added = 0;
+      const before = sequenceStatus(items);
+      const imported = [];
       let skipped = 0;
+      const conflicts = [];
+      let stopped = null;
       for (const item of parsed.events) {
         try {
           await post('monitorevents', { engagement_id: engagement.id, event: item });
-          added += 1;
+          imported.push(item.sequence);
         } catch (error) {
-          if (error.message !== 'event already imported') return announce(`Stopped after ${added} imported: ${error.message}`);
-          skipped += 1;
+          if (error.message === 'event already imported') skipped += 1;
+          else if (error.message === 'conflicting event for this sequence') conflicts.push(item?.sequence);
+          else {
+            stopped = error.message;
+            break;
+          }
         }
       }
+      const after = sequenceStatus([...items, ...imported.map(sequence => ({ event: { sequence } }))]);
       await refresh();
-      announce(`Imported ${added} event${added === 1 ? '' : 's'}; ${skipped} already present.`);
+      announce(stopped ? `Stopped after ${imported.length} imported: ${stopped}` : importSummary({ before, after, imported, skipped, conflicts }));
     });
     section.append(form);
   }
