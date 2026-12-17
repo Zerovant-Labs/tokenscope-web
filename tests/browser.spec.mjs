@@ -1775,7 +1775,6 @@ test('links current references at the adopted revisions', async ({ page }) => {
     `${product}/docs/decisions/service-boundary.md`,
     `${product}/docs/dependency-review.md#unresolved-advisory-register`,
     `${product}/docs/operations/service-access.md`,
-    `${product}/docs/release-approval-0.2.0.md`,
     `${product}/docs/security/assessment-methodology.md`,
     `${product}/docs/threat-model.md`,
     'https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/http-contract.md',
@@ -1914,11 +1913,14 @@ test('trust center states the disclosure route and the limits of the release evi
     .toHaveAttribute('href', 'https://github.com/Zerovant-Labs/tokenscope/security/advisories/new');
   await expect(page.locator('#disclosure')).toContainText('No response time is promised.');
   const release = page.locator('#releaseEvidence');
-  for (const limit of ['early evaluation prerelease', 'not a supported release', 'No independent verification was done.',
+  for (const limit of ['early evaluation prerelease', 'not a supported release', 'owner-reported self-verification', 'no independent verification receipt',
     'Provenance is unsigned', 'built-in corrected escrow only', 'embed Web revision bbd298a']) {
     await expect(release).toContainText(limit);
   }
   await expect(page.locator('#platforms')).toContainText('Linux x86-64 and macOS arm64');
+  await expect(release.getByRole('link', { name: /^Release notes/ }))
+    .toHaveAttribute('href', 'https://github.com/Zerovant-Labs/tokenscope/releases/tag/v0.2.0');
+  await expect(page.locator('#dataHandling')).toContainText('TokenScope HTTP provider writes no request or audit logs.');
   await expect(page.locator('#dataHandling')).toContainText('promises no retention period');
   await expect(page.locator('#serviceBoundary')).toContainText('Not offered:');
   await expect(page.locator('#methodology')).toContainText('nothing here is a certification');

@@ -36,8 +36,12 @@ that revision are not in a release until the product adopts them.
 
 The page's **Security and trust** section summarizes the disclosure policy,
 release evidence, platforms, dependency exceptions, data handling and service
-boundaries. Each summary links to the product record it rests on. Update the
-section when one of those records changes.
+boundaries. Each summary links to the public record it rests on.
+
+The summaries are static text. A change to the release, disclosure or
+dependency policy, or to the records under it (a new release, the security
+policy, the advisory register or its expiry dates), must update the section in
+the same round of work, with its pinned links and its browser tests.
 
 ## Documentation
 
