@@ -26,6 +26,23 @@ The HTML, CSS, JavaScript, and favicon are available from the embedded page
 without a network asset download. The scanner and batch forms call the
 same-origin [HTTP contract](docs/http-contract-v1.md).
 
+## Releases and adoption
+
+The product embeds one pinned revision of this page.
+[TokenScope `v0.2.0`](https://github.com/Zerovant-Labs/tokenscope/releases/tag/v0.2.0), an early evaluation
+prerelease, embeds `bbd298a`
+([release record](https://github.com/Zerovant-Labs/tokenscope/blob/0bbca47280398b5270f4e0f7cb967ae2d9543e8b/docs/release-candidate.md)). Changes on `main` after
+that revision are not in a release until the product adopts them.
+
+The page's **Security and trust** section summarizes the disclosure policy,
+release evidence, platforms, dependency exceptions, data handling and service
+boundaries. Each summary links to the public record it rests on.
+
+The summaries are static text. A change to the release, disclosure or
+dependency policy, or to the records under it (a new release, the security
+policy, the advisory register or its expiry dates), must update the section in
+the same round of work, with its pinned links and its browser tests.
+
 ## Documentation
 
 - [Viewing saved evidence](docs/guides/web-evidence.md): supported files, how
@@ -55,8 +72,8 @@ empty states, the scanner's GET and POST shapes, batch error handling, and
 SARIF download. The suite intercepts external web requests. Web CI verifies
 the same build and retains the artifact and digest for the tested revision.
 
-CI runs the whole suite on Chromium, then the evidence and scanner tests on
-Firefox. To run tests in another engine, install it once and set `BROWSER`:
+CI runs the whole suite on Chromium. When the page, its tests or their setup
+change, it also runs the evidence, scanner and trust tests on Firefox. To run tests in another engine, install it once and set `BROWSER`:
 
 ```sh
 npx playwright install firefox webkit

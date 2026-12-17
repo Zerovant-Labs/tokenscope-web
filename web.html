@@ -368,6 +368,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font
 .tile.planned { background: transparent; border-style: dashed; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .group { margin-top: 2rem; font-size: 0.8rem; font-family: var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+#advisories { margin-top: 1.25rem; }
+#advisories summary { cursor: pointer; }
 .ids { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); }
 footer {
 	padding: 2rem 1.25rem 3rem; text-align: center; color: var(--muted);
@@ -388,6 +390,7 @@ footer {
 			<a href="#scanner">Scanner</a>
 			<a href="#evidence">Evidence</a>
 			<a href="#scope">Scope</a>
+			<a href="#trust">Trust</a>
 			<a href="#contact">Contact</a>
 		</nav>
 	</header>
@@ -667,6 +670,81 @@ footer {
 					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/67fa1ef823a8632b72737a6acc486c8cb65b13ed/docs/scanner.md" target="_blank" rel="noopener">Interpreting results</a>
 				</article>
 			</div>
+		</div>
+	</section>
+
+	<section id="trust" class="stage">
+		<div class="container">
+			<div class="scanner-header">
+				<h2>Security and trust</h2>
+				<p>How to report a problem, what the release evidence shows and does not show, and where data goes. Release facts are as recorded on 2026-12-17.</p>
+			</div>
+			<div class="cards">
+				<article class="tile" id="disclosure">
+					<h3>Reporting and disclosure</h3>
+					<p>Report a vulnerability in TokenScope privately. If the private form is unavailable, open an issue titled “Security contact request” with no technical details.</p>
+					<p>One owner, with no backup responder, confirms receipt, reproduces the report, decides severity and agrees disclosure timing with you. No response time is promised. No technical detail becomes public before a fix or an agreed date. You are credited if you wish.</p>
+					<p>A finding TokenScope reports in another project’s program follows that project’s disclosure process.</p>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope/security/advisories/new" target="_blank" rel="noopener">Report a vulnerability privately</a>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope/security/policy" target="_blank" rel="noopener">Security policy</a>
+				</article>
+				<article class="tile" id="releaseEvidence">
+					<h3>Release 0.2.0</h3>
+					<p><code>v0.2.0</code> is an early evaluation prerelease of revision <code>5a3b421</code>, not a supported release.</p>
+					<p><strong>Verification is owner-reported self-verification</strong> under an exception for this candidate only. There is no independent verification receipt. Provenance is unsigned: checksums detect corruption, not who built a file.</p>
+					<p>Required-property evidence covers the built-in corrected escrow only, and unevenly: of 20 positions each, <code>INV-AUTH-001</code> was evaluated at 1 and <code>INV-ATOM-001</code> at 3.</p>
+					<p>Its archives embed Web revision <code>bbd298a</code>. Later changes to this page are not part of that release.</p>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope/releases/tag/v0.2.0" target="_blank" rel="noopener">Release notes, checksums, SBOM and provenance</a>
+				</article>
+				<article class="tile" id="platforms">
+					<h3>Platforms and versions</h3>
+					<p>Release archives: Linux x86-64 and macOS arm64. Neither platform has completed independent release qualification.</p>
+					<p>Fixes go to the latest commit of the default branch. The support policy applies from the first full release.</p>
+					<p>Reports name <code>tokenscope 0.1.0</code>, the Framework producer, for product <code>0.2.0</code>.</p>
+					<p>This page is tested on Chromium, with selected tests on Firefox and WebKit. It has had no manual screen-reader pass.</p>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/0bbca47280398b5270f4e0f7cb967ae2d9543e8b/docs/component-updates.md#product-support-and-update-policy" target="_blank" rel="noopener">Support and update policy</a>
+				</article>
+				<article class="tile" id="methodology">
+					<h3>Method and limits</h3>
+					<p>TokenScope records observations about declared checks, run locally against a pinned runtime. A person turns them into an assessment. A finding is not proof of exploitability, a held check is not a safety claim, and nothing here is a certification.</p>
+					<p>Excluded positions were not evaluated. For generic targets, <code>INV-AUTH-001</code> and <code>INV-ATOM-001</code> can report held without the captured state that would show it. Generic execution has no memory ceiling or isolation.</p>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/0bbca47280398b5270f4e0f7cb967ae2d9543e8b/docs/security/assessment-methodology.md" target="_blank" rel="noopener">Assessment methodology</a>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/0bbca47280398b5270f4e0f7cb967ae2d9543e8b/docs/threat-model.md" target="_blank" rel="noopener">Threat model</a>
+				</article>
+				<article class="tile" id="dataHandling">
+					<h3>Data handling and retention</h3>
+					<p>This page writes no cookies or browser storage. Saved files you open stay in this tab and are gone when you close or reload it.</p>
+					<p>A scan sends the address, cluster and any custom IDL to the server that serves this page, which queries Solana RPC. A batch sends the whole specification. The address and cluster also appear in the address bar and browser history.</p>
+					<p>The page requests an optional font stylesheet from Google Fonts. The TokenScope HTTP provider writes no request or audit logs. That says nothing about Google Fonts, Solana RPC providers, or a proxy or host in front of the provider, which may keep their own. The product runs no evidence service and promises no retention period.</p>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope-web/blob/main/docs/guides/web-evidence.md#privacy" target="_blank" rel="noopener">Privacy of saved evidence</a>
+				</article>
+				<article class="tile" id="serviceBoundary">
+					<h3>Service boundaries</h3>
+					<p><strong>Supported:</strong> local use of <code>tokenscope serve</code> by a trusted caller. By default it has no authentication, allows any origin and runs batch specifications.</p>
+					<p>Its optional token is one shared secret, not customer identity, and this page cannot send it. It has no TLS or tenant isolation and is not accepted for production. A healthy <code>/health</code> response shows only that the process answers.</p>
+					<p><strong>Not offered:</strong> customer accounts, hosted assessment, hosted execution or monitoring.</p>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/0bbca47280398b5270f4e0f7cb967ae2d9543e8b/docs/decisions/service-boundary.md" target="_blank" rel="noopener">Local and hosted boundary</a>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/0bbca47280398b5270f4e0f7cb967ae2d9543e8b/docs/operations/service-access.md" target="_blank" rel="noopener">Access controls</a>
+				</article>
+			</div>
+			<details id="advisories">
+				<summary>Dependency advisories accepted for 0.2.0 (6)</summary>
+				<div class="scroll-x" role="region" aria-label="Accepted dependency advisories" tabindex="0">
+					<table class="flow-table">
+						<thead><tr><th>Advisory</th><th>Package</th><th>Why accepted</th></tr></thead>
+						<tbody>
+							<tr><td>RUSTSEC-2026-0620</td><td>curve25519-dalek 4.1.3</td><td>Stable builds do not select the affected backend; no compatible fix.</td></tr>
+							<tr><td>RUSTSEC-2026-0387</td><td>crypto-bigint 0.5.5</td><td>The host holds no signing secret on this path; no compatible fix.</td></tr>
+							<tr><td>RUSTSEC-2025-0141</td><td>bincode 1.3.3</td><td>Unmaintained; tracked upstream.</td></tr>
+							<tr><td>RUSTSEC-2024-0388</td><td>derivative 2.2.0</td><td>Unmaintained; tracked upstream.</td></tr>
+							<tr><td>RUSTSEC-2025-0161</td><td>libsecp256k1 0.7.2</td><td>Unmaintained; tracked upstream.</td></tr>
+							<tr><td>RUSTSEC-2024-0436</td><td>paste 1.0.15</td><td>Unmaintained; tracked upstream.</td></tr>
+						</tbody>
+					</table>
+				</div>
+				<p class="muted">All reach the shipped command-line tool through the Mollusk runtime. The exceptions expire on 2027-03-15 and are reassessed at any lock or toolchain change.</p>
+				<a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/0bbca47280398b5270f4e0f7cb967ae2d9543e8b/docs/dependency-review.md#unresolved-advisory-register" target="_blank" rel="noopener">Advisory register</a>
+			</details>
 		</div>
 	</section>
 
