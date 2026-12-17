@@ -55,13 +55,89 @@ test('a code cannot be replayed and failures look alike', async () => {
   assert.deepEqual([replay, unknown, wrong], Array(3).fill([401, { error: 'authentication failed' }]));
 });
 
-test('parallel wrong guesses lock the account, and the lock expires', async () => {
-  const { w, owner, attempt } = await oneOrganization();
+// Signs in from a named source.
+const from = (w, user, source, changes = {}) => w.service.handle({ method: 'POST', path: '/v1/sessions', source,
+  body: { organization_id: user.organizationId, email: user.email, password: PASSWORD, totp: w.code(user.secret), ...changes } })
+  .then(([status]) => status, () => 401);
+const WRONG = { password: 'not-the-password-here' };
+const wrongCode = (w, user) => ['000000', '111111', '222222', '333333'].find(c => ![-1, 0, 1].some(o => w.code(user.secret, o) === c));
+
+test('parallel guesses get the free allowance only, and the source backs off progressively', async () => {
+  const { w, owner } = await oneOrganization();
   w.advance(60_000);
-  await Promise.all(Array.from({ length: 12 }, () => attempt({ password: 'not-the-password-here' })));
-  assert.equal((await attempt())[0], 401);
-  w.advance(POLICY.lockMs + 1);
-  assert.equal((await attempt({ totp: w.code(owner.secret) }))[0], 201);
+  await Promise.all(Array.from({ length: 12 }, () => from(w, owner, 'x', WRONG)));
+  // Five were counted; the other seven were refused without lengthening the wait.
+  assert.equal(await from(w, owner, 'x'), 401);
+  w.advance(POLICY.backoffMs);
+  assert.equal(await from(w, owner, 'x', WRONG), 401); // sixth: the wait doubles
+  w.advance(POLICY.backoffMs);
+  assert.equal(await from(w, owner, 'x'), 401);
+  w.advance(POLICY.backoffMs);
+  assert.equal(await from(w, owner, 'x'), 201);
+});
+
+test('the wait never exceeds its ceiling', async () => {
+  const { w, owner } = await oneOrganization();
+  for (let i = 0; i < 30; i += 1) {
+    await from(w, owner, 'x', WRONG);
+    w.advance(POLICY.maxBackoffMs);
+  }
+  assert.equal(await from(w, owner, 'x'), 201);
+});
+
+test('a stranger without the password cannot delay the owner signing in elsewhere', async () => {
+  const { w, owner } = await oneOrganization();
+  w.advance(60_000);
+  for (let i = 0; i < 40; i += 1) await from(w, owner, `attacker-${i % 4}`, WRONG);
+  assert.equal(await from(w, owner, 'owner'), 201);
+});
+
+test('second-factor guesses are limited across sources, and the limit ends', async () => {
+  const { w, owner } = await oneOrganization();
+  w.advance(60_000);
+  for (let i = 0; i < POLICY.freeFailures; i += 1) await from(w, owner, `s${i}`, { totp: wrongCode(w, owner) });
+  assert.equal(await from(w, owner, 'fresh'), 401);
+  w.advance(POLICY.maxBackoffMs);
+  assert.equal(await from(w, owner, 'fresh'), 201);
+});
+
+test('one source spraying many addresses is slowed, and its own sign-in does not reset that', async () => {
+  const { w, owner } = await oneOrganization();
+  w.advance(60_000);
+  for (let i = 0; i < POLICY.sourceFailures - 2; i += 1) await from(w, owner, 'spray', { email: `n${i}@tenant.test` });
+  assert.equal(await from(w, owner, 'spray'), 201);
+  await from(w, owner, 'spray', { email: 'y@tenant.test' });
+  await from(w, owner, 'spray', { email: 'z@tenant.test' });
+  w.advance(30_000); // a fresh code, but still inside no wait longer than 1 s so far
+  for (let i = 0; i < 6; i += 1) {
+    await from(w, owner, 'spray', { email: `m${i}@tenant.test` });
+    w.advance(POLICY.backoffMs * 2 ** i);
+  }
+  await from(w, owner, 'spray', { email: 'last@tenant.test' });
+  assert.equal(await from(w, owner, 'spray'), 401);
+  assert.equal(await from(w, owner, 'other'), 201);
+});
+
+test('expired sessions, invitations, enrollments and throttle records are removed', async () => {
+  const { w, id, owner } = await oneOrganization();
+  await w.signIn(owner);
+  await w.ok('POST', `/v1/organizations/${id}/memberships`, owner.token, { email: 'pending@tenant.test', role: 'viewer' });
+  await w.ok('POST', `/v1/organizations/${id}/memberships`, owner.token, { email: 'half@tenant.test', role: 'viewer' });
+  await w.ok('POST', '/v1/enrollments', undefined, { token: w.outbox.at(-1).token, password: PASSWORD });
+  await from(w, owner, 'x', WRONG);
+  const held = w.service.identity.held();
+  assert.ok(held.sessions && held.invites === 1 && held.enrollments === 1 && held.throttled, JSON.stringify(held));
+  w.advance(POLICY.inviteMs + 1);
+  // Any later use sweeps; nothing has to present the expired tokens.
+  assert.equal(w.service.identity.authenticate('unrelated'), null);
+  assert.deepEqual(w.service.identity.held(), { invites: 0, enrollments: 0, sessions: 0, throttled: 0 });
+});
+
+test('the throttle table stays bounded', async () => {
+  const w = world({ maxThrottled: 6 });
+  const user = { organizationId: 'org_0000000000000000', email: 'nobody@tenant.test', secret: '00' };
+  for (let i = 0; i < 10; i += 1) await from(w, user, `b${i}`);
+  assert.equal(w.service.identity.held().throttled, 6);
 });
 
 test('sessions expire when idle and at their absolute limit, and end on sign-out', async () => {

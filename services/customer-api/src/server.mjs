@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { consentActive, decide, reviewable, roleIn } from './authorization.mjs';
-import { AuthError, createIdentity, newId } from './identity.mjs';
+import { AuthError, createIdentity, newId, POLICY } from './identity.mjs';
 
 export const schema = JSON.parse(readFileSync(new URL('../schemas/customer-metadata-v1.json', import.meta.url), 'utf8'));
 
@@ -54,8 +54,8 @@ class HttpError extends Error {
 const stop = (status, message) => { throw new HttpError(status, message); };
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver } = {}) {
-  const identity = createIdentity({ now, deliver });
+export function createService({ now = Date.now, deliver, maxThrottled } = {}) {
+  const identity = createIdentity({ now, deliver, maxThrottled });
   // Every record lives in its organization's bucket and is looked up only there,
   // so a reference to another organization's record cannot resolve.
   const organizations = new Map();
@@ -200,23 +200,23 @@ export function createService({ now = Date.now, deliver } = {}) {
 
   /* ---- Routing ------------------------------------------------------- */
   const PUBLIC = {
-    '/v1/sessions': ['session_create', async b => {
-      const session = await identity.login(b);
+    '/v1/sessions': ['session_create', async (b, source) => {
+      const session = await identity.login(b, source);
       const bucket = organizations.get(b.organization_id);
       if (bucket) audit(bucket, { accountId: session.account_id, realm: 'customer' }, 'create', 'session', null, 'allowed');
       return session;
     }],
-    '/v1/staff/sessions': ['staff_session_create', b => identity.login(b)],
+    '/v1/staff/sessions': ['staff_session_create', (b, source) => identity.login(b, source)],
     '/v1/enrollments': ['enrollment_create', b => identity.enroll(b)],
     '/v1/enrollments/confirm': ['enrollment_confirm', b => identity.confirm(b)],
-    '/v1/recoveries': ['recovery_create', b => identity.recover(b)],
+    '/v1/recoveries': ['recovery_create', (b, source) => identity.recover(b, source)],
   };
 
-  async function handle({ method, path, token, body }) {
+  async function handle({ method, path, token, body, source }) {
     const checked = name => valid(schema.$defs[name], body) ? body : stop(400, 'invalid request');
     if (method === 'POST' && Object.hasOwn(PUBLIC, path)) {
       const [shape, run] = PUBLIC[path];
-      return [201, await run(checked(shape))];
+      return [201, await run(checked(shape), source)];
     }
     const principal = identity.authenticate(token) || stop(401, 'authentication required');
     if (method === 'DELETE' && path === '/v1/session') {
@@ -272,6 +272,8 @@ async function readBody(request) {
 }
 
 export function createHttpServer(service) {
+  // Also clear expired records while no request arrives.
+  const timer = setInterval(service.identity.sweep, POLICY.sweepMs).unref();
   return createServer({ requestTimeout: 10_000, headersTimeout: 10_000 }, async (request, response) => {
     let status;
     let payload;
@@ -280,7 +282,7 @@ export function createHttpServer(service) {
       if (!/^(127\.0\.0\.1|\[::1\]|localhost)(:\d+)?$/.test(request.headers.host || '')) stop(421, 'unknown host');
       const bearer = /^Bearer ([A-Za-z0-9_-]{1,128})$/.exec(request.headers.authorization || '');
       [status, payload] = await service.handle({ method: request.method, path: request.url.split('?', 1)[0],
-        token: bearer?.[1], body: await readBody(request) });
+        token: bearer?.[1], body: await readBody(request), source: request.socket.remoteAddress });
     } catch (error) {
       status = error instanceof AuthError ? 401 : error instanceof HttpError ? error.status : 500;
       payload = { error: status === 500 ? 'internal error' : error.message };
@@ -288,7 +290,7 @@ export function createHttpServer(service) {
     response.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
       ...(payload && { 'Content-Type': 'application/json; charset=utf-8' }) });
     response.end(payload && JSON.stringify(payload));
-  });
+  }).on('close', () => clearInterval(timer));
 }
 
 export const LOOPBACK = '127.0.0.1';

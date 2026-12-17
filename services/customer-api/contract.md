@@ -3,11 +3,12 @@
 A06, O08 and O09 under planning revision TS-R2-7CB93BB6-P01, implemented under
 the owner's
 [sequencing adjustment](https://github.com/Zerovant-Labs/tokenscope/pull/104):
-internal work with **synthetic data only**, before O23 is accepted.
+internal work with **synthetic data only**. **O08 and O09 are partial**; see
+[Not met](#not-met).
 
 **This is not a customer service.** It is deployed nowhere and accepts no
-customer. O23 stays open and is required before any customer is activated.
-Nothing here claims O23, customer-service, deployment or isolation acceptance.
+customer. Nothing here claims customer-service, deployment or isolation
+acceptance, and no customer activation is authorized.
 
 ## Boundary
 
@@ -87,7 +88,10 @@ C is create, R is read, U is update. An empty cell is denied.
 | Invitation | Single use, 24 hours, delivered out of band, never returned to the inviter |
 | Password | 14 to 128 characters, stored as scrypt |
 | MFA | TOTP required for every account. A code works once. No sign-in without it |
-| Lock | Five attempts without success lock the account for 15 minutes |
+| Throttling | No account is locked. Waits start at 1 second, double, and never exceed 5 minutes; a refused attempt does not lengthen one |
+| By source | Five failures for one account, or twenty across accounts, start the waits |
+| By account | Five second-factor failures after the right password start waits that apply to every source |
+| Cleanup | Expired sessions, invitations, enrollments and idle throttle records are removed; the throttle table holds at most 10,000 entries |
 | Sessions | Opaque token, stored hashed. 15 minutes idle, 8 hours at most |
 | Lost second factor | Password and one of eight single-use recovery codes, then new enrollment |
 | Lost password | Operator reset, with no HTTP route |
@@ -109,7 +113,7 @@ keeps the latest 10,000 entries in memory.
 | Security review | Not done |
 | Operating policy | No invitation delivery, no identity check for an operator reset, no staff account lifecycle |
 | Durability | No database, backup, retention, deletion or recovery |
-| Abuse limits | No per-address rate limit. Sign-in attempts spend CPU on password hashing. Expired sessions and invitations are not swept. A locked account is a denial of service on its holder |
+| Abuse limits | The source is the socket's peer address, so behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |
 | Audit integrity | Not append-only or tamper-evident. A member can push older entries past the cap. Staff sign-ins and failed sign-ins are not recorded |
 | Transport | No TLS. Loopback only |
 

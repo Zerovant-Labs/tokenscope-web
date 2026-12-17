@@ -5,10 +5,10 @@ import { AuthError, totpAt, POLICY } from '../src/identity.mjs';
 export const PASSWORD = 'synthetic-password-only';
 
 // A service with a clock the test moves and an outbox in place of mail.
-export function world() {
+export function world(options = {}) {
   let time = 1_800_000_000_000;
   const outbox = [];
-  const service = createService({ now: () => time, deliver: message => outbox.push(message) });
+  const service = createService({ ...options, now: () => time, deliver: message => outbox.push(message) });
   const advance = ms => { time += ms; };
   const now = () => time;
 
