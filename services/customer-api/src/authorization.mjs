@@ -16,6 +16,11 @@ export const POLICY = Object.freeze({
   remediation: { read: [...ALL, 'staff_reviewer'], create: WRITERS, update: WRITERS },
   subscription: { read: ['owner', 'staff_admin'], create: ['staff_admin'], update: ['staff_admin'] },
   audit: { read: ['owner', 'staff_admin'] },
+  // Whoever may read evidence may ask to fetch it; only an owner sees or revokes all grants.
+  grant: { create: [...ALL, 'staff_reviewer'], read: ['owner'], update: ['owner'] },
+  // Taking all data out, or destroying it, is the customer's alone.
+  export: { read: ['owner'] },
+  data: { delete: ['owner'] },
 });
 
 export const consentActive = (bucket, engagementId, purpose, at) => [...bucket.consent.values()]

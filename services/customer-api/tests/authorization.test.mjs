@@ -5,9 +5,9 @@ import { before, describe, test } from 'node:test';
 import { schema, valid } from '../src/server.mjs';
 import { world } from './helpers.mjs';
 
-const COLLECTIONS = ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations', 'subscriptions'];
+const COLLECTIONS = ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations', 'subscriptions', 'grants'];
 const UPDATES = { memberships: { role: 'viewer' }, engagements: { status: 'closed' }, consents: { status: 'revoked' },
-  remediations: { status: 'closed' }, subscriptions: { status: 'ended' } };
+  remediations: { status: 'closed' }, subscriptions: { status: 'ended' }, grants: { status: 'revoked' } };
 const createBody = (tenant, collection) => {
   const { engagements, revisions, profiles, evidence, reviews } = tenant.records;
   const engagement_id = engagements.id;
@@ -21,12 +21,15 @@ const createBody = (tenant, collection) => {
     reviews: { engagement_id, evidence_id: evidence.id, disposition: 'confirmed', note: 'n' },
     remediations: { engagement_id, review_id: reviews.id, note: 'n' },
     subscriptions: { plan: 'evaluation' },
+    grants: { evidence_id: evidence.id },
   }[collection];
 };
 
 // Every operation on one tenant, as [method, path, body].
 function operations(tenant) {
-  const list = [['GET', tenant.base], ['GET', `${tenant.base}/audit`]];
+  const list = [['GET', tenant.base], ['GET', `${tenant.base}/audit`], ['GET', `${tenant.base}/export`],
+    ['POST', `${tenant.base}/downloads`, { token: tenant.downloadToken }],
+    ['DELETE', tenant.base, { confirm: tenant.id }], ['DELETE', `${tenant.base}/engagements/${tenant.records.engagements.id}`]];
   for (const collection of COLLECTIONS) {
     const item = `${tenant.base}/${collection}/${tenant.records[collection].id}`;
     list.push(['GET', `${tenant.base}/${collection}`], ['GET', item], ['POST', `${tenant.base}/${collection}`, createBody(tenant, collection)]);
@@ -53,15 +56,16 @@ describe('tenant isolation', () => {
   test('every record matches its schema and every collection is covered', async () => {
     const records = await snapshot(a);
     const names = { memberships: 'membership', engagements: 'engagement', consents: 'consent', revisions: 'revision', profiles: 'profile',
-      evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', audit: 'audit' };
+      evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', audit: 'audit' };
     records.audit = (await w.ok('GET', `${a.base}/audit`, a.owner.token)).items;
     for (const [collection, items] of Object.entries(records)) {
       assert.ok(items.length, collection);
       for (const item of items) assert.ok(valid(schema.$defs[names[collection]], item), `${collection} ${JSON.stringify(item)}`);
     }
     assert.ok(valid(schema.$defs.organization, await w.ok('GET', a.base, a.owner.token)));
-    const recorded = Object.keys(schema.$defs).filter(n => !/_(create|update|confirm)$/.test(n));
-    assert.deepEqual(recorded.sort(), ['organization', ...Object.values(names)].sort());
+    const recorded = Object.keys(schema.$defs).filter(n => !/_(create|update|confirm|delete)$/.test(n));
+    // Deletion records are outside any organization; retention.test.mjs checks them.
+    assert.deepEqual(recorded.sort(), ['deletion', 'organization', ...Object.values(names)].sort());
   });
 
   test('no role of one tenant can reach anything of another', async () => {
@@ -130,10 +134,10 @@ describe('tenant isolation', () => {
     const shared = ['engagements', 'consents', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations'];
     const work = ['engagements', 'revisions', 'profiles', 'evidence', 'remediations'];
     for (const [who, user, read, create] of [
-      ['owner', a.owner, ['memberships', ...shared, 'subscriptions', 'audit'], ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'remediations']],
-      ['member', a.writer, shared, work],
-      ['viewer', a.viewer, shared, []],
-      ['reviewer', reviewer, ['engagements', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations'], ['reviews']],
+      ['owner', a.owner, ['memberships', ...shared, 'subscriptions', 'grants', 'audit'], ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'remediations', 'grants']],
+      ['member', a.writer, shared, [...work, 'grants']],
+      ['viewer', a.viewer, shared, ['grants']],
+      ['reviewer', reviewer, ['engagements', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations'], ['reviews', 'grants']],
       ['admin', admin, ['subscriptions', 'audit'], ['memberships', 'subscriptions']],
     ]) {
       assert.deepEqual(await allowed(user, 'GET'), read, `${who} read`);
