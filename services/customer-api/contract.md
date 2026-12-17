@@ -168,7 +168,7 @@ per directory.
 | Requirement | State |
 | --- | --- |
 | Reviewed identity provider (O08) | **Not met.** The provider here is local and synthetic. None is selected, reviewed or provisioned |
-| Independent cross-tenant tests (O09) | **Not met.** The negative tests were written by the implementer |
+| Independent isolation verification (O09) | **Partial.** Independent AI-generated, contract-based tests passed against `b5eeca5`, the metadata-only service (426 assertions, 220 HTTP requests), accepted by the owner as test evidence within the synthetic scope. They do not cover stored files, downloads, the audit chain or concurrent requests, and have not been rerun since. Human review and acceptance remain open |
 | Security review | Not done |
 | Operating policy | No invitation delivery, no identity check for an operator reset, no staff account lifecycle |
 | Key management (O15) | **Not met.** Keys are in process memory; no key service, rotation or recovery. Stored files cannot be read after a restart |
