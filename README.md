@@ -52,6 +52,9 @@ the same round of work, with its pinned links and its browser tests.
 - [Deployment policy](docs/deployment.md): what may be served and how to verify
   it.
 - [Execution plan](docs/planning/README.md): planned work and its gates.
+- [Customer metadata service](services/customer-api/contract.md): an internal,
+  synthetic-data implementation that is not deployed or offered. It is separate
+  from the page and its build.
 
 ## Develop and test
 
@@ -72,8 +75,8 @@ empty states, the scanner's GET and POST shapes, batch error handling, and
 SARIF download. The suite intercepts external web requests. Web CI verifies
 the same build and retains the artifact and digest for the tested revision.
 
-CI runs the whole suite on Chromium and the evidence, scanner and trust tests on Firefox. A change
-to documentation only skips both. `gate` is the required check. To run tests in another engine, install it once and set `BROWSER`:
+CI runs the whole suite on Chromium, the evidence, scanner and trust tests on Firefox, and the
+customer service tests. A change to documentation only skips all three. `gate` is the required check. To run tests in another engine, install it once and set `BROWSER`:
 
 ```sh
 npx playwright install firefox webkit

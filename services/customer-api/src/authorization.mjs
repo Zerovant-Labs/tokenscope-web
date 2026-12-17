@@ -1,0 +1,55 @@
+// O09: every access decision. Anything not listed here is denied.
+const ALL = ['owner', 'member', 'viewer'];
+const WRITERS = ['owner', 'member'];
+
+// resource type -> action -> roles that may take it.
+export const POLICY = Object.freeze({
+  organization: { read: [...ALL, 'staff_admin'], create: ['staff_admin'] },
+  membership: { read: ['owner'], create: ['owner', 'staff_admin'], update: ['owner'] },
+  engagement: { read: [...ALL, 'staff_reviewer'], create: WRITERS, update: ['owner'] },
+  reviewers: { update: ['staff_admin'] },
+  consent: { read: ALL, create: ['owner'], update: ['owner'] },
+  revision: { read: [...ALL, 'staff_reviewer'], create: WRITERS },
+  profile: { read: [...ALL, 'staff_reviewer'], create: WRITERS },
+  evidence: { read: [...ALL, 'staff_reviewer'], create: WRITERS },
+  review: { read: [...ALL, 'staff_reviewer'], create: ['staff_reviewer'] },
+  remediation: { read: [...ALL, 'staff_reviewer'], create: WRITERS, update: WRITERS },
+  subscription: { read: ['owner', 'staff_admin'], create: ['staff_admin'], update: ['staff_admin'] },
+  audit: { read: ['owner', 'staff_admin'] },
+});
+
+export const consentActive = (bucket, engagementId, purpose, at) => [...bucket.consent.values()]
+  .some(c => c.engagement_id === engagementId && c.purpose === purpose && c.status === 'active' && at < c.expires_at);
+
+// A reviewer reaches an engagement only while assigned to it, it is not closed,
+// and the customer's review consent is in force.
+export function reviewable(bucket, engagementId, accountId, at) {
+  const engagement = bucket.engagement.get(engagementId);
+  return !!engagement && engagement.status === 'active' && engagement.reviewer_ids.includes(accountId)
+    && consentActive(bucket, engagementId, 'staff_review', at);
+}
+
+// The role this principal holds toward one organization, or null for none.
+export function roleIn(principal, bucket) {
+  if (principal.realm === 'staff') return principal.staffRole;
+  if (principal.organizationId !== bucket.record.id) return null;
+  const membership = [...bucket.membership.values()].find(m => m.account_id === principal.accountId && m.status === 'active');
+  return membership ? membership.role : null;
+}
+
+/*
+ * 'hidden'    answer as if nothing exists, so another tenant learns nothing;
+ * 'forbidden' the principal may see this organization but not take this action;
+ * 'allow'.
+ * engagementId is the engagement of the record, or of the record to be created.
+ */
+export function decide({ principal, bucket, type, action, engagementId, at }) {
+  if (!bucket) return 'hidden';
+  const role = roleIn(principal, bucket);
+  if (!role) return 'hidden';
+  if (role === 'staff_reviewer') {
+    const assigned = [...bucket.engagement.keys()].filter(id => reviewable(bucket, id, principal.accountId, at));
+    if (!assigned.length || (engagementId && !assigned.includes(engagementId))) return 'hidden';
+  }
+  return POLICY[type]?.[action]?.includes(role) ? 'allow' : 'forbidden';
+}
