@@ -252,10 +252,15 @@ synthetic, and a test checks that digest.
 
 | Record | Rule |
 | --- | --- |
-| `monitorevents` | An owner or member imports an event into an open engagement. It is stored exactly as Scan wrote it and validated against a closed schema. An event already imported (same subscription and sequence) answers `409`. Events are never changed |
+| `monitorevents` | An owner or member imports an event into an open engagement. It is stored exactly as Scan wrote it and validated against a closed schema. Events are never changed. Import **one Scan state file per engagement**: its sequence numbers are unique only within that file. The same event again answers `409 event already imported`. A different event under an imported sequence number answers `409 conflicting event for this sequence`; it is refused and reported, never dropped or substituted |
 | `acknowledgments` | An owner or member acknowledges an event once, with an optional note. It changes nothing else |
 | `preferences` | Each person chooses which event kinds need their attention in this workspace. Settings are personal: even an owner neither lists nor reads another account's |
 
+- **Sequence and gaps.** Events may arrive in any order and in parts. The page
+  shows the highest imported sequence and every missing range from 1, with a
+  warning while any is missing, and says which gaps an import filled. Gaps are
+  computed from the stored events, so they are never stale. A conflicting event
+  is named in the import result so it can be investigated.
 - **Stale reports.** The indicator is the `report_freshness` of the latest event
   for each program. `unknown` is shown as unknown, never as unchanged, and an
   engagement with no history says that this does not show a program is unchanged.
@@ -269,8 +274,15 @@ synthetic, and a test checks that digest.
   follow the same authorization as other records, and are exported and deleted
   with them.
 - **Imports are trusted as recorded.** The service cannot confirm that an event
-  came from a real monitor; it checks only its shape. Live RPC collection has not
-  been exercised (Scan's own limit).
+  came from a real monitor; it checks only its shape.
+- **Live evidence is Scan's, and thin.** Scan recorded one read-only sample on
+  public devnet (2026-12-17): recorded slots stayed within an independent
+  finalized-slot bracket, an unchanged program stayed `current`, and an
+  unreachable source gave one `unverifiable` event and left freshness `unknown`.
+  No live change, lagging-node, rate-limit or mainnet case was exercised. Web ran
+  no RPC calls and uses only the synthetic sample.
+- **Unverifiable events.** They show "Not compared": no value was read, which is
+  not the same as no change.
 
 ## Not met
 
