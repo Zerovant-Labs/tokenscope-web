@@ -69,6 +69,13 @@ the producer's observation digest from the saved trace.
   loopback address), or when a state value is not an integer. It says so and
   withholds the verdicts.
 
+An inapplicable position with no recorded reason is not a permitted exclusion.
+Campaigns saved before Framework `c263de2` record no reason, so they stay
+incomplete. Opening them does not upgrade them; record the campaign again. A
+`satisfied` declared scope does not mean that the campaign was accepted: runs
+can still have unexpected outcomes, and this page reports no disposition for a
+campaign.
+
 Redacted reports, campaign reports and catalog files do not carry the
 observations, so their statuses cannot be checked this way.
 
@@ -121,6 +128,9 @@ is not covered until the product adopts it. The recorded limits include:
 - Legacy JUnit and the text report are not property gates.
 - The browser comparison covers Chromium only, had no manual screen-reader pass
   and does not run in the product's hosted CI.
+
+Later Firefox and WebKit test runs in this repository do not change that
+record. No manual screen-reader pass has been made.
 
 Importing a large file parses and checks it on the page's main thread, so the
 tab does not respond until it finishes.

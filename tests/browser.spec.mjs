@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 
 const fixtures = JSON.parse(await readFile(new URL('./http-v1.json', import.meta.url), 'utf8'));
@@ -1121,7 +1122,7 @@ test('starts empty and keeps logs and metadata from saved files as text', async 
 });
 
 /* ---- Keyboard, contrast and layout ---------------------------------- */
-test('operates the scanner and the evidence views from the keyboard', async ({ page }) => {
+test('operates the scanner and the evidence views from the keyboard', async ({ page, browserName }) => {
   await serveScan(page, fixtures.scan);
   await page.goto('/');
   await page.locator('#inputBox').focus();
@@ -1134,7 +1135,8 @@ test('operates the scanner and the evidence views from the keyboard', async ({ p
   await expect(page.getByRole('button', { name: 'Run Spec in SVM' })).toBeVisible();
   await page.getByLabel('Read as').focus();
   for (const label of ['Open saved files', 'Expected SHA-256']) {
-    await page.keyboard.press('Tab');
+    // Safari's default Tab skips non-text controls; Option+Tab visits them all.
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
     await expect(page.getByLabel(label)).toBeFocused();
   }
   await openFiles(page, 'campaign', sampleFile('campaign-v1'));
@@ -1762,11 +1764,134 @@ test('links current references at the adopted revisions', async ({ page }) => {
   await page.goto('/');
   const links = await page.locator('a[href*="/blob/"], a[href*="/tree/"]')
     .evaluateAll(nodes => [...new Set(nodes.map(node => node.getAttribute('href')))].sort());
-  const framework = 'https://github.com/Zerovant-Labs/tokenscope-framework/blob/50425c1d1cfd5f2bbed8545c1249974d32f16942';
+  const framework = 'https://github.com/Zerovant-Labs/tokenscope-framework/blob/c263de2231d70c2d06ce0b5377e0b88d6203db20';
   expect(links).toEqual([
     `${framework}/docs/invariants.md`,
     `${framework}/docs/supported-extensions.md`,
-    'https://github.com/Zerovant-Labs/tokenscope-scan/blob/258fa46487c68e9142856b6c29874eddecff7f1a/docs/scanner.md',
+    'https://github.com/Zerovant-Labs/tokenscope-scan/blob/67fa1ef823a8632b72737a6acc486c8cb65b13ed/docs/scanner.md',
     'https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/http-contract.md',
   ]);
+});
+
+/* ---- SC02 not-compared --------------------------------------------- */
+function comparisonWith(outcomes, score) {
+  const body = structuredClone(fixtures.comparison.scored);
+  body.autoscan.checks = outcomes.map((outcome, i) => ({ instruction: `ix${i}`, fee_mint: 'mint', outcome }));
+  body.autoscan.findings = [];
+  body.autoscan.score = score;
+  return body;
+}
+
+for (const [label, score] of [['a null score', null], ['a claimed score', 100]]) {
+  test(`shows only not-compared checks with ${label} as unscored`, async ({ page }) => {
+    await scan(page, comparisonWith(['not-compared', 'not-compared'], score));
+    await expect(card(page)).toContainText('UNSCORED');
+    await expect(card(page)).toContainText('Not compared: 2 of 2 recorded comparisons.');
+    const checks = card(page).locator('[data-outcome="not-compared"]');
+    await expect(checks).toHaveCount(2);
+    await expect(checks.first()).toContainText('NOT ELIGIBLE');
+    await expect(checks.first()).toContainText('accounting under the fee is unestablished');
+    await expect(page.locator('.score-num')).toHaveText('N/A');
+    await expect(card(page)).not.toContainText('258fa46');
+    await page.getByRole('button', { name: 'Plain Text' }).click();
+    await expect(page.locator('#tabText')).toContainText('not-compared (not eligible)');
+    await expect(page.locator('#tabText')).not.toContainText('score:');
+  });
+}
+
+test('keeps a score to compared checks and limits what a historical ok shows', async ({ page }) => {
+  await scan(page, comparisonWith(['ok', 'not-compared'], 100));
+  await expect(page.locator('.score-label')).toHaveText('Fee score / 100 over 1 comparison(s)');
+  await expect(card(page)).toContainText('1 of 2 recorded comparisons are eligible');
+  await expect(card(page)).toContainText('Not compared: 1 of 2 recorded comparisons.');
+  await expect(card(page)).toContainText('Scan 258fa46 or earlier does not show that an amount was compared');
+  await page.getByRole('button', { name: 'Plain Text' }).click();
+  await expect(page.locator('#tabText')).toContainText('does not record its scanner revision');
+});
+
+/* ---- M04-9 RG-1 evidence ------------------------------------------- */
+// Byte-exact synthetic files of the RG-1 one-step scope; see
+// tests/fixtures/rg1/README.md for their sources.
+const rg1Dir = new URL('./fixtures/rg1/', import.meta.url);
+const rg1Sums = Object.fromEntries((await readFile(new URL('SHA256SUMS', rg1Dir), 'utf8'))
+  .trim().split('\n').map(line => line.split(/\s+/).reverse()));
+async function rg1File(name) {
+  const packed = name.includes('campaign');
+  const bytes = await readFile(new URL(packed ? `${name}.gz` : name, rg1Dir));
+  return { name, mimeType: 'application/json', buffer: packed ? gunzipSync(bytes) : bytes };
+}
+
+test('carries the RG-1 artifacts unchanged', async () => {
+  expect(Object.keys(rg1Sums)).toHaveLength(6);
+  for (const [name, digest] of Object.entries(rg1Sums)) {
+    expect(createHash('sha256').update((await rg1File(name)).buffer).digest('hex'), name).toBe(digest);
+  }
+});
+
+for (const [control, completeness, satisfaction, run0, position] of [
+  // Positions without a recorded reason are not exclusions.
+  ['historical', { complete: 0, incomplete: 9 }, { satisfied: 0, violated: 0, unknown: 9 },
+    ['Incomplete', 'Unknown'], /^step 0: inapplicable, not permitted$/],
+  ['vulnerable', { complete: 0, incomplete: 9 }, { satisfied: 0, violated: 5, unknown: 4 },
+    ['Incomplete', 'Unknown'], /^step 0: inapplicable, not permitted$/],
+  ['corrected', { complete: 9, incomplete: 0 }, { satisfied: 9, violated: 0, unknown: 0 },
+    ['Complete', 'Satisfied'], /^step 0: permitted exclusion \(.+\)$/],
+]) {
+  test(`RG-1 ${control} control: declared scope stays separate from acceptance`, async ({ page }) => {
+    const requests = await openEvidence(page);
+    await openFiles(page, 'compatibility_profile', await rg1File(`${control}-declaration-1step.json`));
+    await openFiles(page, 'campaign', await rg1File(`${control}-campaign-1step.json`));
+    // Five of the 14 runs are outside the one-step scope and declare nothing.
+    for (const [field, count] of Object.entries({ ...completeness, ...satisfaction })) {
+      await expect(value(page, field).last(), field).toHaveText(String(count));
+    }
+    await expect(value(page, 'undeclared').first()).toHaveText('5');
+    await expect(value(page, 'execution failures')).toHaveText('2');
+    await expect(viewer(page)).toContainText('Campaign disposition is unavailable.');
+    await expect(viewer(page)).not.toContainText(/\baccepted\b/i);
+    await run(page, 0).locator('summary').first().click();
+    await expect(value(page, 'Declaration identity')).toHaveText('Bound');
+    await expect(value(page, 'Declaration bytes')).toContainText('Matching');
+    await expect(value(page, 'Completeness')).toHaveText(run0[0]);
+    await expect(value(page, 'Satisfaction')).toHaveText(run0[1]);
+    await expect(run(page, 0).getByText(position).first()).toBeVisible();
+    if (control === 'vulnerable') {
+      const summary = scenarios(page).getByText(/^Run 1 ·/);
+      await summary.click();
+      const second = summary.locator('..');
+      await expect(second.locator('[data-field="Satisfaction"]')).toHaveText('Violated');
+      await expect(second.getByText(/^step 0: violated/).first()).toBeVisible();
+    }
+    expect(requests).toEqual([]);
+  });
+}
+
+/* ---- Assistive technology state ------------------------------------ */
+test('exposes selected views, import results and heading levels', async ({ page }) => {
+  await scan(page, fixtures.comparison.scored);
+  const pressed = name => page.getByRole('button', { name, pressed: true });
+  await expect(pressed('By Program ID')).toBeVisible();
+  await expect(pressed('Visual Report')).toBeVisible();
+  await page.getByRole('button', { name: 'Plain Text' }).click();
+  await expect(pressed('Plain Text')).toBeVisible();
+  await expect(pressed('Visual Report')).toHaveCount(0);
+  const idl = page.getByRole('button', { name: 'Attach Custom IDL' });
+  await expect(idl).toHaveAttribute('aria-expanded', 'false');
+  await idl.click();
+  await expect(idl).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Batch Spec (JSON)' }).click();
+  await expect(pressed('Batch Spec (JSON)')).toBeVisible();
+  await expect(pressed('By Program ID')).toHaveCount(0);
+  await openFiles(page, 'campaign', sampleFile('campaign-v1'));
+  await expect(page.getByRole('status')).toHaveText('Opened campaign-v1.json.');
+  await run(page, 0).locator('summary').first().click();
+  const skipped = await page.evaluate(() => {
+    let level = 0;
+    return [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(h => h.checkVisibility()).filter(h => {
+      const jump = Number(h.tagName[1]) > level + 1;
+      level = Number(h.tagName[1]);
+      return jump;
+    }).map(h => h.textContent.trim());
+  });
+  expect(skipped).toEqual([]);
 });

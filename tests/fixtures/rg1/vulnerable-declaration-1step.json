@@ -1,0 +1,113 @@
+{
+  "kind": "compatibility_profile",
+  "schema_version": 1,
+  "profile": {
+    "id": "rg1-0.2.0-vulnerable-escrow-1-step",
+    "version": "pre-correction"
+  },
+  "target": {
+    "target_id": "demo-escrow-vulnerable",
+    "program_id": "AivqrMfWFjacWBatbsscTHynxd8WcgBVUBpVuvjpu6jr",
+    "elf_sha256": "fe49e4303bd0ca67f3622f7627e23c435c1d59a638fe62a0e50c913341a2129d"
+  },
+  "runtime": {
+    "name": "mollusk-svm",
+    "version": "0.16.2",
+    "dependency_lock_sha256": "d9fb11ebb853ad3ff348c01856b19e51e2936905335ed3a1614057bcd2b31b3b"
+  },
+  "issuer_policy": {
+    "declaration": {
+      "id": "none-local-control",
+      "version": "1"
+    },
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "scope": {
+    "kind": "campaign",
+    "observation_model": "escrow",
+    "scenario_ids": [
+      "sc_18483a733e61e886",
+      "sc_3573a0f4384e7945",
+      "sc_df0dd599d80b346d",
+      "sc_2f4fe5926138aef9",
+      "sc_f09efa81cbc0fbcf",
+      "sc_5cb19438d7928240",
+      "sc_9b088a08852d7788",
+      "sc_629bbb8451c05510",
+      "sc_fca12b6c00d25b93"
+    ]
+  },
+  "exclusions": [],
+  "validity": {
+    "not_before": 1797379200,
+    "expires_at": 1805068800
+  },
+  "required_properties": [
+    {
+      "property": {
+        "producer_namespace": "campaign_registry",
+        "property_id": "INV-ACCT-001",
+        "definition_version": "tokenscope-framework/escrow/v1"
+      },
+      "positions": [
+        0
+      ],
+      "allow_inapplicable": true
+    },
+    {
+      "property": {
+        "producer_namespace": "campaign_registry",
+        "property_id": "INV-SOLV-001",
+        "definition_version": "tokenscope-framework/escrow/v1"
+      },
+      "positions": [
+        0
+      ],
+      "allow_inapplicable": true
+    },
+    {
+      "property": {
+        "producer_namespace": "campaign_registry",
+        "property_id": "INV-ATOM-001",
+        "definition_version": "tokenscope-framework/escrow/v1"
+      },
+      "positions": [
+        0
+      ],
+      "allow_inapplicable": true
+    },
+    {
+      "property": {
+        "producer_namespace": "campaign_registry",
+        "property_id": "INV-CONS-001",
+        "definition_version": "tokenscope-framework/escrow/v1"
+      },
+      "positions": [
+        0
+      ],
+      "allow_inapplicable": true
+    },
+    {
+      "property": {
+        "producer_namespace": "campaign_registry",
+        "property_id": "INV-AUTH-001",
+        "definition_version": "tokenscope-framework/escrow/v1"
+      },
+      "positions": [
+        0
+      ],
+      "allow_inapplicable": true
+    },
+    {
+      "property": {
+        "producer_namespace": "campaign_registry",
+        "property_id": "INV-CUST-001",
+        "definition_version": "tokenscope-framework/escrow/v1"
+      },
+      "positions": [
+        0
+      ],
+      "allow_inapplicable": true
+    }
+  ]
+}

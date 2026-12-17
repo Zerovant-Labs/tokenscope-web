@@ -8,7 +8,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   use: {
     baseURL,
-    browserName: 'chromium',
+    // Chromium by default. BROWSER=firefox or webkit selects another engine.
+    browserName: process.env.BROWSER || 'chromium',
     reducedMotion: 'reduce',
   },
   webServer: {

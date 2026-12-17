@@ -363,7 +363,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font
 /* Catalog, scope and contact */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-top: 1.25rem; }
 .tile { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-solid); padding: 18px; display: flex; flex-direction: column; gap: 8px; }
-.tile h4 { font-size: 1rem; line-height: 1.35; }
+.tile h3, .tile h4 { font-size: 1rem; line-height: 1.35; }
 .tile p, .tile li { color: var(--muted); font-size: 0.88rem; }
 .tile.planned { background: transparent; border-style: dashed; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
@@ -403,8 +403,8 @@ footer {
 			</div>
 		</div>
 		<ul class="facts" aria-label="Documented scope figures">
-			<li><b>6 + 7</b><span>core and extended campaign invariants</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/50425c1d1cfd5f2bbed8545c1249974d32f16942/docs/invariants.md" target="_blank" rel="noopener">Invariant catalog</a></li>
-			<li><b>2%</b><span>transfer-fee configuration used by scanner comparisons</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/258fa46487c68e9142856b6c29874eddecff7f1a/docs/scanner.md" target="_blank" rel="noopener">Scanner notes</a></li>
+			<li><b>6 + 7</b><span>core and extended campaign invariants</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/c263de2231d70c2d06ce0b5377e0b88d6203db20/docs/invariants.md" target="_blank" rel="noopener">Invariant catalog</a></li>
+			<li><b>2%</b><span>transfer-fee configuration used by scanner comparisons</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/67fa1ef823a8632b72737a6acc486c8cb65b13ed/docs/scanner.md" target="_blank" rel="noopener">Scanner notes</a></li>
 			<li><b>32 / 16 / 64</b><span>calls, setup calls and checks per web batch</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/http-contract.md" target="_blank" rel="noopener">HTTP contract</a></li>
 			<li><b>3</b><span>cluster names: mainnet, devnet, testnet</span><a class="src" href="https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/http-contract.md" target="_blank" rel="noopener">HTTP contract</a></li>
 		</ul>
@@ -487,9 +487,9 @@ footer {
 			</div>
 
 			<div class="glow-panel">
-				<div class="mode-switch" role="tablist" aria-label="Scanner Mode">
-					<button type="button" class="mode-btn active" data-mode="id">By Program ID</button>
-					<button type="button" class="mode-btn" data-mode="spec">Batch Spec (JSON)</button>
+				<div class="mode-switch" role="group" aria-label="Scanner Mode">
+					<button type="button" class="mode-btn active" data-mode="id" aria-pressed="true">By Program ID</button>
+					<button type="button" class="mode-btn" data-mode="spec" aria-pressed="false">Batch Spec (JSON)</button>
 				</div>
 
 				<form id="scanForm">
@@ -513,7 +513,7 @@ footer {
 							<button type="button" class="chip" data-id="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" data-cluster="mainnet">USDC Mint (Validation)</button>
 						</div>
 						<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
-							<button type="button" class="tab-btn" id="toggleIdlBtn">+ Attach Custom IDL</button>
+							<button type="button" class="tab-btn" id="toggleIdlBtn" aria-expanded="false">+ Attach Custom IDL</button>
 							<label class="check">
 								<input id="profileOnly" type="checkbox" />
 								Profile only (skip SVM checks)
@@ -567,10 +567,10 @@ footer {
 				<div id="resultsWrap" class="results-wrap hidden">
 					<div id="banner" class="banner"></div>
 					<div class="tabs">
-						<button type="button" class="tab-btn active" data-tab="visual">Visual Report</button>
-						<button type="button" class="tab-btn" data-tab="json">JSON Report</button>
-						<button type="button" class="tab-btn" data-tab="text">Plain Text</button>
-						<button type="button" class="tab-btn hidden" id="sarifTabBtn" data-tab="sarif">SARIF 2.1.0</button>
+						<button type="button" class="tab-btn active" data-tab="visual" aria-pressed="true">Visual Report</button>
+						<button type="button" class="tab-btn" data-tab="json" aria-pressed="false">JSON Report</button>
+						<button type="button" class="tab-btn" data-tab="text" aria-pressed="false">Plain Text</button>
+						<button type="button" class="tab-btn hidden" id="sarifTabBtn" data-tab="sarif" aria-pressed="false">SARIF 2.1.0</button>
 						<button type="button" class="tab-btn hidden" id="downloadSarifBtn">Download .sarif</button>
 					</div>
 					<div id="tabVisual" class="grid"></div>
@@ -632,7 +632,7 @@ footer {
 			</div>
 			<div class="cards">
 				<article class="tile">
-					<h4>Core campaign invariants</h4>
+					<h3>Core campaign invariants</h3>
 					<ul class="ids">
 						<li>INV-ACCT-001 deposit credit</li>
 						<li>INV-SOLV-001 vault solvency</li>
@@ -643,7 +643,7 @@ footer {
 					</ul>
 				</article>
 				<article class="tile">
-					<h4>Extended invariants (<code>--extended</code>)</h4>
+					<h3>Extended invariants (<code>--extended</code>)</h3>
 					<ul class="ids">
 						<li>INV-ZERO-001 zero truncation</li>
 						<li>INV-DILUT-001 share dilution</li>
@@ -655,16 +655,16 @@ footer {
 					</ul>
 				</article>
 				<article class="tile">
-					<h4>Token-2022 behavior exercised by Framework tests</h4>
-					<p>Transfer fees, freeze and thaw, default account state, pausable mints, CPI Guard, permanent delegate, multisig authorities, required memos, and transfer hooks (fixture hook only).</p>
-					<p>Confidential transfers are unsupported. These tests describe the tool, not your program.</p>
+					<h3>Token-2022 behavior exercised by Framework tests</h3>
+					<p>Transfer fees, freeze and thaw, default account state, pausable mints, CPI Guard, delegates and permanent delegate, multisig authorities, required memos, transfer hooks (fixture hook only), non-transferable mints, immutable owner, mint close authority, interest-bearing and scaled UI amounts, metadata and group pointers, and token metadata, groups and members.</p>
+					<p>Confidential transfer, confidential transfer fee, confidential mint and burn, and permissioned burn extensions are unsupported. These tests describe the tool, not your program.</p>
 					<div id="matrix"></div>
-					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/50425c1d1cfd5f2bbed8545c1249974d32f16942/docs/supported-extensions.md" target="_blank" rel="noopener">Extension matrix</a>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope-framework/blob/c263de2231d70c2d06ce0b5377e0b88d6203db20/docs/supported-extensions.md" target="_blank" rel="noopener">Extension matrix</a>
 				</article>
 				<article class="tile">
-					<h4>Limits</h4>
+					<h3>Limits</h3>
 					<p>Scanner comparisons depend on a supported IDL or recognized layout and on the instructions that can be reached. A bytecode reference is a static observation, not proof of use. This is testing tooling, not an audit of your program.</p>
-					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/258fa46487c68e9142856b6c29874eddecff7f1a/docs/scanner.md" target="_blank" rel="noopener">Interpreting results</a>
+					<a class="src" href="https://github.com/Zerovant-Labs/tokenscope-scan/blob/67fa1ef823a8632b72737a6acc486c8cb65b13ed/docs/scanner.md" target="_blank" rel="noopener">Interpreting results</a>
 				</article>
 			</div>
 		</div>
@@ -898,7 +898,7 @@ const SPEC_PRESETS = {
 specEditor.value = JSON.stringify(SPEC_PRESETS.escrow_vuln, null, 2);
 
 function setActiveResultTab(t) {
-	document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+	document.querySelectorAll('.tabs .tab-btn[data-tab]').forEach(b => b.setAttribute('aria-pressed', b.classList.toggle('active', b.dataset.tab === t)));
 	tabVisual.classList.toggle('hidden', t !== 'visual');
 	tabJson.classList.toggle('hidden', t !== 'json');
 	tabText.classList.toggle('hidden', t !== 'text');
@@ -1109,8 +1109,11 @@ const OUTCOMES = {
 	mismatch: [true, 'Observed accounting differed under the fee configuration'],
 	reverted: [true, 'Failed in the fee configuration'],
 	rejected: [false, 'The program refused the fee mint (informational)'],
-	'prefix-reverted': [false, 'An earlier step failed, so this instruction is inconclusive']
+	'prefix-reverted': [false, 'An earlier step failed, so this instruction is inconclusive'],
+	'not-compared': [false, 'The replay succeeded, but no amount could be compared, so accounting under the fee is unestablished']
 };
+// Scan through 258fa46 could record ok without comparing an amount, and a report names no scanner revision.
+const HISTORICAL_OK = 'An ok result from Scan 258fa46 or earlier does not show that an amount was compared. This report does not record its scanner revision.';
 const COMPARISON_SCOPE = 'Scope: Token-2022 transfer-fee accounting on the listed instructions and fee mints. Other instructions, extensions, configurations and issuer policies are not assessed.';
 
 function unavailableComparison(r) {
@@ -1151,6 +1154,9 @@ function comparisonView(r) {
 			: `${view.eligible} of ${view.recorded} recorded comparisons are eligible for the score.`
 	});
 	else Object.assign(view, { state: 'UNSCORED', reason: 'No eligible comparison produced a score.' });
+	const uncompared = view.checks.filter(c => c.outcome === 'not-compared').length;
+	if (uncompared) view.reason += ` Not compared: ${uncompared} of ${view.recorded} recorded comparisons.`;
+	view.caveat = view.checks.some(c => c.outcome === 'ok') ? HISTORICAL_OK : null;
 	view.label = view.state !== 'SCORED' ? 'No scored comparisons'
 		: view.recorded === null ? 'Fee score / 100, scope unknown'
 		: `Fee score / 100 over ${view.eligible} comparison(s)`;
@@ -1162,6 +1168,7 @@ function comparisonText(r) {
 	const a = r.autoscan || {};
 	const lines = ['', 'Token-2022 Fee Comparisons', `  state: ${v.state}. ${v.reason}`, `  ${COMPARISON_SCOPE}`];
 	if (v.state === 'SCORED') lines.push(`  score: ${v.score}/100`);
+	if (v.caveat) lines.push(`  ${v.caveat}`);
 	(a.profiles || []).forEach(x => lines.push(`  profile: ${x}`));
 	v.checks.forEach(c => lines.push(`  ${c.instruction} with ${c.feeMint}: ${c.outcome} (${c.eligible ? 'eligible' : 'not eligible'}). ${c.meaning}`));
 	[...v.findings, ...v.notes].forEach(f => lines.push(`${f.rule_id} [${f.severity}] ${f.instruction}: ${f.title}`, `  ${f.message}`));
@@ -1180,6 +1187,7 @@ function comparisonNode(r) {
 			<div>${esc(v.reason)}</div>
 			${a.note ? `<div class="muted">${esc(a.note)}</div>` : ''}
 			<div class="muted">${esc(COMPARISON_SCOPE)}</div>
+			${v.caveat ? `<div class="muted">${esc(v.caveat)}</div>` : ''}
 		</div>`);
 	const group = (title, items, toNode) => {
 		if (!items.length) return;
@@ -1190,7 +1198,7 @@ function comparisonNode(r) {
 	};
 	group('Recorded comparisons', v.checks, c => fromHtml(`
 		<div class="finding" data-outcome="${esc(c.outcome)}">
-			<div class="finding-head">${pill(c.instruction, 'purple')}${pill(c.outcome, c.outcome === 'mismatch' || c.outcome === 'reverted' ? 'red' : '')}${pill(c.eligible ? 'ELIGIBLE' : 'NOT ELIGIBLE', '')}</div>
+			<div class="finding-head">${pill(c.instruction, 'purple')}${pill(c.outcome, c.outcome === 'mismatch' || c.outcome === 'reverted' ? 'red' : c.outcome === 'not-compared' ? 'amber' : '')}${pill(c.eligible ? 'ELIGIBLE' : 'NOT ELIGIBLE', '')}</div>
 			<div class="finding-msg">Fee mint “${esc(c.feeMint)}”. ${esc(c.meaning)}.</div>
 		</div>`));
 	group('Findings', v.findings, f => findingNode(f, f.instruction));
@@ -3006,13 +3014,15 @@ document.getElementById('evidenceFile').addEventListener('change', async e => {
 	renderLibrary();
 	if (mine !== shownView) return;
 	showEvidenceError(errors.join(' | '));
-	if (last) showEntry(last);
-	else evidenceView.replaceChildren();
+	if (last) {
+		showEntry(last);
+		announce(`Opened ${last.name}.`);
+	} else evidenceView.replaceChildren();
 });
 
-// X25 inventory in ExtensionType order at Framework 50425c1; "-" is unsupported.
+// X25 inventory in ExtensionType order at Framework c263de2; "-" is unsupported.
 const EXTENSIONS = 'TransferFeeConfig TransferFeeAmount MintCloseAuthority -ConfidentialTransferMint -ConfidentialTransferAccount DefaultAccountState ImmutableOwner MemoTransfer NonTransferable InterestBearingConfig CpiGuard PermanentDelegate NonTransferableAccount TransferHook TransferHookAccount -ConfidentialTransferFeeConfig -ConfidentialTransferFeeAmount MetadataPointer TokenMetadata GroupPointer TokenGroup GroupMemberPointer TokenGroupMember -ConfidentialMintBurn ScaledUiAmount Pausable PausableAccount -PermissionedBurn'.split(' ');
-document.getElementById('matrix').append(lazyDetails('All 28 extensions, version 50425c1', body => {
+document.getElementById('matrix').append(lazyDetails('All 28 extensions, version c263de2', body => {
 	body.append(tableNode(['Extension', 'Disposition'], EXTENSIONS, x => x[0] === '-' ? [x.slice(1), 'Unsupported'] : [x, 'Supported']),
 		note('Supported covers only the tested behavior. X26: InterestBearingConfig with ScaledUiAmount, and TransferFeeConfig with ConfidentialTransferMint, are prohibited; NonTransferable with ConfidentialTransferMint is inconclusive; most larger combinations are untested.'));
 }));
@@ -3033,7 +3043,7 @@ document.querySelectorAll('button.chip').forEach(btn => {
 });
 
 function setScannerMode(mode) {
-	document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+	document.querySelectorAll('.mode-btn').forEach(b => b.setAttribute('aria-pressed', b.classList.toggle('active', b.dataset.mode === mode)));
 	const isSpec = mode === 'spec';
 	form.classList.toggle('hidden', isSpec);
 	specForm.classList.toggle('hidden', !isSpec);
@@ -3048,7 +3058,7 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
 
 toggleIdlBtn.addEventListener('click', () => {
 	customIdlBox.classList.toggle('hidden');
-	toggleIdlBtn.classList.toggle('active', !customIdlBox.classList.contains('hidden'));
+	toggleIdlBtn.setAttribute('aria-expanded', toggleIdlBtn.classList.toggle('active', !customIdlBox.classList.contains('hidden')));
 });
 clearIdlBtn.addEventListener('click', () => { customIdlInput.value = ''; });
 idlFileInput.addEventListener('change', async () => {
