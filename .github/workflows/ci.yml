@@ -80,8 +80,23 @@ jobs:
           npm run build
           BROWSER=firefox npx playwright test -g "RG-1|V08|VIEW-1|declaration identity|WEB1|not-compared|historical ok|fee score|unscored|evidence$|legacy score|uses GET|custom IDL|batch response|batch error|keyboard|contrast|live region|selected views|accessible name|horizontal page|exact integer|portable package|report exports|literally|provider text|trust"
 
+  customer-api:
+    needs: classify
+    if: needs.classify.outputs.mode == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+      - run: node --test
+        working-directory: services/customer-api
+
   gate:
-    needs: [classify, verify, firefox]
+    needs: [classify, verify, firefox, customer-api]
     if: always()
     runs-on: ubuntu-24.04
     permissions:
