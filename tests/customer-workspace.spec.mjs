@@ -6,6 +6,8 @@ import { totpAt } from '../services/customer-api/src/identity.mjs';
 import { createHttpServer, createService } from '../services/customer-api/src/server.mjs';
 
 const PASSWORD = 'synthetic-password-only';
+// Unbroken text is the hardest to fit on a narrow screen.
+const LONG_TITLE = `Synthetic escrow ${'e'.repeat(90)}`;
 const code = (secret, ahead = 0) => totpAt(secret, Math.floor(Date.now() / 30_000) + ahead);
 
 let service;
@@ -34,7 +36,7 @@ test.beforeAll(async () => {
   }
   service.identity.invite({ email: 'admin@staff.test', staffRole: 'staff_admin' });
   const admin = await signIn(await enroll(outbox.at(-1)), '/v1/staff/sessions');
-  organization = (await call('POST', '/v1/organizations', admin, { name: '<img src=x onerror="window.__injected=1">' })).id;
+  organization = (await call('POST', '/v1/organizations', admin, { name: `<img src=x onerror="window.__injected=1">${'w'.repeat(120)}` })).id;
   const base = `/v1/organizations/${organization}`;
   await call('POST', `${base}/memberships`, admin, { email: 'owner@tenant.test', role: 'owner' });
   const owner = await enroll(outbox.at(-1));
@@ -44,7 +46,7 @@ test.beforeAll(async () => {
     await call('POST', `${base}/memberships`, token, { email: `${role}-ui@tenant.test`, role });
     users[role] = await enroll(outbox.at(-1));
   }
-  const engagement = await call('POST', `${base}/engagements`, token, { title: 'Synthetic escrow', authorization_reference: 'synthetic-auth-1',
+  const engagement = await call('POST', `${base}/engagements`, token, { title: LONG_TITLE, authorization_reference: 'synthetic-auth-1',
     target_program_id: '11111111111111111111111111111111', not_before: Date.now() - 1000, not_after: Date.now() + 86_400_000 });
   await call('PATCH', `${base}/engagements/${engagement.id}`, token, { status: 'active' });
   await call('POST', `${base}/consents`, token, { engagement_id: engagement.id, purpose: 'import_evidence', expires_at: Date.now() + 3_600_000 });
@@ -98,7 +100,7 @@ test('a member sees scope, consent and inventory, submits evidence and signs out
   // Recorded text is shown as text.
   await expect(page.getByRole('heading', { level: 2 }).first()).toContainText('<img src=x');
   expect(await page.evaluate(() => window.__injected)).toBeUndefined();
-  await page.getByRole('button', { name: 'Synthetic escrow (active)' }).press('Enter');
+  await page.getByRole('button', { name: `${LONG_TITLE} (active)` }).press('Enter');
   const view = page.locator('#engagement');
   await expect(view).toContainText('synthetic-auth-1');
   await expect(view).toContainText('In force until');
@@ -120,7 +122,7 @@ test('a member sees scope, consent and inventory, submits evidence and signs out
 
 test('a viewer reads but is offered no submission, and a wrong code is refused', async ({ page }) => {
   await signInAs(page, 'viewer');
-  await page.getByRole('button', { name: 'Synthetic escrow (active)' }).click();
+  await page.getByRole('button', { name: `${LONG_TITLE} (active)` }).click();
   await expect(page.locator('#engagement')).toContainText('synthetic-r1');
   await expect(page.getByRole('button', { name: 'Submit evidence' })).toHaveCount(0);
   await page.reload();

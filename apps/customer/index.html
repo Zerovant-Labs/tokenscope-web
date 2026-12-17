@@ -6,7 +6,7 @@
 <title>TokenScope engagement workspace (synthetic data)</title>
 <style>
 :root { color-scheme: dark; }
-body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #0c0907; color: #f3ead8; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #0c0907; color: #f3ead8; overflow-wrap: anywhere; }
 header, main { max-width: 60rem; margin: 0 auto; padding: 1rem 1.25rem; }
 .notice { border: 1px solid #ff8f5a; border-radius: 8px; padding: 0.5rem 0.75rem; }
 h1 { font-size: 1.4rem; }
@@ -14,7 +14,7 @@ h2 { font-size: 1.15rem; margin-top: 2rem; }
 h3 { font-size: 1rem; }
 label { display: block; margin: 0.5rem 0; }
 input, select, button { font: inherit; color: inherit; background: #1a1410; border: 1px solid #6b5d4d; border-radius: 6px; padding: 0.4rem 0.6rem; }
-input, select { width: 100%; max-width: 28rem; box-sizing: border-box; }
+input, select { width: 100%; max-width: 28rem; min-width: 0; box-sizing: border-box; }
 button { cursor: pointer; }
 button[aria-pressed="true"] { border-color: #ff8f5a; }
 :focus-visible { outline: 2px solid #ff8f5a; outline-offset: 2px; }
@@ -22,6 +22,8 @@ button[aria-pressed="true"] { border-color: #ff8f5a; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; border-bottom: 1px solid #3a3028; padding: 0.35rem 0.6rem 0.35rem 0; vertical-align: top; overflow-wrap: anywhere; }
 ul { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+li { min-width: 0; max-width: 100%; }
+button { max-width: 100%; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
 </style>
 </head>
