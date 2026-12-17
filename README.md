@@ -72,8 +72,8 @@ empty states, the scanner's GET and POST shapes, batch error handling, and
 SARIF download. The suite intercepts external web requests. Web CI verifies
 the same build and retains the artifact and digest for the tested revision.
 
-CI runs the whole suite on Chromium. When the page, its tests or their setup
-change, it also runs the evidence, scanner and trust tests on Firefox. To run tests in another engine, install it once and set `BROWSER`:
+CI runs the whole suite on Chromium and the evidence, scanner and trust tests on Firefox. A change
+to documentation only skips both. `gate` is the required check. To run tests in another engine, install it once and set `BROWSER`:
 
 ```sh
 npx playwright install firefox webkit
