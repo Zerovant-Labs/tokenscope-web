@@ -13,11 +13,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const DISPOSITIONS = Object.freeze(['allowed', 'denied', 'rejected']);
-const ACTIONS = ['create', 'read', 'list', 'update', 'delete', 'redeem', 'export', 'upload', 'authenticate', 'signout', 'reset', 'purge'];
+const ACTIONS = ['create', 'read', 'list', 'update', 'delete', 'redeem', 'export', 'upload', 'authenticate', 'signout', 'reset', 'purge', 'backup', 'restore'];
 const CHAIN = /^(org_[0-9a-f]{16}|system)$/;
 
 const idOrNull = (value, prefix = '[a-z]{3}') => typeof value === 'string' && new RegExp(`^${prefix}_[0-9a-f]{16}$`).test(value) ? value : null;
-const seal = (key, chain, body) => createHmac('sha256', key).update(`${chain}\n${JSON.stringify(body)}`).digest('hex');
+export const sealEntry = (key, chain, body) => createHmac('sha256', key).update(`${chain}\n${JSON.stringify(body)}`).digest('hex');
 const same = (a, b) => typeof a === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const read = file => existsSync(file) ? readFileSync(file, 'utf8') : '';
 
@@ -36,7 +36,7 @@ export function verifyChain(chain, text, key, head) {
   for (const line of text.split('\n').filter(Boolean)) {
     try {
       const { mac, ...body } = JSON.parse(line);
-      valid &&= body.seq === items.length + 1 && body.prev === previous && same(mac, seal(key, chain, body));
+      valid &&= body.seq === items.length + 1 && body.prev === previous && same(mac, sealEntry(key, chain, body));
       previous = mac;
       items.push({ ...body, mac });
     } catch {
@@ -78,7 +78,7 @@ export function createAuditTrail({ dir, now, newId }) {
         organization_id: idOrNull(chain, 'org'), created_at: now(), actor_id: idOrNull(principal?.accountId, 'acc'),
         realm: ['customer', 'staff', 'system'].includes(realm) ? realm : principal?.realm === 'staff' ? 'staff' : 'customer',
         action, resource_type: type, resource_id: idOrNull(id), engagement_id: idOrNull(engagementId, 'eng'), outcome, count };
-      const mac = seal(key, chain, body);
+      const mac = sealEntry(key, chain, body);
       appendFileSync(join(dir, `${chain}.jsonl`), `${JSON.stringify({ ...body, mac })}\n`, { mode: 0o600, flush: true });
       const next = { seq: body.seq, mac };
       writeFileSync(join(dir, `${chain}.head.tmp`), JSON.stringify(next), { mode: 0o600, flush: true });
@@ -93,6 +93,7 @@ export function createAuditTrail({ dir, now, newId }) {
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const dir = process.argv[2];
   const key = readFileSync(join(dir, 'audit.key'));
+  // The recovery ledger is sealed the same way and is checked with the rest.
   const chains = new Set(readdirSync(dir).filter(f => /\.(jsonl|head)$/.test(f)).map(f => f.replace(/\.(jsonl|head)$/, '')));
   for (const chain of chains) {
     const { integrity } = verifyChain(chain, read(join(dir, `${chain}.jsonl`)), key, readHead(dir, chain));

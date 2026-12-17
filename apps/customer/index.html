@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TokenScope engagement workspace (synthetic data)</title>
+<style>
+:root { color-scheme: dark; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #0c0907; color: #f3ead8; overflow-wrap: anywhere; }
+header, main { max-width: 60rem; margin: 0 auto; padding: 1rem 1.25rem; }
+.notice { border: 1px solid #ff8f5a; border-radius: 8px; padding: 0.5rem 0.75rem; }
+h1 { font-size: 1.4rem; }
+h2 { font-size: 1.15rem; margin-top: 2rem; }
+h3 { font-size: 1rem; }
+label { display: block; margin: 0.5rem 0; }
+input, select, button { font: inherit; color: inherit; background: #1a1410; border: 1px solid #6b5d4d; border-radius: 6px; padding: 0.4rem 0.6rem; }
+input, select { width: 100%; max-width: 28rem; min-width: 0; box-sizing: border-box; }
+button { cursor: pointer; }
+button[aria-pressed="true"] { border-color: #ff8f5a; }
+:focus-visible { outline: 2px solid #ff8f5a; outline-offset: 2px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; border-bottom: 1px solid #3a3028; padding: 0.35rem 0.6rem 0.35rem 0; vertical-align: top; overflow-wrap: anywhere; }
+ul { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+li { min-width: 0; max-width: 100%; }
+button { max-width: 100%; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+	<h1>Engagement workspace</h1>
+	<p class="notice">Internal development with <strong>synthetic data only</strong>. No customer service is offered, and nothing here authorizes testing anyone's program.</p>
+</header>
+<main>
+	<p id="status" role="status"></p>
+	<form id="signIn">
+		<h2>Sign in</h2>
+		<label>Organization ID <input name="organization_id" autocomplete="off" required></label>
+		<label>Email <input name="email" type="email" autocomplete="username" required></label>
+		<label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+		<label>One-time code <input name="totp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
+		<button>Sign in</button>
+	</form>
+	<div id="workspace" hidden>
+		<h2 id="organization"></h2>
+		<p id="whoami"></p>
+		<button type="button" id="signOut">Sign out</button>
+		<h2>Engagements</h2>
+		<ul id="engagements" aria-label="Engagements"></ul>
+		<div id="engagement"></div>
+	</div>
+</main>
+<script type="module" src="/app/main.mjs"></script>
+</body>
+</html>
