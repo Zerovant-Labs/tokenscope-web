@@ -155,3 +155,25 @@ test('HTTP takes a file only from a signed-in caller, within the limit, and retu
   assert.equal(response.headers.get('content-type'), 'application/octet-stream');
   assert.ok(Buffer.from(await response.arrayBuffer()).equals(bytes));
 });
+
+// Implementer test of the content routes; not part of the independent O09 evidence.
+test('no other tenant and no role below owner can delete or replace a stored file', async () => {
+  const { w, a, b, reviewer, otherReviewer, admin, dir } = await setup();
+  const path = `${a.base}/evidence/${a.records.evidence.id}/content`;
+  const inB = `${b.base}/evidence/${a.records.evidence.id}/content`;
+  const before = files(dir).map(f => readFileSync(f).toString('base64')).sort();
+  for (const user of [b.owner, b.writer, b.viewer, otherReviewer]) {
+    for (const [method, body] of [['PUT', contentOf('alpha')], ['DELETE']]) {
+      assert.deepEqual(await w.call(method, path, user.token, body), [404, { error: 'not found' }], `${method} ${user.email}`);
+    }
+  }
+  // Another tenant's evidence identifier does not resolve under your own organization.
+  for (const [method, body] of [['PUT', contentOf('alpha')], ['DELETE']]) {
+    assert.equal((await w.call(method, inB, b.owner.token, body))[0], 404, method);
+  }
+  for (const user of [a.writer, a.viewer, reviewer, admin]) {
+    assert.equal((await w.call('DELETE', path, user.token))[0], 403, user.email);
+  }
+  assert.deepEqual(files(dir).map(f => readFileSync(f).toString('base64')).sort(), before);
+  assert.equal((await w.call('DELETE', path, a.owner.token))[0], 204);
+});
