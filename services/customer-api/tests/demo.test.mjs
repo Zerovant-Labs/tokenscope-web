@@ -39,3 +39,14 @@ test('the command prints where to sign in and serves the workspace on loopback',
   assert.match(out, /synthetic data only/);
   assert.match(out, /org_[0-9a-f]{16}/);
 });
+
+test('the demonstration includes Scan’s monitoring sample, one event acknowledged', async t => {
+  const { service, organization, password, users } = await seedDemo();
+  t.after(() => service.close());
+  const owner = users.find(u => u.label === 'Owner');
+  const [, { token }] = await service.handle({ method: 'POST', path: '/v1/sessions',
+    body: { email: owner.email, password, organization_id: organization, totp: totpAt(owner.secret, Math.floor(Date.now() / POLICY.totpStepMs)) } });
+  const list = async name => (await service.handle({ method: 'GET', path: `/v1/organizations/${organization}/${name}`, token }))[1].items;
+  assert.equal((await list('monitorevents')).length, 5);
+  assert.equal((await list('acknowledgments')).length, 1);
+});

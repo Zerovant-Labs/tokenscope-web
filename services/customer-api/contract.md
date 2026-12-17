@@ -5,8 +5,8 @@ the owner's
 [sequencing adjustment](https://github.com/Zerovant-Labs/tokenscope/pull/104):
 internal work with **synthetic data only**. O15 to O17 follow under the same
 adjustment, with the owner's extension of A06 to **local synthetic artifact
-storage**. O19, W02 and WEB16, then WEB18, WEB19 and WEB20, follow under later
-sequencing extensions.
+storage**. O19, W02 and WEB16, then WEB18, WEB19, WEB20 and WEB17, follow under
+later sequencing extensions.
 **O08, O09, O15 and O16 are partial**, and what builds on them inherits that; see
 [Not met](#not-met).
 
@@ -62,6 +62,7 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | `DELETE /v1/organizations/{org}` | Delete the organization and its accounts; the body confirms its ID |
 | `GET /v1/deletions`, `/v1/deletions/{id}/audit` | Staff administrator: what was deleted, and its audit trail |
 | `GET /v1/audit` | Staff administrator: events outside any organization |
+| `GET`, `POST /v1/organizations/{org}/monitorevents`; `acknowledgments`; `preferences` | Monitoring history, acknowledgments and a person's own notice settings (WEB17) |
 
 Collections: `memberships`, `engagements`, `consents`, `revisions`, `profiles`,
 `evidence`, `reviews`, `remediations`, `retests`, `subscriptions`, `grants` and
@@ -240,6 +241,37 @@ prints how to sign in, with one-time codes (press Enter for new ones). It is off
 by default: `npm start` seeds nothing, and only this command does. Stopping it
 discards everything.
 
+## Monitoring (WEB17)
+
+The workspace shows the change history that Scan's read-only monitor recorded for
+an engagement's programs. The input is Scan's **monitor events version 1**
+(`tokenscope-scan:S11`, HANDOFF-1 in its `docs/scanner.md`), unchanged. The sample
+used here is [tests/fixtures/monitoring/events.json](../../tests/fixtures/monitoring/events.json),
+SHA-256 `d4eb4ba924c6acecc6e6821c599326958866a4f3e4fea987488bacd05af1d4b0`,
+synthetic, and a test checks that digest.
+
+| Record | Rule |
+| --- | --- |
+| `monitorevents` | An owner or member imports an event into an open engagement. It is stored exactly as Scan wrote it and validated against a closed schema. An event already imported (same subscription and sequence) answers `409`. Events are never changed |
+| `acknowledgments` | An owner or member acknowledges an event once, with an optional note. It changes nothing else |
+| `preferences` | Each person chooses which event kinds need their attention in this workspace. Settings are personal: even an owner neither lists nor reads another account's |
+
+- **Stale reports.** The indicator is the `report_freshness` of the latest event
+  for each program. `unknown` is shown as unknown, never as unchanged, and an
+  engagement with no history says that this does not show a program is unchanged.
+- **No retest.** Events carry `requires_human_approval`, and nothing here starts,
+  schedules or approves a retest. A retest decision remains a staff reviewer's,
+  under WEB18.
+- **No polling or delivery.** The service reads no network and no Scan state file,
+  and sends no email or other notice. Preferences only mark events inside the
+  workspace.
+- **Tenants.** All three records belong to one organization and one engagement,
+  follow the same authorization as other records, and are exported and deleted
+  with them.
+- **Imports are trusted as recorded.** The service cannot confirm that an event
+  came from a real monitor; it checks only its shape. Live RPC collection has not
+  been exercised (Scan's own limit).
+
 ## Not met
 
 | Requirement | State |
@@ -255,7 +287,7 @@ discards everything.
 | Backup handling (O16, O19) | Local backups only, if configured. No off-host copy, key rotation or restore command; deleted data stays in older backups until they are removed |
 | Recovery objectives (O19) | Internal synthetic targets only, checked at test size |
 | Operational evidence (W02) | **Not accepted.** Nothing is deployed or operated |
-| Workspace review (WEB16, WEB18 to WEB20) | Tested by the implementer in Chromium only; no screen-reader pass |
+| Workspace review (WEB16 to WEB20) | Tested by the implementer in Chromium only; no screen-reader pass |
 | Production acceptance (WEB18 to WEB20) | **Not met.** WEB19 and WEB20 rest on partial O08 and O09, and WEB20 on partial O18 |
 | Durability | Records survive a restart only by restoring a backup. After a crash, unreadable encrypted files remain on disk |
 | Abuse limits | The source is the socket's peer address, so behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |

@@ -66,7 +66,8 @@ describe('tenant isolation', () => {
     assert.ok(valid(schema.$defs.organization, await w.ok('GET', a.base, a.owner.token)));
     const recorded = Object.keys(schema.$defs).filter(n => !/_(create|update|confirm|delete)$/.test(n));
     // Deletion records are outside any organization; retention.test.mjs checks them.
-    assert.deepEqual(recorded.sort(), ['deletion', 'organization', ...Object.values(names)].sort());
+    // WEB17's records are checked in monitoring.test.mjs.
+    assert.deepEqual(recorded.sort(), ['acknowledgment', 'deletion', 'monitorevent', 'organization', 'preference', ...Object.values(names)].sort());
   });
 
   test('no role of one tenant can reach anything of another', async () => {
