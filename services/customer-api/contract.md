@@ -5,7 +5,9 @@ the owner's
 [sequencing adjustment](https://github.com/Zerovant-Labs/tokenscope/pull/104):
 internal work with **synthetic data only**. O15 to O17 follow under the same
 adjustment, with the owner's extension of A06 to **local synthetic artifact
-storage**. **O08, O09, O15 and O16 are partial**; see [Not met](#not-met).
+storage**. O19, W02 and WEB16 follow under a later sequencing extension.
+**O08, O09, O15 and O16 are partial**, and what builds on them inherits that; see
+[Not met](#not-met).
 
 **This is not a customer service.** It is deployed nowhere and accepts no
 customer. Nothing here claims customer-service, deployment or isolation
@@ -14,7 +16,8 @@ acceptance, and no customer activation is authorized.
 ## Boundary
 
 - Separate from the local TokenScope HTTP provider. No route, process, code or
-  data is shared with it, and the Web page does not call this service.
+  data is shared with it, and `web.html` does not call this service. Its only
+  page is the [workspace](#workspace-web16) it serves itself.
 - Evidence is a record (SHA-256, size, kind) and, optionally, the bytes it
   names: at most 5 MiB a file and 50 MiB an organization, **synthetic files
   only**. Nothing checks that a file is synthetic.
@@ -40,7 +43,8 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | --- | --- |
 | `POST /v1/enrollments`, `/v1/enrollments/confirm` | Redeem an invitation, set a password, confirm a second factor |
 | `POST /v1/sessions`, `/v1/staff/sessions` | Sign in a customer or a staff account |
-| `DELETE /v1/session` | Sign out |
+| `GET`, `DELETE /v1/session` | Who is signed in and in what role; sign out |
+| `GET /app/` | The engagement workspace, without sign-in; its data needs one |
 | `POST /v1/recoveries` | Replace a lost second factor with a recovery code |
 | `POST /v1/organizations` | Staff administrator creates an organization |
 | `GET /v1/organizations/{org}` | The organization |
@@ -163,6 +167,35 @@ matching no account or session, are counted and written once a minute.
 The data directory is `.data` here, or `CUSTOMER_API_DATA_DIR`. Run one server
 per directory.
 
+## Backup and recovery (O19)
+
+[recovery.md](recovery.md) states the synthetic recovery targets, what a backup
+holds and how a restore keeps later deletions and withdrawals.
+
+## Readiness and lifecycle (W02)
+
+`tests/lifecycle.test.mjs` takes one synthetic engagement over HTTP from
+onboarding through consent, submission, review, remediation, closure, export and
+deletion, with the refusals expected along the way. There is no hosted
+assessment execution: evidence is only ever imported.
+
+**This is readiness for internal development, not for customers.** Acceptance of
+operational evidence before any external activation belongs to Master and has not
+happened.
+
+## Workspace (WEB16)
+
+`apps/customer/` shows one organization's engagements: authorized scope, consent
+status, revision inventory, evidence submissions, report review and retest
+status. Owners and members can submit a file to an active engagement. It is
+served from this service only, under a content security policy that allows no
+other origin. The session token stays in memory, so a reload signs out. Recorded
+text is shown as text.
+
+It does not enrol accounts, create engagements, consents or revisions, or manage
+members. No retest decision is recorded by the service, so the page reports where
+a fix stands and never that a retest passed.
+
 ## Not met
 
 | Requirement | State |
@@ -175,8 +208,11 @@ per directory.
 | Encryption in transit (O15) | **Not met.** No TLS; loopback only |
 | Records at rest (O15) | Records are not persisted, so only files are encrypted |
 | Contractual retention (O16) | **Not met.** No approved text sets a period |
-| Backup handling (O16) | **Not met.** There are no backups to handle |
-| Durability | Records do not survive a restart. After a crash, unreadable encrypted files remain on disk |
+| Backup handling (O16, O19) | Local backups only, if configured. No off-host copy, key rotation or restore command; deleted data stays in older backups until they are removed |
+| Recovery objectives (O19) | Internal synthetic targets only, checked at test size |
+| Operational evidence (W02) | **Not accepted.** Nothing is deployed or operated |
+| Workspace review (WEB16) | Tested by the implementer in Chromium only; no screen-reader pass |
+| Durability | Records survive a restart only by restoring a backup. After a crash, unreadable encrypted files remain on disk |
 | Abuse limits | The source is the socket's peer address, so behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |
 | Audit limits (O17) | The key sits beside the log, so anyone who can read the directory can forge a chain. Restoring an older log with its older head is not detected. A crash between an event and its head reads as tampering. The log grows without limit |
 | Partial requests | An invalid request body is not recorded |
