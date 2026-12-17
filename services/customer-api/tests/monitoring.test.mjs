@@ -114,6 +114,10 @@ describe('monitoring records', () => {
     assert.equal((await post(a.owner, a, 'preferences', { engagement_id: second, kinds: [] }))[0], 201);
     const exported = await w.ok('GET', `${a.base}/export`, a.owner.token);
     assert.equal(exported.records.monitorevent.length, fixture.events.length + 1);
+    // Another account's notice settings are not in the owner's export.
+    assert.ok(exported.records.preference.length >= 1);
+    assert.ok(exported.records.preference.every(p => p.account_id === a.owner.id));
+    assert.equal(exported.records.preference.some(p => p.account_id === a.viewer.id), false);
     assert.ok(exported.records.acknowledgment.length >= 1);
     await w.ok('PATCH', `${a.base}/engagements/${second}`, a.owner.token, { status: 'closed' });
     assert.equal((await post(a.owner, a, 'monitorevents', { engagement_id: second, event: fixture.events[1] }))[0], 409);

@@ -444,7 +444,10 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       }
     });
     audit(bucket, principal, 'export', 'export', null, 'allowed');
-    return { ...exportOrganization(bucket, now()), artifacts: contents, audit: trail.read(bucket.record.id) };
+    const exported = exportOrganization(bucket, now());
+    // Notice settings are personal: an export holds the requester's own only.
+    exported.records.preference = exported.records.preference.filter(p => p.account_id === principal.accountId);
+    return { ...exported, artifacts: contents, audit: trail.read(bucket.record.id) };
   }
 
   function tombstone(principal, bucket, scope, engagementId, removed) {
