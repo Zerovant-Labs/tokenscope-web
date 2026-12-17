@@ -65,14 +65,16 @@ test('deleting an organization removes its accounts and addresses and nothing of
 });
 
 test('no retention period applies unless one is configured', async () => {
-  for (const [retention, expected] of [[undefined, 1], [{ closedEngagementMs: 1000 }, 0]]) {
+  for (const [retention, expected] of [[undefined, 1], [{ closedEngagementMs: 1_000_000 }, 0]]) {
     const { w, a, close, export_ } = await setup(retention && { retention });
     await close();
-    w.advance(999);
+    w.advance(800_000); // signing in again moves the clock a minute more
     w.service.purge();
+    await w.signIn(a.owner);
     assert.equal((await export_(a.owner)).records.engagement.length, 1);
-    w.advance(1);
+    w.advance(200_000);
     w.service.purge();
+    await w.signIn(a.owner);
     assert.equal((await export_(a.owner)).records.engagement.length, expected);
   }
 });

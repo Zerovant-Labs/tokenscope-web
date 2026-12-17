@@ -4,7 +4,8 @@ A06, O08 and O09 under planning revision TS-R2-7CB93BB6-P01, implemented under
 the owner's
 [sequencing adjustment](https://github.com/Zerovant-Labs/tokenscope/pull/104):
 internal work with **synthetic data only**. O15 to O17 follow under the same
-adjustment. **O08, O09, O15 and O16 are partial**; see [Not met](#not-met).
+adjustment, with the owner's extension of A06 to **local synthetic artifact
+storage**. **O08, O09, O15 and O16 are partial**; see [Not met](#not-met).
 
 **This is not a customer service.** It is deployed nowhere and accepts no
 customer. Nothing here claims customer-service, deployment or isolation
@@ -14,12 +15,15 @@ acceptance, and no customer activation is authorized.
 
 - Separate from the local TokenScope HTTP provider. No route, process, code or
   data is shared with it, and the Web page does not call this service.
-- Metadata only. Evidence is recorded as a SHA-256, size and kind. No artifact
-  bytes are accepted or served, including through a download grant.
+- Evidence is a record (SHA-256, size, kind) and, optionally, the bytes it
+  names: at most 5 MiB a file and 50 MiB an organization, **synthetic files
+  only**. Nothing checks that a file is synthetic.
+- Storage is local. There is no external storage and no hosted execution.
 - No route starts, schedules or triggers a job. Evidence is imported by a
   person into an open engagement with import consent in force.
-- State is in memory and is lost on exit. The server listens on `127.0.0.1` and
-  answers only loopback `Host` names.
+- Records and encryption keys are in memory and are lost on exit. Encrypted
+  files and the audit trail are in one local data directory. The server listens
+  on `127.0.0.1` and answers only loopback `Host` names.
 - Addresses must use a `.test`, `.example` or `.invalid` domain. This stops an
   accidental real address. It does not show that other fields are synthetic.
 
@@ -29,7 +33,7 @@ validates requests against. Times are Unix milliseconds.
 
 ## Routes
 
-All bodies are JSON, at most 64 KiB. Authenticated requests send
+Bodies are JSON, at most 64 KiB, except file content. Authenticated requests send
 `Authorization: Bearer <session token>`.
 
 | Route | Purpose |
@@ -43,11 +47,14 @@ All bodies are JSON, at most 64 KiB. Authenticated requests send
 | `GET`, `POST /v1/organizations/{org}/{collection}` | List or create |
 | `GET`, `PATCH /v1/organizations/{org}/{collection}/{id}` | Read or change one record |
 | `PUT /v1/organizations/{org}/engagements/{id}/reviewers` | Assign reviewers |
-| `POST /v1/organizations/{org}/downloads` | Redeem a download grant for an artifact reference |
+| `PUT /v1/organizations/{org}/evidence/{id}/content` | Store the file, as `application/octet-stream` |
+| `DELETE /v1/organizations/{org}/evidence/{id}/content` | Destroy the stored file |
+| `POST /v1/organizations/{org}/downloads` | Redeem a download grant for the file |
 | `GET /v1/organizations/{org}/export` | Export every record of the organization |
 | `DELETE /v1/organizations/{org}/engagements/{id}` | Delete a closed engagement and its records |
 | `DELETE /v1/organizations/{org}` | Delete the organization and its accounts; the body confirms its ID |
-| `GET /v1/deletions` | Staff administrator lists what was deleted |
+| `GET /v1/deletions`, `/v1/deletions/{id}/audit` | Staff administrator: what was deleted, and its audit trail |
+| `GET /v1/audit` | Staff administrator: events outside any organization |
 
 Collections: `memberships`, `engagements`, `consents`, `revisions`, `profiles`,
 `evidence`, `reviews`, `remediations`, `subscriptions`, `grants` and `audit`
@@ -73,6 +80,7 @@ C is create, R is read, U is update. An empty cell is denied.
 | Subscription | R | | | | C R U |
 | Audit | R | | | | R |
 | Download grant | C R U | C | C | C | |
+| File content (store) | C | C | | | |
 | Export, deletion | R, delete | | | | |
 
 - A record belongs to one organization and is looked up only inside it. A
@@ -104,53 +112,74 @@ C is create, R is read, U is update. An empty cell is denied.
 | Lost password | Operator reset, with no HTTP route |
 | Revocation | Revoking a membership disables the account and ends its sessions |
 
-## Download grants (O15, partial)
+## Stored files and downloads (O15, partial)
 
-- A grant covers one evidence record, for the account that asked, once, for five
-  minutes. Its token is returned once and stored only as a digest.
-- Redeeming checks everything again: the grant, the account's right to read that
-  evidence, and import consent. Revoking any of these denies the download.
-- The answer is the recorded digest, size and kind, with `content: "not stored"`.
+- A file is stored once, into an open engagement with import consent in force,
+  and only if its size and SHA-256 equal those on its evidence record.
+- It is sealed with AES-256-GCM (Node's OpenSSL) under its own random key and
+  IV, bound to its organization, record, digest and size. The key exists only in
+  memory, so destroying it makes the file unreadable.
+- Every read verifies the tag and the SHA-256. A changed, missing or swapped file
+  is refused and recorded.
+- A download grant covers one file, for the account that asked, once, for five
+  minutes. Redeeming checks the grant, the right to read the evidence and import
+  consent again, so revoking any of them denies the download.
 
-## Export and deletion (O16, partial)
+## Export, deletion and expiry (O16, partial)
 
-- Only an owner exports or deletes. Staff cannot do either.
-- An engagement must be closed before it is deleted. An organization must have no
-  active engagement.
-- Deleting an organization removes its records, audit trail, accounts, addresses
-  and sessions.
-- A deletion record remains: identifiers, time, actor and counts. No text,
-  address or digest.
-- **No retention period is set.** An automatic purge of closed engagements exists
-  for tests and does nothing unless a period is configured. No route calls it.
+- Only an owner exports or deletes. Staff can do neither. An export holds the
+  records, the files and the audit trail.
+- An engagement must be closed before it is deleted; an organization must have no
+  active engagement. Deleting destroys the files with their keys.
+- Deleting an organization removes its records, accounts, addresses and sessions.
+  Its audit trail, which holds identifiers only, is **kept**.
+- Two periods can be configured: `closedEngagementMs` removes a closed
+  engagement, `artifactMs` removes a stored file. **Neither is set by default**,
+  and no approved text sets one. Use synthetic test periods only; production
+  retention remains subject to O23. The server reads
+  `CUSTOMER_API_CLOSED_ENGAGEMENT_MS` and `CUSTOMER_API_ARTIFACT_MS`.
+- Expiry is applied before every request and once a minute, and is recorded.
 
 ## Audit (O17)
 
-Each event is actor, action, resource, engagement, time and disposition:
-`allowed`, `denied` (no permission) or `rejected` (permitted, refused by a
-rule). It is built from those fields only, so it holds no names, addresses,
-notes, digests or tokens. Reads, lists, changes, grants, redemptions, exports,
-deletions and customer sign-ins are recorded per organization. A refused
-cross-organization request is recorded in the caller's organization. The log
-keeps the latest 10,000 events in memory.
+Each event is actor, action, resource, engagement, time, count and disposition:
+`allowed`, `denied` or `rejected` (permitted, refused by a rule). It is built from
+those fields only: no names, addresses, notes, digests or tokens. Recorded:
+reads, lists, changes, uploads, grants, redemptions, exports, deletions,
+automatic purges, sign-ins, sign-outs, recovery, enrollment and operator reset,
+for customers and staff, successful and failed. Throttled attempts, and ones
+matching no account or session, are counted and written once a minute.
+
+- **Tamper evidence.** Each organization has a chain, and one more holds events
+  outside any. Every event carries an HMAC-SHA-256 over itself and the MAC before
+  it, and a head file names the last. Editing, removing, reordering or truncating
+  events fails verification, which every audit read reports.
+- **No silent loss.** The service never drops or rewrites events. If one cannot
+  be written it answers `503` to everything after; the operation then in flight
+  may already have taken effect.
+- Verify the files without the service:
+  `node src/audit-events.mjs <data directory>/audit`.
+
+The data directory is `.data` here, or `CUSTOMER_API_DATA_DIR`. Run one server
+per directory.
 
 ## Not met
 
 | Requirement | State |
 | --- | --- |
 | Reviewed identity provider (O08) | **Not met.** The provider here is local and synthetic. None is selected, reviewed or provisioned |
-| Independent cross-tenant tests (O09) | **Not met.** The negative tests were written by the implementer |
+| Independent isolation verification (O09) | **Partial.** Independent AI-generated, contract-based tests passed against `b5eeca5`, the metadata-only service (426 assertions, 220 HTTP requests), accepted by the owner as test evidence within the synthetic scope. They do not cover stored files, downloads, the audit chain or concurrent requests, and have not been rerun since. Human review and acceptance remain open |
 | Security review | Not done |
 | Operating policy | No invitation delivery, no identity check for an operator reset, no staff account lifecycle |
-| Encryption at rest (O15) | **Not met.** Nothing is persisted and there is no key management |
-| Encryption in transit (O15) | **Not met.** No TLS |
-| Artifact content (O15) | **Not met.** No bytes are stored, so there is no download and no integrity check of content |
+| Key management (O15) | **Not met.** Keys are in process memory; no key service, rotation or recovery. Stored files cannot be read after a restart |
+| Encryption in transit (O15) | **Not met.** No TLS; loopback only |
+| Records at rest (O15) | Records are not persisted, so only files are encrypted |
 | Contractual retention (O16) | **Not met.** No approved text sets a period |
 | Backup handling (O16) | **Not met.** There are no backups to handle |
-| Durability | No database, backup or recovery |
-| Partial requests | A download or deletion refused by permission is recorded; an invalid request body is not |
+| Durability | Records do not survive a restart. After a crash, unreadable encrypted files remain on disk |
 | Abuse limits | The source is the socket's peer address, so behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |
-| Audit integrity | Not append-only or tamper-evident. Any user of an organization can push older events past the cap, more easily now that reads are recorded. Staff sign-ins, failed sign-ins and automatic purges are not recorded as events |
+| Audit limits (O17) | The key sits beside the log, so anyone who can read the directory can forge a chain. Restoring an older log with its older head is not detected. A crash between an event and its head reads as tampering. The log grows without limit |
+| Partial requests | An invalid request body is not recorded |
 | Transport | No TLS. Loopback only |
 
 ## Run the tests

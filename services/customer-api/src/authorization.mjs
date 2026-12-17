@@ -21,6 +21,8 @@ export const POLICY = Object.freeze({
   // Taking all data out, or destroying it, is the customer's alone.
   export: { read: ['owner'] },
   data: { delete: ['owner'] },
+  // Uploading the bytes of an evidence record.
+  content: { create: WRITERS },
 });
 
 export const consentActive = (bucket, engagementId, purpose, at) => [...bucket.consent.values()]
