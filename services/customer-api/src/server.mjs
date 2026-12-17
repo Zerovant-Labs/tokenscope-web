@@ -1,13 +1,16 @@
-// A06: the customer metadata service. In memory, loopback only, synthetic data
-// only. It stores references to evidence, never the artifact, and starts no jobs.
-import { readFileSync } from 'node:fs';
+// A06: the customer control plane. Loopback only, synthetic data only, and it
+// starts no jobs. Records are in memory; encrypted artifacts and the audit trail
+// are files under one local data directory.
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { pathToFileURL } from 'node:url';
-import { createArtifactAccess } from './artifact-access.mjs';
-import { createAuditLog } from './audit-events.mjs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createArtifactAccess, createArtifactStore, IntegrityError, MAX_ARTIFACT_BYTES } from './artifact-access.mjs';
+import { createAuditTrail } from './audit-events.mjs';
 import { consentActive, decide, reviewable, roleIn } from './authorization.mjs';
 import { AuthError, createIdentity, newId, POLICY } from './identity.mjs';
-import { countRecords, deleteEngagement, dueForDeletion, exportOrganization } from './retention.mjs';
+import { countRecords, deleteEngagement, dueForDeletion, exportOrganization, retentionPolicy } from './retention.mjs';
 
 export const schema = JSON.parse(readFileSync(new URL('../schemas/customer-metadata-v1.json', import.meta.url), 'utf8'));
 
@@ -56,20 +59,64 @@ class HttpError extends Error {
 const stop = (status, message) => { throw new HttpError(status, message); };
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver, maxThrottled, maxEvents, retention = {} } = {}) {
-  const identity = createIdentity({ now, deliver, maxThrottled });
+export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes, dataDir, retention } = {}) {
+  const periods = retentionPolicy(retention);
+  const directory = dataDir ?? mkdtempSync(join(tmpdir(), 'customer-api-'));
+  const identity = createIdentity({ now, deliver, maxThrottled, observe });
   // Every record lives in its organization's bucket and is looked up only there,
   // so a reference to another organization's record cannot resolve.
   const organizations = new Map();
 
   const access = createArtifactAccess({ now });
-  const record = createAuditLog({ now, newId, max: maxEvents });
+  const artifacts = createArtifactStore({ dir: join(directory, 'artifacts'), now, maxOrganizationBytes });
+  const trail = createAuditTrail({ dir: join(directory, 'audit'), now, newId });
   // What was deleted, by identifier and count only. It outlives the organization.
   const deletions = [];
+  // Once an event cannot be written, nothing more is done: no unrecorded work.
+  let unrecorded = false;
+  function record(chain, event) {
+    try {
+      trail.record(chain, event);
+    } catch (error) {
+      unrecorded = true;
+      throw error;
+    }
+  }
   const audit = (bucket, principal, action, type, id, outcome, engagementId) =>
-    record(bucket, { principal, action, type, id, engagementId, outcome });
+    record(bucket.record.id, { principal, action, type, id, engagementId, outcome });
   // An engagement is named only if it is one of this organization's.
   const known = (bucket, id) => bucket.engagement.has(id) ? id : null;
+
+  /*
+   * Refusals that cost a caller nothing to repeat (throttled attempts, and ones
+   * that match no account or session) are counted and written as one event a
+   * minute, so a flood is on record without writing a line for each attempt.
+   */
+  const refused = new Map();
+  let flushed = now();
+  function flush() {
+    flushed = now();
+    for (const [key, entry] of refused) {
+      refused.delete(key);
+      record(entry.chain, entry);
+    }
+  }
+  function tally(chain, type, realm) {
+    const key = `${chain} ${type} ${realm}`;
+    const entry = refused.get(key) || { chain, type, realm, action: 'authenticate', outcome: 'denied', count: 0 };
+    entry.count += 1;
+    refused.set(key, entry);
+  }
+
+  // Sign-ins, recovery, enrollment, sign-out and operator reset.
+  function observe({ kind, accountId, organizationId, outcome, throttled }) {
+    const chain = organizations.has(organizationId) ? organizationId : 'system';
+    const realm = organizationId ? 'customer' : 'staff';
+    if (throttled) return tally(chain, 'throttled', realm);
+    if (outcome === 'denied' && !accountId) return tally(chain, kind, realm);
+    const action = kind === 'signout' || kind === 'reset' ? kind : 'authenticate';
+    record(chain, { principal: { accountId }, realm, action, type: kind === 'signout' || kind === 'reset' ? 'session' : kind, outcome });
+  }
 
   function authorize(principal, bucket, type, action, engagementId, operation = action) {
     const decision = decide({ principal, bucket, type, action, engagementId, at: now() });
@@ -168,12 +215,21 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxEvents
   function list(principal, bucket, type) {
     authorize(principal, bucket, type, 'read', undefined, 'list');
     if (type === 'grant') access.sweep(bucket);
-    let items = type === 'audit' ? [...bucket.audit] : [...bucket[type].values()];
+    let items = [...bucket[type].values()];
     if (roleIn(principal, bucket) === 'staff_reviewer') {
       items = items.filter(r => reviewable(bucket, engagementOf(type, r), principal.accountId, now()));
     }
     audit(bucket, principal, 'list', type, null, 'allowed');
     return items;
+  }
+
+  // The events and whether the chain still verifies; reading it is itself recorded.
+  function history(principal, bucket) {
+    authorize(principal, bucket, 'audit', 'read', undefined, 'list');
+    flush();
+    const { items, integrity } = trail.read(bucket.record.id);
+    audit(bucket, principal, 'list', 'audit', null, 'allowed');
+    return { items, integrity };
   }
 
   function find(principal, bucket, type, id, action) {
@@ -233,10 +289,37 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxEvents
   }
   const consented = (bucket, evidence) => consentActive(bucket, evidence.engagement_id, 'import_evidence', now());
 
+  function upload(principal, bucket, id, bytes) {
+    authorize(principal, bucket, 'content', 'create', undefined, 'upload');
+    const evidence = bucket.evidence.get(id) || notFound();
+    return attempt(principal, bucket, 'upload', 'content', id, evidence.engagement_id, () => {
+      openEngagement(bucket, evidence.engagement_id);
+      if (!consented(bucket, evidence)) stop(409, 'no import consent in force');
+      if (artifacts.has(id)) stop(409, 'content is already stored');
+      if (!Buffer.isBuffer(bytes)) stop(415, 'send application/octet-stream');
+      if (bytes.length > MAX_ARTIFACT_BYTES) stop(413, 'request too large');
+      if (!artifacts.matches(evidence, bytes)) stop(400, 'content does not match the recorded size and digest');
+      if (!artifacts.fits(bucket.record.id, bytes.length)) stop(409, 'storage quota reached');
+      artifacts.put(evidence, bytes);
+      audit(bucket, principal, 'upload', 'content', id, 'allowed', evidence.engagement_id);
+      return { evidence_id: id, size_bytes: bytes.length, content: 'stored' };
+    });
+  }
+
+  function removeContent(principal, bucket, id) {
+    authorize(principal, bucket, 'data', 'delete');
+    const evidence = bucket.evidence.get(id) || notFound();
+    return attempt(principal, bucket, 'delete', 'content', id, evidence.engagement_id, () => {
+      if (!artifacts.destroy(id)) stop(409, 'no content stored');
+      audit(bucket, principal, 'delete', 'content', id, 'allowed', evidence.engagement_id);
+    });
+  }
+
   function grant(principal, bucket, body) {
     const evidence = fetchable(principal, bucket, body.evidence_id);
     return attempt(principal, bucket, 'create', 'grant', null, evidence.engagement_id, () => {
       if (!consented(bucket, evidence)) stop(409, 'no import consent in force');
+      if (!artifacts.has(evidence.id)) stop(409, 'no content stored');
       const { grant: made, token } = access.issue(bucket, principal.accountId, evidence, newId(PREFIX.grant));
       audit(bucket, principal, 'create', 'grant', made.id, 'allowed', made.engagement_id);
       return { ...made, token };
@@ -248,26 +331,53 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxEvents
     authorize(principal, bucket, 'grant', 'create', undefined, 'redeem');
     const held = access.find(bucket, principal.accountId, body.token) || notFound();
     const evidence = fetchable(principal, bucket, held.evidence_id);
-    if (!consented(bucket, evidence) || evidence.artifact_sha256 !== held.artifact_sha256) {
-      audit(bucket, principal, 'redeem', 'grant', held.id, 'rejected', held.engagement_id);
+    const rejected = () => audit(bucket, principal, 'redeem', 'grant', held.id, 'rejected', held.engagement_id);
+    if (!consented(bucket, evidence) || !artifacts.has(evidence.id)) {
+      rejected();
       notFound();
     }
     access.consume(held);
+    let bytes;
+    try {
+      bytes = artifacts.get(evidence);
+    } catch (error) {
+      if (!(error instanceof IntegrityError)) throw error;
+      rejected();
+      stop(409, error.message);
+    }
     audit(bucket, principal, 'redeem', 'grant', held.id, 'allowed', held.engagement_id);
-    const { id, kind, artifact_sha256, size_bytes } = evidence;
-    return { evidence_id: id, kind, artifact_sha256, size_bytes, content: 'not stored' };
+    return bytes;
   }
 
-  /* ---- O16: export and deletion -------------------------------------- */
+  /* ---- O16: export, deletion and expiry ------------------------------ */
   function exportData(principal, bucket) {
     authorize(principal, bucket, 'export', 'read', undefined, 'export');
+    flush();
+    const contents = [...bucket.evidence.values()].filter(e => artifacts.has(e.id)).map(evidence => {
+      try {
+        return { evidence_id: evidence.id, content_base64: artifacts.get(evidence).toString('base64') };
+      } catch (error) {
+        if (!(error instanceof IntegrityError)) throw error;
+        audit(bucket, principal, 'export', 'content', evidence.id, 'rejected', evidence.engagement_id);
+        return { evidence_id: evidence.id, error: error.message };
+      }
+    });
     audit(bucket, principal, 'export', 'export', null, 'allowed');
-    return exportOrganization(bucket, now());
+    return { ...exportOrganization(bucket, now()), artifacts: contents, audit: trail.read(bucket.record.id) };
   }
 
   function tombstone(principal, bucket, scope, engagementId, removed) {
     deletions.push({ id: newId('del'), organization_id: bucket.record.id, created_at: now(),
-      actor_id: principal?.accountId ?? null, scope, engagement_id: engagementId, removed });
+      actor_id: principal?.accountId ?? null, scope, engagement_id: engagementId, removed,
+      audit_head: trail.read(bucket.record.id).integrity.head });
+  }
+
+  // Destroys the stored bytes before the records that name them.
+  function erase(bucket, engagementId) {
+    for (const evidence of bucket.evidence.values()) {
+      if (evidence.engagement_id === engagementId) artifacts.destroy(evidence.id);
+    }
+    return deleteEngagement(bucket, engagementId);
   }
 
   function removeEngagement(principal, bucket, id) {
@@ -275,8 +385,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxEvents
     const engagement = engagementFor(bucket, id);
     return attempt(principal, bucket, 'delete', 'engagement', id, id, () => {
       if (engagement.status !== 'closed') stop(409, 'close the engagement first');
-      tombstone(principal, bucket, 'engagement', id, deleteEngagement(bucket, id));
-      audit(bucket, principal, 'delete', 'engagement', id, 'allowed');
+      // Recorded while the engagement still exists to be named.
+      audit(bucket, principal, 'delete', 'engagement', id, 'allowed', id);
+      tombstone(principal, bucket, 'engagement', id, erase(bucket, id));
     });
   }
 
@@ -285,6 +396,11 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxEvents
     return attempt(principal, bucket, 'delete', 'organization', bucket.record.id, null, () => {
       if (body.confirm !== bucket.record.id) stop(400, 'confirmation does not match');
       if ([...bucket.engagement.values()].some(e => e.status === 'active')) stop(409, 'close every engagement first');
+      flush();
+      // The organization's audit chain stays: it holds identifiers only.
+      audit(bucket, principal, 'delete', 'organization', bucket.record.id, 'allowed');
+      record('system', { principal, action: 'delete', type: 'organization', id: bucket.record.id, outcome: 'allowed' });
+      for (const id of bucket.evidence.keys()) artifacts.destroy(id);
       // Revoked members' accounts are removed too.
       for (const member of bucket.membership.values()) identity.remove(member.account_id);
       tombstone(principal, bucket, 'organization', null, countRecords(bucket));
@@ -292,13 +408,28 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxEvents
     });
   }
 
-  // Not a route. Does nothing unless a period is configured, and none is by default.
+  // Runs before every request and on the server's timer. With no periods
+  // configured, which is the default, it removes nothing.
   function purge() {
+    const purged = (bucket, type, id, engagementId) =>
+      record(bucket.record.id, { realm: 'system', action: 'purge', type, id, engagementId, outcome: 'allowed' });
     for (const bucket of organizations.values()) {
-      for (const id of dueForDeletion(bucket, now(), retention.closedEngagementMs)) {
-        tombstone(null, bucket, 'engagement', id, deleteEngagement(bucket, id));
+      for (const id of dueForDeletion(bucket, now(), periods.closedEngagementMs)) {
+        purged(bucket, 'engagement', id, id);
+        tombstone(null, bucket, 'engagement', id, erase(bucket, id));
+      }
+      if (periods.artifactMs === undefined) continue;
+      for (const id of artifacts.storedBy(bucket.record.id, now() - periods.artifactMs)) {
+        purged(bucket, 'content', id, bucket.evidence.get(id)?.engagement_id);
+        artifacts.destroy(id);
       }
     }
+  }
+
+  function tick() {
+    if (unrecorded) return;
+    purge();
+    if (now() - flushed >= 60_000) flush();
   }
 
   /* ---- Routing ------------------------------------------------------- */
@@ -317,22 +448,34 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxEvents
 
   async function handle({ method, path, token, body, source }) {
     const checked = name => valid(schema.$defs[name], body) ? body : stop(400, 'invalid request');
+    if (unrecorded) stop(503, 'the audit trail cannot be written');
+    tick();
     if (method === 'POST' && Object.hasOwn(PUBLIC, path)) {
       const [shape, run] = PUBLIC[path];
       return [201, await run(checked(shape), source)];
     }
-    const principal = identity.authenticate(token) || stop(401, 'authentication required');
+    const principal = identity.authenticate(token);
+    if (!principal) {
+      tally('system', 'token', 'customer');
+      stop(401, 'authentication required');
+    }
     if (method === 'DELETE' && path === '/v1/session') {
       identity.logout(token);
       return [204];
     }
     if (method === 'POST' && path === '/v1/organizations') return [201, createOrganization(principal, checked('organization_create'))];
-    if (method === 'GET' && path === '/v1/deletions') {
+    // Events outside any organization, and what has been deleted: staff administrators only.
+    const retained = /^\/v1\/deletions\/(del_[0-9a-f]{16})\/audit$/.exec(path);
+    if (method === 'GET' && (path === '/v1/audit' || path === '/v1/deletions' || retained)) {
       if (principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
-      return [200, { items: structuredClone(deletions) }];
+      flush();
+      const chain = retained ? (deletions.find(d => d.id === retained[1]) || notFound()).organization_id : 'system';
+      const payload = path === '/v1/deletions' ? { items: structuredClone(deletions) } : trail.read(chain);
+      record('system', { principal, action: 'list', type: path === '/v1/deletions' ? 'deletion' : 'audit', outcome: 'allowed' });
+      return [200, payload];
     }
-    const match = /^\/v1\/organizations\/(org_[0-9a-f]{16})(?:\/([a-z]+)(?:\/([a-z]{3}_[0-9a-f]{16})(\/reviewers)?)?)?$/.exec(path) || notFound();
-    const [, organizationId, collection, id, reviewers] = match;
+    const match = /^\/v1\/organizations\/(org_[0-9a-f]{16})(?:\/([a-z]+)(?:\/([a-z]{3}_[0-9a-f]{16})(\/reviewers|\/content)?)?)?$/.exec(path) || notFound();
+    const [, organizationId, collection, id, part] = match;
     const bucket = organizations.get(organizationId);
     if (!collection) {
       if (method === 'DELETE') {
@@ -351,11 +494,19 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxEvents
       return [200, redeem(principal, bucket, checked('download_create'))];
     }
     const type = Object.hasOwn(COLLECTIONS, collection) ? COLLECTIONS[collection] : notFound();
-    if (reviewers) {
+    if (part === '/content') {
+      if (type !== 'evidence') notFound();
+      if (method === 'PUT') return [201, upload(principal, bucket, id, body)];
+      if (method !== 'DELETE') notFound();
+      removeContent(principal, bucket, id);
+      return [204];
+    }
+    if (part) {
       if (method !== 'PUT' || type !== 'engagement') notFound();
       return [200, assignReviewers(principal, bucket, id, checked('reviewers_update'))];
     }
-    if (method === 'GET') return [200, id ? (type === 'audit' ? notFound() : read(principal, bucket, type, id)) : { items: list(principal, bucket, type) }];
+    if (method === 'GET' && type === 'audit') return [200, id ? notFound() : history(principal, bucket)];
+    if (method === 'GET') return [200, id ? read(principal, bucket, type, id) : { items: list(principal, bucket, type) }];
     // Authorization precedes validation, so an outsider learns nothing from either.
     if (method === 'POST' && !id && type !== 'audit') {
       authorize(principal, bucket, type, 'create');
@@ -373,52 +524,78 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxEvents
     notFound();
   }
 
-  return { identity, handle, purge };
+  function close() {
+    if (!unrecorded) flush();
+    artifacts.close();
+    if (!dataDir) rmSync(directory, { recursive: true, force: true });
+  }
+
+  return { identity, handle, purge, tick, close, dataDir: directory };
 }
 
 /* ---- HTTP ------------------------------------------------------------ */
-async function readBody(request) {
+async function readBody(request, limit, contentType) {
+  if (Number(request.headers['content-length']) > limit) stop(413, 'request too large');
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > MAX_BODY) stop(413, 'request too large');
+    if (size > limit) stop(413, 'request too large');
     chunks.push(chunk);
   }
   if (!size) return undefined;
-  if (!/^application\/json\s*(;|$)/i.test(request.headers['content-type'] || '')) stop(415, 'send application/json');
+  if (!contentType.test(request.headers['content-type'] || '')) stop(415, 'unsupported content type');
+  return Buffer.concat(chunks);
+}
+async function readJson(request) {
+  const bytes = await readBody(request, MAX_BODY, /^application\/json\s*(;|$)/i);
+  if (!bytes) return undefined;
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return JSON.parse(bytes.toString('utf8'));
   } catch {
     stop(400, 'invalid request');
   }
 }
 
 export function createHttpServer(service) {
-  // Also clear expired records while no request arrives.
-  const timer = setInterval(service.identity.sweep, POLICY.sweepMs).unref();
+  // Expiry and cleanup also happen while no request arrives.
+  const timer = setInterval(() => { service.identity.sweep(); service.tick(); }, POLICY.sweepMs).unref();
   return createServer({ requestTimeout: 10_000, headersTimeout: 10_000 }, async (request, response) => {
     let status;
     let payload;
     try {
       // A name other than loopback means a browser was led here, as by DNS rebinding.
       if (!/^(127\.0\.0\.1|\[::1\]|localhost)(:\d+)?$/.test(request.headers.host || '')) stop(421, 'unknown host');
-      const bearer = /^Bearer ([A-Za-z0-9_-]{1,128})$/.exec(request.headers.authorization || '');
-      [status, payload] = await service.handle({ method: request.method, path: request.url.split('?', 1)[0],
-        token: bearer?.[1], body: await readBody(request), source: request.socket.remoteAddress });
+      const token = /^Bearer ([A-Za-z0-9_-]{1,128})$/.exec(request.headers.authorization || '')?.[1];
+      const path = request.url.split('?', 1)[0];
+      let body;
+      if (request.method === 'PUT' && path.endsWith('/content')) {
+        // Nothing large is read for a caller with no session.
+        if (!service.identity.authenticate(token)) stop(401, 'authentication required');
+        body = await readBody(request, MAX_ARTIFACT_BYTES, /^application\/octet-stream$/i);
+      } else body = await readJson(request);
+      [status, payload] = await service.handle({ method: request.method, path, token, body, source: request.socket.remoteAddress });
     } catch (error) {
       status = error instanceof AuthError ? 401 : error instanceof HttpError ? error.status : 500;
       payload = { error: status === 500 ? 'internal error' : error.message };
     }
+    const bytes = Buffer.isBuffer(payload);
     response.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-      ...(payload && { 'Content-Type': 'application/json; charset=utf-8' }) });
-    response.end(payload && JSON.stringify(payload));
+      ...(payload && { 'Content-Type': bytes ? 'application/octet-stream' : 'application/json; charset=utf-8' }),
+      ...(bytes && { 'Content-Disposition': 'attachment' }) });
+    response.end(bytes ? payload : payload && JSON.stringify(payload));
   }).on('close', () => clearInterval(timer));
 }
 
 export const LOOPBACK = '127.0.0.1';
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  createHttpServer(createService()).listen(41901, LOOPBACK,
+  const period = name => process.env[name] === undefined ? undefined : Number(process.env[name]);
+  const service = createService({
+    dataDir: process.env.CUSTOMER_API_DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url)),
+    retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
+  });
+  createHttpServer(service).listen(41901, LOOPBACK,
     () => console.log(`Synthetic customer API on http://${LOOPBACK}:41901. No accounts exist; no invitation is delivered.`));
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { service.close(); process.exit(0); });
 }

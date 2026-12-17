@@ -349,7 +349,7 @@
         "size_bytes": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 33554432
+          "maximum": 5242880
         }
       }
     },
@@ -498,14 +498,18 @@
       "required": [
         "action",
         "actor_id",
+        "count",
         "created_at",
         "engagement_id",
         "id",
+        "mac",
         "organization_id",
         "outcome",
+        "prev",
         "realm",
         "resource_id",
-        "resource_type"
+        "resource_type",
+        "seq"
       ],
       "properties": {
         "id": {
@@ -513,7 +517,10 @@
           "pattern": "^aud_[0-9a-f]{16}$"
         },
         "organization_id": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "pattern": "^org_[0-9a-f]{16}$"
         },
         "created_at": {
@@ -531,7 +538,8 @@
           "type": "string",
           "enum": [
             "customer",
-            "staff"
+            "staff",
+            "system"
           ]
         },
         "action": {
@@ -565,6 +573,25 @@
             "null"
           ],
           "pattern": "^eng_[0-9a-f]{16}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prev": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "mac": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     },
@@ -765,7 +792,7 @@
         "size_bytes": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 33554432
+          "maximum": 5242880
         }
       }
     },
@@ -1192,6 +1219,7 @@
       "additionalProperties": false,
       "required": [
         "actor_id",
+        "audit_head",
         "created_at",
         "engagement_id",
         "id",
@@ -1277,6 +1305,24 @@
             "grant": {
               "type": "integer",
               "minimum": 1
+            }
+          }
+        },
+        "audit_head": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mac",
+            "seq"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "mac": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
             }
           }
         }

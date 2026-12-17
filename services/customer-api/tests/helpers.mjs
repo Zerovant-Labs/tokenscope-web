@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { after } from 'node:test';
 import { createService } from '../src/server.mjs';
 import { AuthError, totpAt, POLICY } from '../src/identity.mjs';
 
 export const PASSWORD = 'synthetic-password-only';
+export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+export const contentOf = name => Buffer.from(`${name} synthetic artifact\n`.repeat(40));
+
+const services = [];
+after(() => services.splice(0).forEach(service => service.close()));
 
 // A service with a clock the test moves and an outbox in place of mail.
 export function world(options = {}) {
   let time = 1_800_000_000_000;
   const outbox = [];
   const service = createService({ ...options, now: () => time, deliver: message => outbox.push(message) });
+  services.push(service);
   const advance = ms => { time += ms; };
   const now = () => time;
 
@@ -73,7 +81,8 @@ export function world(options = {}) {
     records.revisions = await post('revisions', writer, { engagement_id, source_revision: 'a'.repeat(40), elf_sha256: 'b'.repeat(64) });
     records.profiles = await post('profiles', writer, { engagement_id, profile_id: 'synthetic', profile_version: '1', declaration_sha256: 'c'.repeat(64) });
     records.evidence = await post('evidence', writer, { engagement_id, revision_id: records.revisions.id,
-      profile_record_id: records.profiles.id, kind: 'campaign', artifact_sha256: 'd'.repeat(64), size_bytes: 1024 });
+      profile_record_id: records.profiles.id, kind: 'campaign', artifact_sha256: sha256(contentOf(name)), size_bytes: contentOf(name).length });
+    await ok('PUT', `${base}/evidence/${records.evidence.id}/content`, writer.token, contentOf(name));
     await ok('PUT', `${base}/engagements/${engagement_id}/reviewers`, admin.token, { reviewer_ids: [reviewer.id] });
     records.reviews = await post('reviews', reviewer, { engagement_id, evidence_id: records.evidence.id, disposition: 'confirmed', note: `${name} review` });
     records.remediations = await post('remediations', writer, { engagement_id, review_id: records.reviews.id, note: 'synthetic fix' });

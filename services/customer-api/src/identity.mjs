@@ -23,6 +23,7 @@ export const POLICY = Object.freeze({
 export const STAFF_ROLES = Object.freeze(['staff_admin', 'staff_reviewer']);
 
 export class AuthError extends Error {}
+// Every refusal reads the same to the caller.
 const fail = () => { throw new AuthError('authentication failed'); };
 
 export const newId = prefix => `${prefix}_${randomBytes(8).toString('hex')}`;
@@ -38,7 +39,7 @@ export function totpAt(secretHex, counter) {
   return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
-export function createIdentity({ now = Date.now, deliver = () => {}, maxThrottled = POLICY.maxThrottled } = {}) {
+export function createIdentity({ now = Date.now, deliver = () => {}, observe = () => {}, maxThrottled = POLICY.maxThrottled } = {}) {
   const accounts = new Map();
   const logins = new Map();
   const invites = new Map();
@@ -120,16 +121,24 @@ export function createIdentity({ now = Date.now, deliver = () => {}, maxThrottle
   }
 
   // Sets the password and starts MFA enrollment. No session exists until a code confirms it.
+  // Reports an authentication event, then refuses if it failed.
+  const seen = (kind, account, organizationId, outcome, extra) => observe({ kind, accountId: account?.id ?? null,
+    organizationId: account ? account.organizationId : organizationId ?? null, outcome, ...extra });
+  const refuse = (kind, account, organizationId, extra) => {
+    seen(kind, account, organizationId, 'denied', extra);
+    fail();
+  };
+
   async function enroll({ token, password }) {
     maybeSweep();
     const key = digest(token);
     const entry = invites.get(key);
     invites.delete(key);
     const account = entry && accounts.get(entry.accountId);
-    if (!account || account.status === 'disabled' || now() > entry.expires) fail();
+    if (!account || account.status === 'disabled' || now() > entry.expires) refuse('enrollment', account, null);
     const salt = randomBytes(16);
     const passwordHash = await hash(password, salt);
-    if (account.status === 'disabled') fail();
+    if (account.status === 'disabled') refuse('enrollment', account);
     Object.assign(account, { salt, passwordHash, status: 'enrolling' });
     return startEnrollment(account);
   }
@@ -147,14 +156,15 @@ export function createIdentity({ now = Date.now, deliver = () => {}, maxThrottle
     const key = digest(enrollmentId);
     const entry = enrollments.get(key);
     const account = entry && accounts.get(entry.accountId);
-    if (!account || account.status === 'disabled' || now() > entry.expires || ++entry.attempts > POLICY.confirmAttempts) fail();
+    if (!account || account.status === 'disabled' || now() > entry.expires || ++entry.attempts > POLICY.confirmAttempts) refuse('enrollment', account, null);
     const counter = counterFor(entry.totpSecret, totp);
-    if (counter === null) fail();
+    if (counter === null) refuse('enrollment', account);
     enrollments.delete(key);
     const codes = Array.from({ length: POLICY.recoveryCodes }, () => randomBytes(10).toString('hex'));
     Object.assign(account, { status: 'active', totpSecret: entry.totpSecret, lastCounter: counter,
       recovery: new Set(codes.map(digest)), factorFailures: 0, factorUntil: 0 });
     endSessions(account.id);
+    seen('enrollment', account, null, 'allowed');
     return { account_id: account.id, recovery_codes: codes };
   }
 
@@ -166,20 +176,20 @@ export function createIdentity({ now = Date.now, deliver = () => {}, maxThrottle
    *    stays slow however many sources it comes from.
    * Unknown addresses are throttled alike. Every refusal reads the same.
    */
-  async function verify(organizationId, email, password, source, secondFactor) {
+  async function verify(kind, organizationId, email, password, source, secondFactor) {
     maybeSweep();
     const key = loginKey(organizationId, email);
     const mine = `${source}\n${key}`;
-    if (waiting(source) || waiting(mine)) fail();
+    if (waiting(source) || waiting(mine)) refuse(kind, null, organizationId, { throttled: true });
     reserve(source, POLICY.sourceFailures);
     reserve(mine, POLICY.freeFailures);
     const account = accounts.get(logins.get(key));
     const usable = account?.status === 'active';
     const candidate = await hash(password, usable ? account.salt : dummySalt);
-    if (!usable || account.status !== 'active' || now() < account.factorUntil || !timingSafeEqual(candidate, account.passwordHash)) fail();
+    if (!usable || account.status !== 'active' || now() < account.factorUntil || !timingSafeEqual(candidate, account.passwordHash)) refuse(kind, account, organizationId);
     account.factorFailures += 1;
     account.factorUntil = now() + delay(account.factorFailures, POLICY.freeFailures);
-    if (!secondFactor(account)) fail();
+    if (!secondFactor(account)) refuse(kind, account);
     account.factorFailures = 0;
     account.factorUntil = 0;
     throttled.delete(mine);
@@ -193,7 +203,7 @@ export function createIdentity({ now = Date.now, deliver = () => {}, maxThrottle
   }
 
   async function login({ organization_id: organizationId = null, email, password, totp }, source = 'local') {
-    const account = await verify(organizationId, email, password, source, a => {
+    const account = await verify('session', organizationId, email, password, source, a => {
       const counter = counterFor(a.totpSecret, totp, a.lastCounter);
       if (counter === null) return false;
       a.lastCounter = counter; // a code works once
@@ -201,12 +211,14 @@ export function createIdentity({ now = Date.now, deliver = () => {}, maxThrottle
     });
     const token = secretToken();
     sessions.set(digest(token), { accountId: account.id, created: now(), seen: now() });
+    seen('session', account, null, 'allowed');
     return { token, account_id: account.id };
   }
 
   // Lost second factor: password and one recovery code start a new enrollment.
   async function recover({ organization_id: organizationId = null, email, password, recovery_code: code }, source = 'local') {
-    const account = await verify(organizationId, email, password, source, a => a.recovery.delete(digest(code)));
+    const account = await verify('recovery', organizationId, email, password, source, a => a.recovery.delete(digest(code)));
+    seen('recovery', account, null, 'allowed');
     endSessions(account.id);
     dropPending(account.id);
     Object.assign(account, { status: 'enrolling', totpSecret: undefined, recovery: new Set() });
@@ -221,6 +233,7 @@ export function createIdentity({ now = Date.now, deliver = () => {}, maxThrottle
     endSessions(accountId);
     Object.assign(account, { status: 'invited', passwordHash: undefined, totpSecret: undefined, recovery: new Set(), factorFailures: 0, factorUntil: 0 });
     sendInvite(account);
+    observe({ kind: 'reset', accountId, organizationId: account.organizationId, outcome: 'allowed' });
     return true;
   }
 
@@ -241,7 +254,12 @@ export function createIdentity({ now = Date.now, deliver = () => {}, maxThrottle
   return {
     invite, enroll, confirm, login, recover, operatorReset, authenticate, sweep,
     held: () => ({ invites: invites.size, enrollments: enrollments.size, sessions: sessions.size, throttled: throttled.size }),
-    logout: token => sessions.delete(digest(token || '')),
+    logout(token) {
+      const session = sessions.get(digest(token || ''));
+      if (!session) return;
+      sessions.delete(digest(token));
+      seen('signout', accounts.get(session.accountId), null, 'allowed');
+    },
     disable(accountId) {
       const account = accounts.get(accountId);
       if (!account) return;

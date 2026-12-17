@@ -1,5 +1,5 @@
-// O16, partial: export and deletion of synthetic metadata. No approved text sets
-// a retention period, so none is configured here, and there are no backups.
+// O16: export, deletion and expiry of synthetic data. No approved text sets a
+// retention period, so none is configured here, and there are no backups.
 
 // Everything recorded for one organization. Identity secrets are not records.
 export function exportOrganization(bucket, at) {
@@ -33,4 +33,13 @@ export function dueForDeletion(bucket, at, closedEngagementMs) {
   if (!Number.isSafeInteger(closedEngagementMs)) return [];
   return [...bucket.engagement.values()]
     .filter(e => e.status === 'closed' && at - e.closed_at >= closedEngagementMs).map(e => e.id);
+}
+
+// Periods are configured, never assumed: production retention is not decided.
+export function retentionPolicy({ closedEngagementMs, artifactMs, ...unknown } = {}) {
+  const periods = { closedEngagementMs, artifactMs };
+  if (Object.keys(unknown).length || Object.values(periods).some(p => p !== undefined && !(Number.isSafeInteger(p) && p > 0))) {
+    throw new Error('retention periods are positive whole milliseconds');
+  }
+  return Object.freeze(periods);
 }

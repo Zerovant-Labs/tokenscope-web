@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GRANT_MS } from '../src/artifact-access.mjs';
-import { world } from './helpers.mjs';
+import { contentOf, sha256, world } from './helpers.mjs';
 
 async function setup() {
   const w = world();
@@ -12,11 +12,12 @@ async function setup() {
   return { w, ...all, issue, redeem };
 }
 
-test('a grant yields a reference once, and no bytes', async () => {
+test('a grant yields the exact bytes, once', async () => {
   const { a, issue, redeem } = await setup();
   const { token, ...held } = await issue(a.viewer);
   const [status, body] = await redeem(a.viewer, token);
-  assert.deepEqual([status, body], [200, { evidence_id: a.records.evidence.id, kind: 'campaign', artifact_sha256: 'd'.repeat(64), size_bytes: 1024, content: 'not stored' }]);
+  assert.equal(status, 200);
+  assert.ok(body.equals(contentOf('alpha')));
   assert.equal((await redeem(a.viewer, token))[0], 404);
   assert.equal(held.account_id, a.viewer.id);
 });
