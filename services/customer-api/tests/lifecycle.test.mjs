@@ -59,7 +59,8 @@ test('evidence goes from onboarding to deletion, refused wherever it is out of t
   assert.ok((await post(reviewer, 'downloads', { token: grant.token }, 200)).equals(bytes));
   const review = await post(reviewer, 'reviews', { engagement_id, evidence_id: evidence.id, disposition: 'confirmed', note: 'synthetic' });
   const fix = await post(writer, 'remediations', { engagement_id, review_id: review.id, note: 'synthetic' });
-  await request(writer, 'PATCH', `${base}/remediations/${fix.id}`, { status: 'fix_submitted' }, 200);
+  await request(writer, 'PATCH', `${base}/remediations/${fix.id}`, { status: 'fix_submitted' }, 409); // no evidence yet
+  await request(writer, 'PATCH', `${base}/remediations/${fix.id}`, { evidence_id: evidence.id, status: 'fix_submitted' }, 200);
   await request(reviewer, 'PATCH', `${base}/remediations/${fix.id}`, { status: 'closed' }, 403);
   await patch(`remediations/${fix.id}`, { status: 'closed' });
 
@@ -90,6 +91,6 @@ test('the workspace gets its files, its own identity and nothing else without a 
   }
   await request(undefined, 'GET', '/session', undefined, 401);
   assert.deepEqual(await request(a.viewer, 'GET', '/session', undefined, 200),
-    { account_id: a.viewer.id, realm: 'customer', organization_id: a.id, role: 'viewer' });
+    { account_id: a.viewer.id, email: 'viewer@tenant.test', realm: 'customer', organization_id: a.id, role: 'viewer' });
   assert.equal((await request(reviewer, 'GET', '/session', undefined, 200)).role, 'staff_reviewer');
 });

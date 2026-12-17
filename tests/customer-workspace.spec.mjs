@@ -8,7 +8,11 @@ import { createHttpServer, createService } from '../services/customer-api/src/se
 const PASSWORD = 'synthetic-password-only';
 // Unbroken text is the hardest to fit on a narrow screen.
 const LONG_TITLE = `Synthetic escrow ${'e'.repeat(90)}`;
-const code = (secret, ahead = 0) => totpAt(secret, Math.floor(Date.now() / 30_000) + ahead);
+// Setup runs in the past and the clock then moves forward to now, so the codes used
+// during setup are not the ones the tests sign in with. It never moves back.
+let skew = -600_000;
+let earlier;
+const code = (secret, ahead = 0) => totpAt(secret, Math.floor((Date.now() + skew) / 30_000) + ahead);
 
 let service;
 let server;
@@ -18,7 +22,7 @@ const users = {};
 
 test.beforeAll(async () => {
   const outbox = [];
-  service = createService({ deliver: message => outbox.push(message) });
+  service = createService({ now: () => Date.now() + skew, deliver: message => outbox.push(message), providerStatus: { source: 'synthetic', ready: true } });
   server = createHttpServer(service);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -47,7 +51,7 @@ test.beforeAll(async () => {
     users[role] = await enroll(outbox.at(-1));
   }
   const engagement = await call('POST', `${base}/engagements`, token, { title: LONG_TITLE, authorization_reference: 'synthetic-auth-1',
-    target_program_id: '11111111111111111111111111111111', not_before: Date.now() - 1000, not_after: Date.now() + 86_400_000 });
+    target_program_id: '11111111111111111111111111111111', not_before: Date.now() - 86_400_000, not_after: Date.now() + 86_400_000 });
   await call('PATCH', `${base}/engagements/${engagement.id}`, token, { status: 'active' });
   await call('POST', `${base}/consents`, token, { engagement_id: engagement.id, purpose: 'import_evidence', expires_at: Date.now() + 3_600_000 });
   await call('POST', `${base}/revisions`, token, { engagement_id: engagement.id, source_revision: 'synthetic-r1', elf_sha256: 'a'.repeat(64) });
@@ -58,7 +62,7 @@ test.beforeAll(async () => {
   const reviewerToken = await signIn(reviewer, '/v1/staff/sessions');
   const reviewerId = (await call('GET', '/v1/session', reviewerToken)).account_id;
   const reviewed = await call('POST', `${base}/engagements`, token, { title: 'Reviewed synthetic', authorization_reference: 'synthetic-auth-2',
-    target_program_id: '11111111111111111111111111111111', not_before: Date.now() - 1000, not_after: Date.now() + 86_400_000 });
+    target_program_id: '11111111111111111111111111111111', not_before: Date.now() - 86_400_000, not_after: Date.now() + 86_400_000 });
   await call('PATCH', `${base}/engagements/${reviewed.id}`, token, { status: 'active' });
   const consent = purpose => call('POST', `${base}/consents`, token, { engagement_id: reviewed.id, purpose, expires_at: Date.now() + 3_600_000 });
   const imports = await consent('import_evidence');
@@ -70,9 +74,38 @@ test.beforeAll(async () => {
   const review = await call('POST', `${base}/reviews`, reviewerToken, { engagement_id: reviewed.id, evidence_id: evidence.id,
     disposition: 'confirmed', note: 'synthetic finding' });
   const fix = await call('POST', `${base}/remediations`, token, { engagement_id: reviewed.id, review_id: review.id, note: 'synthetic fix' });
-  await call('PATCH', `${base}/remediations/${fix.id}`, token, { status: 'fix_submitted' });
+  await call('PATCH', `${base}/remediations/${fix.id}`, token, { evidence_id: evidence.id, status: 'fix_submitted' });
   await call('PATCH', `${base}/consents/${imports.id}`, token, { status: 'revoked' });
   await call('PATCH', `${base}/engagements/${reviewed.id}`, token, { status: 'closed' });
+
+  // Separate accounts for the management tests, since a code signs in once.
+  for (const [role, key] of [['owner', 'manager'], ['member', 'fixer']]) {
+    await call('POST', `${base}/memberships`, token, { email: `${key}@tenant.test`, role });
+    users[key] = await enroll(outbox.at(-1));
+  }
+  for (const [key, staffRole] of [['retester', 'staff_reviewer'], ['operator', 'staff_admin']]) {
+    service.identity.invite({ email: `${key}@staff.test`, staffRole });
+    users[key] = await enroll(outbox.at(-1));
+  }
+  skew = -300_000;
+  const retesterToken = await signIn(users.retester, '/v1/staff/sessions');
+  earlier = await signIn(users.manager, '/v1/sessions', { organization_id: organization });
+  const retesterId = (await call('GET', '/v1/session', retesterToken)).account_id;
+  const retest = await call('POST', `${base}/engagements`, token, { title: 'Retest synthetic', authorization_reference: 'synthetic-auth-3',
+    target_program_id: '11111111111111111111111111111111', not_before: Date.now() - 86_400_000, not_after: Date.now() + 86_400_000 });
+  await call('PATCH', `${base}/engagements/${retest.id}`, token, { status: 'active' });
+  for (const purpose of ['import_evidence', 'staff_review']) {
+    await call('POST', `${base}/consents`, token, { engagement_id: retest.id, purpose, expires_at: Date.now() + 3_600_000 });
+  }
+  const r3 = await call('POST', `${base}/revisions`, token, { engagement_id: retest.id, source_revision: 'synthetic-r3', elf_sha256: 'd'.repeat(64) });
+  const submitted = await call('POST', `${base}/evidence`, token, { engagement_id: retest.id, revision_id: r3.id,
+    kind: 'campaign', artifact_sha256: 'e'.repeat(64), size_bytes: 10 });
+  await service.handle({ method: 'PUT', path: `${base}/engagements/${retest.id}/reviewers`, token: admin, body: { reviewer_ids: [retesterId] } });
+  const finding = await call('POST', `${base}/reviews`, retesterToken, { engagement_id: retest.id, evidence_id: submitted.id,
+    disposition: 'confirmed', note: 'retest subject', severity: 'high', severity_rationale: 'synthetic reason' });
+  const attempt = await call('POST', `${base}/remediations`, token, { engagement_id: retest.id, review_id: finding.id, note: 'first fix' });
+  await call('PATCH', `${base}/remediations/${attempt.id}`, token, { evidence_id: submitted.id, status: 'fix_submitted' });
+  skew = 0;
 });
 
 test.afterAll(async () => {
@@ -83,7 +116,7 @@ test.afterAll(async () => {
 
 async function signInAs(page, role) {
   await page.goto(`${origin}/app/`);
-  await page.getByLabel('Organization ID').fill(organization);
+  await page.getByLabel('Organization ID', { exact: true }).fill(organization);
   await page.getByLabel('Email').fill(users[role].email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByLabel('One-time code').fill(code(users[role].secret, 1));
@@ -127,7 +160,7 @@ test('a viewer reads but is offered no submission, and a wrong code is refused',
   await expect(page.getByRole('button', { name: 'Submit evidence' })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
-  await page.getByLabel('Organization ID').fill(organization);
+  await page.getByLabel('Organization ID', { exact: true }).fill(organization);
   await page.getByLabel('Email').fill(users.viewer.email);
   await page.getByLabel('Password').fill('not-the-password-here');
   await page.getByLabel('One-time code').fill('000000');
@@ -143,4 +176,97 @@ test('a reviewed engagement shows the review, its retest status and withdrawn co
   await expect(view.getByRole('row', { name: /Importing evidence/ })).toContainText('Revoked');
   await expect(view.getByRole('row', { name: /Staff review/ })).toContainText('In force until');
   await expect(page.getByRole('button', { name: 'Submit evidence' })).toHaveCount(0);
+});
+
+async function staffSignIn(page, user) {
+  await page.goto(`${origin}/app/`);
+  await page.getByLabel('Staff account').check();
+  await page.getByLabel('Email').fill(user.email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel('One-time code').fill(code(user.secret, 1));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+const fits = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+test('a finding goes through a failed retest, a new fix and a passed retest', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await staffSignIn(page, users.retester);
+  await page.getByLabel('Assigned organization ID').fill(organization);
+  await page.getByRole('button', { name: 'Open organization' }).click();
+  await page.getByRole('button', { name: 'Retest synthetic (active)' }).click();
+  const finding = page.getByRole('region', { name: 'Finding: retest subject' });
+  await expect(finding).toContainText('synthetic reason');
+  await expect(page.locator('#engagement')).toContainText('Not visible to reviewers');
+  await finding.getByLabel('Decision', { exact: true }).selectOption('failed');
+  await finding.getByLabel('Rationale', { exact: true }).fill('synthetic: still credits too much');
+  await finding.getByRole('button', { name: 'Record decision' }).click();
+  await expect(page.getByRole('status')).toHaveText('Retest decision recorded.');
+  await expect(finding).toContainText('Retest failed: reopened');
+  await fits(page);
+
+  const other = await browser.newPage();
+  await signInAs(other, 'fixer');
+  await other.getByRole('button', { name: 'Retest synthetic (active)' }).click();
+  const theirs = other.getByRole('region', { name: 'Finding: retest subject' });
+  await expect(theirs.getByRole('button', { name: 'Record decision' })).toHaveCount(0);
+  await theirs.getByLabel('Assignee', { exact: true }).selectOption({ label: 'You' });
+  await theirs.getByLabel('Status', { exact: true }).selectOption('fix_submitted');
+  await theirs.getByRole('button', { name: 'Save' }).click();
+  await expect(theirs).toContainText('Fix submitted: awaiting retest');
+  await other.close();
+
+  await page.getByRole('button', { name: 'Retest synthetic (active)' }).click();
+  await finding.getByLabel('Decision', { exact: true }).selectOption('passed');
+  await finding.getByLabel('Rationale', { exact: true }).fill('synthetic: holds');
+  await finding.getByRole('button', { name: 'Record decision' }).click();
+  await expect(finding).toContainText('Retest passed');
+  await expect(finding.getByRole('region', { name: 'History' }).getByRole('row')).toHaveCount(6);
+});
+
+test('an owner manages sessions, members and the organization’s data', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await signInAs(page, 'manager');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const settings = page.locator('#settings');
+  await expect(settings).toContainText('manager@tenant.test');
+  await settings.getByRole('button', { name: 'End this session' }).first().click();
+  await expect(page.getByRole('status')).toHaveText('Session ended.');
+  await expect(service.handle({ method: 'GET', path: '/v1/session', token: earlier })).rejects.toThrow('authentication required');
+
+  await settings.getByLabel('Email of the new member').fill('joiner@tenant.test');
+  await settings.getByRole('button', { name: 'Invite', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Invitation recorded.');
+  page.on('dialog', dialog => dialog.accept());
+  await settings.getByRole('button', { name: 'Revoke joiner@tenant.test' }).click();
+  await expect(page.getByRole('status')).toHaveText('Membership revoked.');
+
+  const download = page.waitForEvent('download');
+  await settings.getByRole('button', { name: 'Export organization data' }).click();
+  expect((await download).suggestedFilename()).toBe(`organization-export-${organization}.json`);
+  await settings.getByRole('button', { name: 'Delete Reviewed synthetic' }).click();
+  await expect(page.getByRole('status')).toHaveText('Engagement deleted.');
+  await expect(settings.getByRole('button', { name: 'Delete Reviewed synthetic' })).toHaveCount(0);
+  await settings.getByLabel('Type the organization ID to confirm').fill(organization);
+  await settings.getByRole('button', { name: 'Delete organization' }).click();
+  await expect(page.getByRole('status')).toHaveText('Not deleted: close every engagement first');
+  await fits(page);
+});
+
+test('a staff administrator sees status and administers without reading tenant content', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await staffSignIn(page, users.operator);
+  const operations = page.locator('#operations');
+  await expect(operations.getByRole('region', { name: 'Service readiness' })).toContainText('Ready');
+  await expect(operations).toContainText('Synthetic input: ready');
+  await expect(operations).toContainText('None configured');
+  await expect(operations.getByRole('region', { name: 'Capacity and quotas' })).toContainText(organization);
+  await expect(operations).toContainText('the chain verifies');
+  await operations.getByLabel('Organization name').fill('Second synthetic');
+  await operations.getByRole('button', { name: 'Create organization' }).click();
+  await expect(page.getByRole('status')).toContainText('Organization created: org_');
+  for (const content of ['@tenant.test', 'synthetic finding', 'retest subject', 'synthetic-auth-1']) {
+    await expect(page.locator('body')).not.toContainText(content);
+  }
+  await expect(page.getByRole('button', { name: 'Engagements' })).toHaveCount(0);
+  await fits(page);
 });

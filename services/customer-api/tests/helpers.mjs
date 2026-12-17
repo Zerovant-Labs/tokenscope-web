@@ -85,7 +85,9 @@ export function world(options = {}) {
     await ok('PUT', `${base}/evidence/${records.evidence.id}/content`, writer.token, contentOf(name));
     await ok('PUT', `${base}/engagements/${engagement_id}/reviewers`, admin.token, { reviewer_ids: [reviewer.id] });
     records.reviews = await post('reviews', reviewer, { engagement_id, evidence_id: records.evidence.id, disposition: 'confirmed', note: `${name} review` });
-    records.remediations = await post('remediations', writer, { engagement_id, review_id: records.reviews.id, note: 'synthetic fix' });
+    const fix = await post('remediations', writer, { engagement_id, review_id: records.reviews.id, note: 'synthetic fix' });
+    records.remediations = await ok('PATCH', `${base}/remediations/${fix.id}`, writer.token, { evidence_id: records.evidence.id, status: 'fix_submitted' });
+    records.retests = await post('retests', reviewer, { engagement_id, remediation_id: fix.id, decision: 'inconclusive', rationale: 'synthetic retest' });
     records.subscriptions = await post('subscriptions', admin, { plan: 'evaluation' });
     return { id, base, name, owner, writer, viewer, records, reviewConsent };
   }

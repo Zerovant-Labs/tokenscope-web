@@ -210,7 +210,7 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       return true;
     });
     const token = secretToken();
-    sessions.set(digest(token), { accountId: account.id, created: now(), seen: now() });
+    sessions.set(digest(token), { id: newId('ses'), accountId: account.id, created: now(), seen: now() });
     seen('session', account, null, 'allowed');
     return { token, account_id: account.id };
   }
@@ -293,6 +293,23 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       const a = accounts.get(accountId);
       return a && { account_id: a.id, realm: a.realm, organization_id: a.organizationId, staff_role: a.staffRole };
     },
+    // The caller's own sessions, named by an identifier that is not the token.
+    sessionsOf(accountId, token) {
+      sweep();
+      return [...sessions].filter(([, s]) => s.accountId === accountId)
+        .map(([key, s]) => ({ id: s.id, created_at: s.created, last_seen_at: s.seen, current: key === digest(token) }));
+    },
+    endSession(accountId, sessionId) {
+      for (const [key, s] of sessions) {
+        if (s.accountId === accountId && s.id === sessionId) {
+          sessions.delete(key);
+          seen('signout', accounts.get(accountId), null, 'allowed');
+          return true;
+        }
+      }
+      return false;
+    },
+    emailOf: accountId => accounts.get(accountId)?.email,
     isActive: accountId => accounts.get(accountId)?.status === 'active',
     isReviewer(accountId) {
       const account = accounts.get(accountId);

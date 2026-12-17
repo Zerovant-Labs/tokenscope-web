@@ -1,5 +1,6 @@
 // WEB16: one engagement's scope, consent, inventory, submissions, review and
 // retest status. Every value is rendered as text.
+import { remediationSection } from './remediation.mjs';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 export function element(tag, text, attributes = {}) {
@@ -9,17 +10,38 @@ export function element(tag, text, attributes = {}) {
   return node;
 }
 
-const when = ms => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+export const when = ms => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 
 export const consentStatus = (consent, now) => !consent ? 'Not given'
   : consent.status === 'revoked' ? 'Revoked' : now >= consent.expires_at ? 'Expired' : `In force until ${when(consent.expires_at)}`;
 
-// A remediation says where the fix stands. A retest decision is not recorded by
-// this service, so none is shown as passed.
-export const retestStatus = remediation => !remediation ? 'No remediation recorded'
-  : { open: 'Open: no fix submitted', fix_submitted: 'Fix submitted: awaiting retest', closed: 'Closed by the customer' }[remediation.status] ?? 'Unknown';
+// Where a fix stands. Only a recorded retest says that one passed.
+export function retestStatus(remediation, retests = []) {
+  if (!remediation) return 'No remediation recorded';
+  const latest = retests.filter(r => r.remediation_id === remediation.id).at(-1);
+  if (remediation.status === 'fix_submitted') return 'Fix submitted: awaiting retest';
+  if (remediation.status === 'closed') return latest?.decision === 'passed' ? 'Retest passed' : 'Closed by the customer, not retested';
+  if (remediation.status === 'open') return latest?.decision === 'failed' ? 'Retest failed: reopened' : 'Open: no fix submitted';
+  return 'Unknown';
+}
 
-function table(title, heads, rows, empty) {
+// A labelled control appended to a form.
+export function field(form, label, control) {
+  const wrap = element('label', label);
+  // Named outright, so a dropdown's options do not become part of its name.
+  control.setAttribute('aria-label', label);
+  wrap.append(' ', control);
+  form.append(wrap);
+  return control;
+}
+export function select(options, chosen) {
+  const node = element('select');
+  for (const [value, label] of options) node.append(element('option', label, { value }));
+  if (chosen !== undefined) node.value = chosen ?? '';
+  return node;
+}
+
+export function table(title, heads, rows, empty) {
   const section = element('section');
   section.append(element('h3', title));
   if (!rows.length) {
@@ -32,7 +54,11 @@ function table(title, heads, rows, empty) {
   const body = grid.createTBody();
   for (const row of rows) {
     const line = body.insertRow();
-    for (const value of row) line.append(element('td', value));
+    // A cell is text, or a control built by this application.
+    for (const value of row) {
+      if (value instanceof Node) line.insertCell().append(value);
+      else line.append(element('td', value));
+    }
   }
   const scroll = element('div', null, { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': title });
   scroll.append(grid);
@@ -40,9 +66,9 @@ function table(title, heads, rows, empty) {
   return section;
 }
 
-const newest = (items, match) => items.filter(match).sort((a, b) => b.created_at - a.created_at)[0];
+export const newest = (items, match) => items.filter(match).sort((a, b) => b.created_at - a.created_at)[0];
 
-export function engagementView(engagement, records, now) {
+export function engagementView(engagement, records, now, context) {
   const mine = name => records[name].filter(r => r.engagement_id === engagement.id);
   const view = element('div');
   view.append(element('h2', engagement.title));
@@ -52,8 +78,10 @@ export function engagementView(engagement, records, now) {
     ['Target program', engagement.target_program_id],
     ['Window', `${when(engagement.not_before)} to ${when(engagement.not_after)}`],
   ], ''));
-  view.append(table('Consent', ['Purpose', 'Status'], [['import_evidence', 'Importing evidence'], ['staff_review', 'Staff review']]
-    .map(([purpose, label]) => [label, consentStatus(newest(mine('consents'), c => c.purpose === purpose), now)]), ''));
+  view.append(table('Consent', ['Purpose', 'Status'], context.session.role === 'staff_reviewer'
+    ? [['Staff review', 'In force: this engagement is visible to you only while it is'], ['Importing evidence', 'Not visible to reviewers']]
+    : [['import_evidence', 'Importing evidence'], ['staff_review', 'Staff review']]
+      .map(([purpose, label]) => [label, consentStatus(newest(mine('consents'), c => c.purpose === purpose), now)]), ''));
   view.append(table('Revision inventory', ['Source revision', 'Program ELF SHA-256', 'Recorded'],
     mine('revisions').map(r => [r.source_revision, r.elf_sha256, when(r.created_at)]), 'No revision is recorded.'));
   view.append(table('Evidence submissions', ['Kind', 'Artifact SHA-256', 'Bytes', 'Submitted'],
@@ -62,8 +90,9 @@ export function engagementView(engagement, records, now) {
     mine('reviews').map(review => [
       mine('evidence').find(e => e.id === review.evidence_id)?.artifact_sha256 ?? 'Unavailable',
       review.disposition, review.note,
-      retestStatus(newest(mine('remediations'), r => r.review_id === review.id)),
+      retestStatus(newest(mine('remediations'), r => r.review_id === review.id), mine('retests')),
     ]), 'No review is recorded. That does not show the evidence was accepted.'));
+  view.append(remediationSection(engagement, mine, context));
   return view;
 }
 
@@ -72,17 +101,11 @@ export function submissionForm(engagement, revisions, submit) {
   const form = element('form');
   form.append(element('h3', 'Submit evidence'));
   form.append(element('p', 'Synthetic files only, at most 5 MiB.'));
-  const field = (label, control) => {
-    const wrap = element('label', label);
-    wrap.append(' ', control);
-    form.append(wrap);
-    return control;
-  };
-  const revision = field('Revision', element('select', null, { required: '' }));
+  const revision = field(form, 'Revision', element('select', null, { required: '' }));
   for (const item of revisions) revision.append(element('option', item.source_revision, { value: item.id }));
-  const kind = field('Kind', element('select'));
+  const kind = field(form, 'Kind', element('select'));
   for (const value of ['campaign', 'report', 'redacted_report', 'batch', 'trace', 'package']) kind.append(element('option', value, { value }));
-  const file = field('File', element('input', null, { type: 'file', required: '' }));
+  const file = field(form, 'File', element('input', null, { type: 'file', required: '' }));
   form.append(element('button', 'Submit evidence'));
   form.addEventListener('submit', async event => {
     event.preventDefault();
