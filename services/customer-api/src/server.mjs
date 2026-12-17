@@ -49,9 +49,10 @@ export function valid(node, value) {
 
 /* ---- Service --------------------------------------------------------- */
 const COLLECTIONS = { memberships: 'membership', engagements: 'engagement', consents: 'consent', revisions: 'revision',
-  profiles: 'profile', evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', retests: 'retest', audit: 'audit' };
+  profiles: 'profile', evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', retests: 'retest',
+  monitorevents: 'monitorevent', acknowledgments: 'acknowledgment', preferences: 'preference', audit: 'audit' };
 const PREFIX = { membership: 'mem', engagement: 'eng', consent: 'con', revision: 'rev', profile: 'prf', evidence: 'evd',
-  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts' };
+  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts', monitorevent: 'mev', acknowledgment: 'ack', preference: 'ntf' };
 const MAX_BODY = 64 * 1024;
 
 class HttpError extends Error {
@@ -241,6 +242,26 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       }
       return { ...body, evidence_id: fix.evidence_id, reviewer_id: principal.accountId };
     },
+    // WEB17: Scan's monitor events, imported as recorded. Nothing here polls, notifies or retests.
+    monitorevent: (principal, bucket, body) => {
+      openEngagement(bucket, body.engagement_id);
+      const { subscription, sequence } = body.event;
+      if ([...bucket.monitorevent.values()].some(m => m.engagement_id === body.engagement_id
+        && m.event.subscription === subscription && m.event.sequence === sequence)) stop(409, 'event already imported');
+      return { engagement_id: body.engagement_id, imported_by: principal.accountId, event: body.event };
+    },
+    acknowledgment: (principal, bucket, body) => {
+      const event = bucket.monitorevent.get(body.monitor_event_id) || notFound();
+      if ([...bucket.acknowledgment.values()].some(a => a.monitor_event_id === event.id)) stop(409, 'event already acknowledged');
+      return { engagement_id: event.engagement_id, monitor_event_id: event.id, acknowledged_by: principal.accountId, note: body.note ?? '' };
+    },
+    preference: (principal, bucket, body) => {
+      engagementFor(bucket, body.engagement_id);
+      if ([...bucket.preference.values()].some(p => p.account_id === principal.accountId && p.engagement_id === body.engagement_id)) {
+        stop(409, 'preferences already set');
+      }
+      return { ...body, account_id: principal.accountId };
+    },
     subscription: (principal, bucket, body) => ({ ...body, status: 'active' }),
   };
 
@@ -263,6 +284,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (roleIn(principal, bucket) === 'staff_reviewer') {
       items = items.filter(r => reviewable(bucket, engagementOf(type, r), principal.accountId, now()));
     }
+    // Notice settings are personal, even to an owner.
+    if (type === 'preference') items = items.filter(r => r.account_id === principal.accountId);
     audit(bucket, principal, 'list', type, null, 'allowed');
     return items;
   }
@@ -281,6 +304,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     authorize(principal, bucket, type, action);
     const item = bucket[type].get(id) || notFound();
     authorize(principal, bucket, type, action, engagementOf(type, item));
+    if (type === 'preference' && item.account_id !== principal.accountId) notFound();
     return item;
   }
 
@@ -736,7 +760,7 @@ async function readJson(request) {
 // The workspace is served from the same origin, so no cross-origin access exists.
 const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', ['main.mjs', 'text/javascript']],
   ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']], ['/app/remediation.mjs', ['remediation.mjs', 'text/javascript']],
-  ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']]]);
+  ['/app/monitoring.mjs', ['monitoring.mjs', 'text/javascript']], ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']]]);
 const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 

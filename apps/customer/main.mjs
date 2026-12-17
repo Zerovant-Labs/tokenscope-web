@@ -4,7 +4,7 @@ import { element, engagementView, submissionForm } from './engagements.mjs';
 import { operationsView } from './readiness.mjs';
 import { settingsView } from './settings.mjs';
 
-const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests'];
+const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'monitorevents', 'acknowledgments', 'preferences'];
 const $ = id => document.getElementById(id);
 let session = null;
 // The organization being viewed: a customer's own, or one a reviewer named.
@@ -45,7 +45,7 @@ async function show(engagementId) {
   const records = {};
   for (const name of COLLECTIONS) {
     // Reviewers do not read consent records; the service checks consent for them.
-    const hidden = name === 'consents' && session.role === 'staff_reviewer';
+    const hidden = ['consents', 'monitorevents', 'acknowledgments', 'preferences'].includes(name) && session.role === 'staff_reviewer';
     records[name] = hidden ? [] : (await api('GET', `${base()}/${name}`)).items;
   }
   const members = session.role === 'owner' ? (await api('GET', `${base()}/memberships`)).items : [];
@@ -60,7 +60,8 @@ async function show(engagementId) {
       announce(`Not done: ${error.message}`);
     }
   };
-  const view = engagementView(engagement, records, Date.now(), { session, members, act });
+  const post = (path, body) => api('POST', `${base()}/${path}`, body);
+  const view = engagementView(engagement, records, Date.now(), { session, members, act, post, announce, refresh: () => show(engagement.id) });
   const revisions = records.revisions.filter(r => r.engagement_id === engagement.id);
   // The server decides; this only avoids offering what it would refuse.
   if (['owner', 'member'].includes(session.role) && engagement.status === 'active' && revisions.length) {

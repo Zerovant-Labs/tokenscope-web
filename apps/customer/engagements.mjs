@@ -1,5 +1,6 @@
 // WEB16: one engagement's scope, consent, inventory, submissions, review and
 // retest status. Every value is rendered as text.
+import { monitoringSection } from './monitoring.mjs';
 import { remediationSection } from './remediation.mjs';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -93,6 +94,7 @@ export function engagementView(engagement, records, now, context) {
       retestStatus(newest(mine('remediations'), r => r.review_id === review.id), mine('retests')),
     ]), 'No review is recorded. That does not show the evidence was accepted.'));
   view.append(remediationSection(engagement, mine, context));
+  view.append(monitoringSection(engagement, mine, context));
   return view;
 }
 

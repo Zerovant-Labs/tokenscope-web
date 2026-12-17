@@ -50,6 +50,11 @@ test.beforeAll(async () => {
     await call('POST', `${base}/memberships`, token, { email: `${role}-ui@tenant.test`, role });
     users[role] = await enroll(outbox.at(-1));
   }
+  // A code works once per step, so the monitoring test has accounts of its own.
+  for (const role of ['member', 'viewer']) {
+    await call('POST', `${base}/memberships`, token, { email: `${role}-monitor@tenant.test`, role });
+    users[`${role}Monitor`] = await enroll(outbox.at(-1));
+  }
   const engagement = await call('POST', `${base}/engagements`, token, { title: LONG_TITLE, authorization_reference: 'synthetic-auth-1',
     target_program_id: '11111111111111111111111111111111', not_before: Date.now() - 86_400_000, not_after: Date.now() + 86_400_000 });
   await call('PATCH', `${base}/engagements/${engagement.id}`, token, { status: 'active' });
@@ -269,4 +274,49 @@ test('a staff administrator sees status and administers without reading tenant c
   }
   await expect(page.getByRole('button', { name: 'Engagements' })).toHaveCount(0);
   await fits(page);
+});
+
+// WEB17: Scan's approved synthetic sample, imported through the page.
+test('monitoring history is imported, flags a stale report, is acknowledged and sets no retest', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({ width: 320, height: 800 });
+  await signInAs(page, 'memberMonitor');
+  await page.getByRole('button', { name: `${LONG_TITLE} (active)` }).click();
+  const view = page.locator('#engagement');
+  await expect(view).toContainText('No monitoring history is imported. That does not show the program is unchanged.');
+  await page.getByLabel('Scan events (JSON)').setInputFiles('tests/fixtures/monitoring/events.json');
+  await page.getByRole('button', { name: 'Import events' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 5 events; 0 already present.');
+  const programs = view.getByRole('region', { name: 'Monitored programs' });
+  await expect(programs).toContainText('Stale: a tracked value changed since the report was saved');
+  await expect(programs).toContainText('1006');
+  const history = view.getByRole('region', { name: 'Change history' });
+  await expect(history).toContainText('deploy_slot: 10 → 20');
+  await expect(history).toContainText('Could not be verified');
+  await expect(view).toContainText('Nothing here polls the network, sends a notice or runs a retest.');
+  // The same file again adds nothing.
+  await page.getByLabel('Scan events (JSON)').setInputFiles('tests/fixtures/monitoring/events.json');
+  await page.getByRole('button', { name: 'Import events' }).click();
+  await expect(page.getByRole('status')).toHaveText('Imported 0 events; 5 already present.');
+
+  await page.getByLabel('A tracked value changed').check();
+  await page.getByRole('button', { name: 'Save notice settings' }).click();
+  await expect(page.getByRole('status')).toHaveText('Notice settings saved.');
+  await expect(view).toContainText('By your notice settings, 4 events need attention.');
+  await page.getByRole('button', { name: 'Acknowledge event 2 of 11111111111111111111111111111112' }).click();
+  await expect(view).toContainText('By your notice settings, 3 events need attention.');
+  await expect(history).toContainText('You,');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  // A viewer sees the history and the member's settings are not theirs.
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signInAs(page, 'viewerMonitor');
+  await page.getByRole('button', { name: `${LONG_TITLE} (active)` }).click();
+  await expect(view).toContainText('deploy_slot: 10 → 20');
+  await expect(view).toContainText('You have not chosen which events need your attention.');
+  await expect(page.getByRole('button', { name: /^Acknowledge event/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Import events' })).toHaveCount(0);
+  await expect(page.getByLabel('A tracked value changed')).not.toBeChecked();
+  expect(errors).toEqual([]);
 });

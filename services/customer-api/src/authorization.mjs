@@ -16,6 +16,10 @@ export const POLICY = Object.freeze({
   remediation: { read: [...ALL, 'staff_reviewer'], create: WRITERS, update: WRITERS },
   // Deciding whether a fix held is the reviewer's, not the customer's.
   retest: { read: [...ALL, 'staff_reviewer'], create: ['staff_reviewer'] },
+  // WEB17: change history imported from Scan, who acknowledged it, and each person's own notice settings.
+  monitorevent: { read: ALL, create: WRITERS },
+  acknowledgment: { read: ALL, create: WRITERS },
+  preference: { read: ALL, create: ALL, update: ALL },
   // Readiness, quota and audit status: counts and identifiers, never content.
   operations: { read: ['staff_admin'] },
   subscription: { read: ['owner', 'staff_admin'], create: ['staff_admin'], update: ['staff_admin'] },

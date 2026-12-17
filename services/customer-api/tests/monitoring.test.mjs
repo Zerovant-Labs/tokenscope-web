@@ -1,0 +1,126 @@
+// WEB17: Scan's monitor events (S11) imported as synthetic records, acknowledged,
+// and kept inside their tenant. Nothing here may start a retest.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { before, describe, test } from 'node:test';
+import { schema, valid } from '../src/server.mjs';
+import { world } from './helpers.mjs';
+
+const path = new URL('../../../tests/fixtures/monitoring/events.json', import.meta.url);
+const fixture = JSON.parse(readFileSync(path, 'utf8'));
+// The digest Scan published with the sample (docs/scanner.md, S11 handoff).
+const SCAN_DIGEST = 'd4eb4ba924c6acecc6e6821c599326958866a4f3e4fea987488bacd05af1d4b0';
+
+describe('monitoring records', () => {
+  let w, admin, reviewer, a, b, imported;
+  const post = (user, tenant, collection, body) => w.call('POST', `${tenant.base}/${collection}`, user.token, body);
+  const importAll = (user, tenant, events = fixture.events) => Promise.all(events.map(event =>
+    post(user, tenant, 'monitorevents', { engagement_id: tenant.records.engagements.id, event })));
+
+  before(async () => {
+    w = world();
+    ({ admin, reviewer, a, b } = await w.twoTenants());
+    imported = await importAll(a.writer, a);
+  });
+
+  test('the fixture is the sample Scan approved, and every event imports and matches the schema', async () => {
+    assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'), SCAN_DIGEST);
+    assert.deepEqual(imported.map(([status]) => status), fixture.events.map(() => 201));
+    const items = (await w.ok('GET', `${a.base}/monitorevents`, a.viewer.token)).items;
+    assert.equal(items.length, fixture.events.length);
+    for (const item of items) assert.ok(valid(schema.$defs.monitorevent, item), JSON.stringify(item));
+    // Imported as recorded: unknown stays unknown and no retest is implied.
+    assert.deepEqual(items.map(i => i.event).sort((x, y) => x.sequence - y.sequence), fixture.events);
+    assert.equal(items.at(-1).imported_by, a.writer.id);
+  });
+
+  test('a repeated, malformed or widened event is refused', async () => {
+    const [first] = fixture.events;
+    assert.equal((await importAll(a.owner, a, [first]))[0][0], 409);
+    const bad = changes => importAll(a.owner, a, [{ ...structuredClone(first), sequence: 99, ...changes }]).then(([[status]]) => status);
+    assert.equal(await bad({ retest: 'automatic' }), 400);
+    assert.equal(await bad({ extra: true }), 400);
+    assert.equal(await bad({ changed: ['lamports'] }), 400);
+    assert.equal(await bad({ report_freshness: 'fresh' }), 400);
+    assert.equal(await bad({ address: '<img src=x>' }), 400);
+    assert.equal((await post(a.owner, a, 'monitorevents', { event: first }))[0], 400);
+    assert.equal((await w.ok('GET', `${a.base}/monitorevents`, a.owner.token)).items.length, fixture.events.length);
+  });
+
+  test('importing and acknowledging need the writer roles, and acknowledging starts no retest', async () => {
+    const [id] = (await w.ok('GET', `${a.base}/monitorevents`, a.viewer.token)).items.map(i => i.id);
+    const retests = (await w.ok('GET', `${a.base}/retests`, a.owner.token)).items.length;
+    for (const user of [a.viewer, reviewer, admin]) {
+      assert.ok([403, 404].includes((await post(user, a, 'acknowledgments', { monitor_event_id: id }))[0]));
+      assert.ok([403, 404].includes((await importAll(user, a, [{ ...fixture.events[0], sequence: 98 }]))[0][0]));
+    }
+    const [status, ack] = await post(a.writer, a, 'acknowledgments', { monitor_event_id: id, note: 'seen' });
+    assert.equal(status, 201);
+    assert.ok(valid(schema.$defs.acknowledgment, ack));
+    assert.equal(ack.acknowledged_by, a.writer.id);
+    assert.equal((await post(a.owner, a, 'acknowledgments', { monitor_event_id: id }))[0], 409);
+    assert.equal((await post(a.owner, a, 'acknowledgments', { monitor_event_id: 'mev_0000000000000000' }))[0], 404);
+    assert.equal((await w.ok('GET', `${a.base}/retests`, a.owner.token)).items.length, retests);
+    // The remediation is exactly as it was.
+    assert.equal((await w.ok('GET', `${a.base}/remediations`, a.owner.token)).items[0].status, 'fix_submitted');
+  });
+
+  test('another tenant sees and changes nothing', async () => {
+    const ids = (await w.ok('GET', `${a.base}/monitorevents`, a.owner.token)).items.map(i => i.id);
+    const mark = await w.ok('GET', `${a.base}/acknowledgments`, a.owner.token);
+    for (const user of [b.owner, b.writer, b.viewer]) {
+      for (const collection of ['monitorevents', 'acknowledgments', 'preferences']) {
+        assert.equal((await w.call('GET', `${a.base}/${collection}`, user.token))[0], 404, collection);
+      }
+      assert.equal((await w.call('GET', `${a.base}/monitorevents/${ids[0]}`, user.token))[0], 404);
+      assert.equal((await post(user, a, 'acknowledgments', { monitor_event_id: ids[0] }))[0], 404);
+      assert.equal((await post(user, a, 'monitorevents', { engagement_id: a.records.engagements.id, event: { ...fixture.events[0], sequence: 97 } }))[0], 404);
+    }
+    // A foreign engagement or event cannot be named from one's own tenant.
+    assert.equal((await post(b.owner, b, 'monitorevents', { engagement_id: a.records.engagements.id, event: fixture.events[0] }))[0], 404);
+    assert.equal((await post(b.owner, b, 'acknowledgments', { monitor_event_id: ids[0] }))[0], 404);
+    assert.equal((await post(b.owner, b, 'preferences', { engagement_id: a.records.engagements.id, kinds: [] }))[0], 404);
+    assert.equal((await w.ok('GET', `${b.base}/monitorevents`, b.owner.token)).items.length, 0);
+    assert.deepEqual(await w.ok('GET', `${a.base}/acknowledgments`, a.owner.token), mark);
+  });
+
+  test('notice settings are personal, even to an owner', async () => {
+    const engagement_id = a.records.engagements.id;
+    const [status, mine] = await post(a.viewer, a, 'preferences', { engagement_id, kinds: ['metadata_changed'] });
+    assert.equal(status, 201);
+    assert.ok(valid(schema.$defs.preference, mine));
+    assert.equal((await post(a.viewer, a, 'preferences', { engagement_id, kinds: [] }))[0], 409);
+    assert.equal((await post(a.viewer, a, 'preferences', { engagement_id, kinds: ['sms'] }))[0], 400);
+    await w.ok('POST', `${a.base}/preferences`, a.owner.token, { engagement_id, kinds: ['unverifiable'] });
+    for (const user of [a.owner, a.writer]) {
+      const items = (await w.ok('GET', `${a.base}/preferences`, user.token)).items;
+      assert.ok(items.every(p => p.account_id === user.id));
+    }
+    const theirs = `${a.base}/preferences/${mine.id}`;
+    assert.equal((await w.call('GET', theirs, a.owner.token))[0], 404);
+    assert.equal((await w.call('PATCH', theirs, a.owner.token, { kinds: [] }))[0], 404);
+    assert.equal((await w.call('PATCH', theirs, a.viewer.token, { kinds: ['unverifiable', 'metadata_changed'] }))[0], 200);
+    assert.equal((await w.call('PATCH', theirs, b.owner.token, { kinds: [] }))[0], 404);
+  });
+
+  test('events import only into an open engagement, are exported, and go with a deleted engagement', async () => {
+    const second = (await w.ok('POST', `${a.base}/engagements`, a.owner.token, { title: 'later', authorization_reference: 'r',
+      target_program_id: '11111111111111111111111111111111', not_before: w.now() - 1000, not_after: w.now() + 86_400_000 })).id;
+    const into = () => post(a.owner, a, 'monitorevents', { engagement_id: second, event: fixture.events[0] });
+    assert.equal((await into())[0], 409); // still a draft
+    await w.ok('PATCH', `${a.base}/engagements/${second}`, a.owner.token, { status: 'active' });
+    assert.equal((await into())[0], 201);
+    assert.equal((await post(a.owner, a, 'preferences', { engagement_id: second, kinds: [] }))[0], 201);
+    const exported = await w.ok('GET', `${a.base}/export`, a.owner.token);
+    assert.equal(exported.records.monitorevent.length, fixture.events.length + 1);
+    assert.ok(exported.records.acknowledgment.length >= 1);
+    await w.ok('PATCH', `${a.base}/engagements/${second}`, a.owner.token, { status: 'closed' });
+    assert.equal((await post(a.owner, a, 'monitorevents', { engagement_id: second, event: fixture.events[1] }))[0], 409);
+    await w.ok('DELETE', `${a.base}/engagements/${second}`, a.owner.token);
+    const left = (await w.ok('GET', `${a.base}/monitorevents`, a.owner.token)).items;
+    assert.equal(left.length, fixture.events.length);
+    assert.ok(left.every(i => i.engagement_id === a.records.engagements.id));
+    assert.equal((await w.ok('GET', `${a.base}/preferences`, a.owner.token)).items.some(p => p.engagement_id === second), false);
+  });
+});

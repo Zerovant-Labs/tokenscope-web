@@ -3,6 +3,7 @@
 // the service itself seeds nothing. Everything lives in a temporary directory and
 // is gone when the process stops.
 import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { POLICY, totpAt } from './identity.mjs';
 import { createHttpServer, createService, LOOPBACK } from './server.mjs';
@@ -80,6 +81,12 @@ export async function seedDemo() {
   const fix = await post('remediations', writer, { engagement_id: escrow.id, review_id: review.id,
     note: 'Credit the amount received, net of the transfer fee', assignee_id: writer.id });
   await patch(`remediations/${fix.id}`, writer, { evidence_id: fixed, status: 'fix_submitted' });
+  // Scan's approved synthetic monitor events: a program that changed after the report was saved.
+  const events = JSON.parse(readFileSync(new URL('../../../tests/fixtures/monitoring/events.json', import.meta.url), 'utf8')).events;
+  const imported = [];
+  for (const event of events) imported.push(await post('monitorevents', writer, { engagement_id: escrow.id, event }));
+  await post('acknowledgments', owner, { monitor_event_id: imported[1].id, note: 'Redeploy expected; report to be refreshed' });
+  await post('preferences', owner, { engagement_id: escrow.id, kinds: ['metadata_changed'] });
   await engagement('New engagement (demo)', 'demo-new');
   const finished = await engagement('Finished engagement (demo)', 'demo-finished');
   await submit(finished, 'report', 'finished');

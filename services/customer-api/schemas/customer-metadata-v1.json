@@ -1438,6 +1438,18 @@
             "retest": {
               "type": "integer",
               "minimum": 1
+            },
+            "monitorevent": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "acknowledgment": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "preference": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         },
@@ -1549,6 +1561,999 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2000
+        }
+      }
+    },
+    "monitorevent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "created_at",
+        "engagement_id",
+        "event",
+        "id",
+        "imported_by",
+        "organization_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^mev_[0-9a-f]{16}$"
+        },
+        "organization_id": {
+          "type": "string",
+          "pattern": "^org_[0-9a-f]{16}$"
+        },
+        "created_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "engagement_id": {
+          "type": "string",
+          "pattern": "^eng_[0-9a-f]{16}$"
+        },
+        "imported_by": {
+          "type": "string",
+          "pattern": "^acc_[0-9a-f]{16}$"
+        },
+        "event": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sequence",
+            "subscription",
+            "address",
+            "cluster",
+            "kind",
+            "observed_slot",
+            "changed",
+            "indeterminate",
+            "report_freshness",
+            "previous",
+            "current",
+            "retest"
+          ],
+          "properties": {
+            "sequence": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "subscription": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "address": {
+              "type": "string",
+              "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+            },
+            "cluster": {
+              "type": "string",
+              "enum": [
+                "mainnet",
+                "devnet",
+                "testnet"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "metadata_changed",
+                "unverifiable"
+              ]
+            },
+            "observed_slot": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "changed": {
+              "type": "array",
+              "maxItems": 5,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "loader",
+                  "deploy_slot",
+                  "elf_sha256",
+                  "upgrade_authority",
+                  "configuration_sha256"
+                ]
+              }
+            },
+            "indeterminate": {
+              "type": "array",
+              "maxItems": 5,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "loader",
+                  "deploy_slot",
+                  "elf_sha256",
+                  "upgrade_authority",
+                  "configuration_sha256"
+                ]
+              }
+            },
+            "report_freshness": {
+              "type": "string",
+              "enum": [
+                "current",
+                "unknown",
+                "stale"
+              ]
+            },
+            "previous": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "address",
+                "cluster",
+                "observed_slot",
+                "loader",
+                "deploy_slot",
+                "elf_sha256",
+                "upgrade_authority",
+                "configuration_scope",
+                "configuration_sha256"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string",
+                  "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                },
+                "cluster": {
+                  "type": "string",
+                  "enum": [
+                    "mainnet",
+                    "devnet",
+                    "testnet"
+                  ]
+                },
+                "observed_slot": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "loader": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                    }
+                  }
+                },
+                "deploy_slot": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "elf_sha256": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                },
+                "upgrade_authority": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                    }
+                  }
+                },
+                "configuration_scope": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "configuration_sha256": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "address",
+                "cluster",
+                "observed_slot",
+                "loader",
+                "deploy_slot",
+                "elf_sha256",
+                "upgrade_authority",
+                "configuration_scope",
+                "configuration_sha256"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string",
+                  "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                },
+                "cluster": {
+                  "type": "string",
+                  "enum": [
+                    "mainnet",
+                    "devnet",
+                    "testnet"
+                  ]
+                },
+                "observed_slot": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "loader": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                    }
+                  }
+                },
+                "deploy_slot": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "elf_sha256": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                },
+                "upgrade_authority": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                    }
+                  }
+                },
+                "configuration_scope": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "configuration_sha256": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                }
+              }
+            },
+            "retest": {
+              "type": "string",
+              "enum": [
+                "requires_human_approval"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "acknowledgment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "acknowledged_by",
+        "created_at",
+        "engagement_id",
+        "id",
+        "monitor_event_id",
+        "note",
+        "organization_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^ack_[0-9a-f]{16}$"
+        },
+        "organization_id": {
+          "type": "string",
+          "pattern": "^org_[0-9a-f]{16}$"
+        },
+        "created_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "engagement_id": {
+          "type": "string",
+          "pattern": "^eng_[0-9a-f]{16}$"
+        },
+        "monitor_event_id": {
+          "type": "string",
+          "pattern": "^mev_[0-9a-f]{16}$"
+        },
+        "acknowledged_by": {
+          "type": "string",
+          "pattern": "^acc_[0-9a-f]{16}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "preference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "account_id",
+        "created_at",
+        "engagement_id",
+        "id",
+        "kinds",
+        "organization_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^ntf_[0-9a-f]{16}$"
+        },
+        "organization_id": {
+          "type": "string",
+          "pattern": "^org_[0-9a-f]{16}$"
+        },
+        "created_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "engagement_id": {
+          "type": "string",
+          "pattern": "^eng_[0-9a-f]{16}$"
+        },
+        "account_id": {
+          "type": "string",
+          "pattern": "^acc_[0-9a-f]{16}$"
+        },
+        "kinds": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "metadata_changed",
+              "unverifiable"
+            ]
+          }
+        }
+      }
+    },
+    "monitorevent_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engagement_id",
+        "event"
+      ],
+      "properties": {
+        "engagement_id": {
+          "type": "string",
+          "pattern": "^eng_[0-9a-f]{16}$"
+        },
+        "event": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sequence",
+            "subscription",
+            "address",
+            "cluster",
+            "kind",
+            "observed_slot",
+            "changed",
+            "indeterminate",
+            "report_freshness",
+            "previous",
+            "current",
+            "retest"
+          ],
+          "properties": {
+            "sequence": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "subscription": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "address": {
+              "type": "string",
+              "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+            },
+            "cluster": {
+              "type": "string",
+              "enum": [
+                "mainnet",
+                "devnet",
+                "testnet"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "metadata_changed",
+                "unverifiable"
+              ]
+            },
+            "observed_slot": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "changed": {
+              "type": "array",
+              "maxItems": 5,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "loader",
+                  "deploy_slot",
+                  "elf_sha256",
+                  "upgrade_authority",
+                  "configuration_sha256"
+                ]
+              }
+            },
+            "indeterminate": {
+              "type": "array",
+              "maxItems": 5,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "loader",
+                  "deploy_slot",
+                  "elf_sha256",
+                  "upgrade_authority",
+                  "configuration_sha256"
+                ]
+              }
+            },
+            "report_freshness": {
+              "type": "string",
+              "enum": [
+                "current",
+                "unknown",
+                "stale"
+              ]
+            },
+            "previous": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "address",
+                "cluster",
+                "observed_slot",
+                "loader",
+                "deploy_slot",
+                "elf_sha256",
+                "upgrade_authority",
+                "configuration_scope",
+                "configuration_sha256"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string",
+                  "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                },
+                "cluster": {
+                  "type": "string",
+                  "enum": [
+                    "mainnet",
+                    "devnet",
+                    "testnet"
+                  ]
+                },
+                "observed_slot": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "loader": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                    }
+                  }
+                },
+                "deploy_slot": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "elf_sha256": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                },
+                "upgrade_authority": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                    }
+                  }
+                },
+                "configuration_scope": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "configuration_sha256": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "address",
+                "cluster",
+                "observed_slot",
+                "loader",
+                "deploy_slot",
+                "elf_sha256",
+                "upgrade_authority",
+                "configuration_scope",
+                "configuration_sha256"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string",
+                  "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                },
+                "cluster": {
+                  "type": "string",
+                  "enum": [
+                    "mainnet",
+                    "devnet",
+                    "testnet"
+                  ]
+                },
+                "observed_slot": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "loader": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                    }
+                  }
+                },
+                "deploy_slot": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "elf_sha256": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                },
+                "upgrade_authority": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                    }
+                  }
+                },
+                "configuration_scope": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "configuration_sha256": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "absent",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                }
+              }
+            },
+            "retest": {
+              "type": "string",
+              "enum": [
+                "requires_human_approval"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "acknowledgment_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "monitor_event_id"
+      ],
+      "properties": {
+        "monitor_event_id": {
+          "type": "string",
+          "pattern": "^mev_[0-9a-f]{16}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "preference_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engagement_id",
+        "kinds"
+      ],
+      "properties": {
+        "engagement_id": {
+          "type": "string",
+          "pattern": "^eng_[0-9a-f]{16}$"
+        },
+        "kinds": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "metadata_changed",
+              "unverifiable"
+            ]
+          }
+        }
+      }
+    },
+    "preference_update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kinds"
+      ],
+      "properties": {
+        "kinds": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "metadata_changed",
+              "unverifiable"
+            ]
+          }
         }
       }
     }
