@@ -278,6 +278,21 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       for (const held of throttled.keys()) if (held.endsWith(`\n${key}`)) throttled.delete(held);
       accounts.delete(accountId);
     },
+    // Accounts only. Sessions, invitations and pending enrollments are not kept.
+    snapshot: () => [...accounts.values()].map(a => ({ ...a, salt: a.salt?.toString('base64'),
+      passwordHash: a.passwordHash?.toString('base64'), recovery: a.recovery && [...a.recovery] })),
+    load(saved) {
+      for (const a of saved) {
+        const account = { ...a, salt: a.salt && Buffer.from(a.salt, 'base64'),
+          passwordHash: a.passwordHash && Buffer.from(a.passwordHash, 'base64'), recovery: a.recovery && new Set(a.recovery) };
+        accounts.set(account.id, account);
+        logins.set(loginKey(account.organizationId, account.email), account.id);
+      }
+    },
+    describe: accountId => {
+      const a = accounts.get(accountId);
+      return a && { account_id: a.id, realm: a.realm, organization_id: a.organizationId, staff_role: a.staffRole };
+    },
     isActive: accountId => accounts.get(accountId)?.status === 'active',
     isReviewer(accountId) {
       const account = accounts.get(accountId);

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createArtifactAccess, createArtifactStore, IntegrityError, MAX_ARTIFACT_BYTES } from './artifact-access.mjs';
 import { createAuditTrail } from './audit-events.mjs';
+import { createLedger, DEFAULT_BACKUP_MS, dumpTrail, openBackup, RecoveryError, restoreTrail, sealBackup, writeBackup } from './recovery.mjs';
 import { consentActive, decide, reviewable, roleIn } from './authorization.mjs';
 import { AuthError, createIdentity, newId, POLICY } from './identity.mjs';
 import { countRecords, deleteEngagement, dueForDeletion, exportOrganization, retentionPolicy } from './retention.mjs';
@@ -59,7 +60,7 @@ class HttpError extends Error {
 const stop = (status, message) => { throw new HttpError(status, message); };
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes, dataDir, retention } = {}) {
+export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes, dataDir, retention, restore } = {}) {
   const periods = retentionPolicy(retention);
   const directory = dataDir ?? mkdtempSync(join(tmpdir(), 'customer-api-'));
   const identity = createIdentity({ now, deliver, maxThrottled, observe });
@@ -69,14 +70,30 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
 
   const access = createArtifactAccess({ now });
   const artifacts = createArtifactStore({ dir: join(directory, 'artifacts'), now, maxOrganizationBytes });
-  const trail = createAuditTrail({ dir: join(directory, 'audit'), now, newId });
+  const auditDir = join(directory, 'audit');
+  // Restoring writes the trail first, so the service continues it.
+  const restored = restore && openBackup(restore.backup, restore.key);
+  let replay = null;
+  if (restored) {
+    replay = restoreTrail(auditDir, restored.trail, restore.survivingDataDir && join(restore.survivingDataDir, 'audit'));
+    if (!replay && !restore.acceptWithoutLedger) throw new RecoveryError('without the old ledger, later withdrawals are unknown');
+  }
+  const trail = createAuditTrail({ dir: auditDir, now, newId });
+  const ledger = createLedger(auditDir);
   // What was deleted, by identifier and count only. It outlives the organization.
   const deletions = [];
   // Once an event cannot be written, nothing more is done: no unrecorded work.
   let unrecorded = false;
   function record(chain, event) {
+    keep(() => trail.record(chain, event));
+  }
+  // What a later restore must not undo.
+  function withdraw(type, organizationId, fields) {
+    keep(() => ledger.add({ type, organization_id: organizationId, ...fields }));
+  }
+  function keep(write) {
     try {
-      trail.record(chain, event);
+      write();
     } catch (error) {
       unrecorded = true;
       throw error;
@@ -115,6 +132,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (throttled) return tally(chain, 'throttled', realm);
     if (outcome === 'denied' && !accountId) return tally(chain, kind, realm);
     const action = kind === 'signout' || kind === 'reset' ? kind : 'authenticate';
+    if (outcome === 'allowed' && ['enrollment', 'recovery', 'reset'].includes(kind)) withdraw('credentials', organizationId, { id: accountId });
     record(chain, { principal: { accountId }, realm, action, type: kind === 'signout' || kind === 'reset' ? 'session' : kind, outcome });
   }
 
@@ -141,8 +159,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   function createOrganization(principal, body) {
     if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
     const record = { id: newId('org'), created_at: now(), name: body.name };
-    const bucket = { record, audit: [] };
-    for (const type of Object.values(COLLECTIONS)) if (type !== 'audit') bucket[type] = new Map();
+    const bucket = emptyBucket(record);
     organizations.set(record.id, bucket);
     audit(bucket, principal, 'create', 'organization', record.id, 'allowed');
     return record;
@@ -262,6 +279,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       if (type === 'grant' && item.status !== 'active') stop(409, 'grant is no longer active');
       Object.assign(item, body);
       if (type === 'engagement' && body.status === 'closed') item.closed_at = now();
+      if (type === 'membership') withdraw('membership', bucket.record.id, { id, role: item.role, status: item.status });
+      if (type === 'consent') withdraw('consent', bucket.record.id, { id });
+      if (type === 'engagement') withdraw('engagement', bucket.record.id, { id, status: item.status, closed_at: item.closed_at });
       audit(bucket, principal, 'update', type, id, 'allowed', engagementOf(type, item));
       return item;
     });
@@ -275,6 +295,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       if (body.reviewer_ids.length && !consentActive(bucket, id, 'staff_review', now())) stop(409, 'no review consent in force');
       if (!body.reviewer_ids.every(identity.isReviewer)) stop(400, 'not an active reviewer');
       engagement.reviewer_ids = [...body.reviewer_ids];
+      withdraw('reviewers', bucket.record.id, { id, reviewer_ids: engagement.reviewer_ids });
       audit(bucket, principal, 'update', 'reviewers', id, 'allowed', id);
       return { id, reviewer_ids: engagement.reviewer_ids };
     });
@@ -311,6 +332,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     const evidence = bucket.evidence.get(id) || notFound();
     return attempt(principal, bucket, 'delete', 'content', id, evidence.engagement_id, () => {
       if (!artifacts.destroy(id)) stop(409, 'no content stored');
+      withdraw('content', bucket.record.id, { id });
       audit(bucket, principal, 'delete', 'content', id, 'allowed', evidence.engagement_id);
     });
   }
@@ -374,6 +396,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
 
   // Destroys the stored bytes before the records that name them.
   function erase(bucket, engagementId) {
+    withdraw('engagement_deleted', bucket.record.id, { id: engagementId });
     for (const evidence of bucket.evidence.values()) {
       if (evidence.engagement_id === engagementId) artifacts.destroy(evidence.id);
     }
@@ -400,12 +423,89 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       // The organization's audit chain stays: it holds identifiers only.
       audit(bucket, principal, 'delete', 'organization', bucket.record.id, 'allowed');
       record('system', { principal, action: 'delete', type: 'organization', id: bucket.record.id, outcome: 'allowed' });
-      for (const id of bucket.evidence.keys()) artifacts.destroy(id);
-      // Revoked members' accounts are removed too.
-      for (const member of bucket.membership.values()) identity.remove(member.account_id);
       tombstone(principal, bucket, 'organization', null, countRecords(bucket));
-      organizations.delete(bucket.record.id);
+      withdraw('organization_deleted', bucket.record.id, {});
+      discard(bucket);
     });
+  }
+
+  function discard(bucket) {
+    for (const id of bucket.evidence.keys()) artifacts.destroy(id);
+    // Revoked members' accounts are removed too.
+    for (const member of bucket.membership.values()) identity.remove(member.account_id);
+    organizations.delete(bucket.record.id);
+  }
+
+  /* ---- O19: backup and restore --------------------------------------- */
+  // Operator actions with no HTTP route: a backup holds everything.
+  function backup(key) {
+    flush();
+    record('system', { realm: 'system', action: 'backup', type: 'service', outcome: 'allowed' });
+    const contents = [];
+    for (const bucket of organizations.values()) {
+      for (const evidence of bucket.evidence.values()) {
+        // A damaged file fails the backup, so a gap is noticed while the old one exists.
+        if (artifacts.has(evidence.id)) {
+          contents.push({ evidence_id: evidence.id, organization_id: bucket.record.id,
+            stored_at: artifacts.storedAt(evidence.id), content: artifacts.get(evidence).toString('base64') });
+        }
+      }
+    }
+    const saved = [...organizations.values()].map(({ record: organization, ...collections }) => ({ organization,
+      records: Object.fromEntries(Object.entries(collections).filter(([name]) => name !== 'grant').map(([name, map]) => [name, [...map.values()]])) }));
+    return sealBackup({ version: 1, taken_at: now(), organizations: saved, accounts: identity.snapshot(), deletions,
+      contents, trail: dumpTrail(auditDir) }, key);
+  }
+
+  const emptyBucket = organization => {
+    const bucket = { record: organization };
+    for (const type of Object.values(COLLECTIONS)) if (type !== 'audit') bucket[type] = new Map();
+    return bucket;
+  };
+
+  function applyWithdrawal(entry) {
+    const bucket = organizations.get(entry.organization_id);
+    if (entry.type === 'credentials') return identity.operatorReset(entry.id);
+    if (!bucket) return;
+    const item = map => bucket[map].get(entry.id);
+    // Deletions made since the backup get their deletion records again.
+    if (entry.type === 'organization_deleted') {
+      tombstone(null, bucket, 'organization', null, countRecords(bucket));
+      return discard(bucket);
+    }
+    if (entry.type === 'engagement_deleted') return tombstone(null, bucket, 'engagement', entry.id, erase(bucket, entry.id));
+    if (entry.type === 'content') return artifacts.destroy(entry.id);
+    if (entry.type === 'consent' && item('consent')) item('consent').status = 'revoked';
+    if (entry.type === 'reviewers' && item('engagement')) item('engagement').reviewer_ids = [...entry.reviewer_ids];
+    if (entry.type === 'engagement' && item('engagement')) Object.assign(item('engagement'), { status: entry.status, closed_at: entry.closed_at });
+    if (entry.type === 'membership' && item('membership')) {
+      Object.assign(item('membership'), { role: entry.role, status: entry.status });
+      if (entry.status === 'revoked') identity.disable(item('membership').account_id);
+    }
+  }
+
+  // Download grants are not restored: every one must be asked for again.
+  function load(saved) {
+    identity.load(saved.accounts);
+    deletions.push(...saved.deletions);
+    for (const { organization, records } of saved.organizations) {
+      const bucket = emptyBucket(organization);
+      for (const [type, items] of Object.entries(records)) for (const item of items) bucket[type].set(item.id, item);
+      organizations.set(organization.id, bucket);
+    }
+    for (const { evidence_id: id, organization_id: organizationId, stored_at: storedAt, content } of saved.contents) {
+      artifacts.put(organizations.get(organizationId).evidence.get(id), Buffer.from(content, 'base64'), storedAt);
+    }
+    if (replay) {
+      for (const entry of replay) applyWithdrawal(entry);
+    } else {
+      // What was withdrawn since is unknown, so access that depends on it is closed.
+      for (const bucket of organizations.values()) {
+        for (const consent of bucket.consent.values()) consent.status = 'revoked';
+        for (const engagement of bucket.engagement.values()) engagement.reviewer_ids = [];
+      }
+    }
+    record('system', { realm: 'system', action: 'restore', type: 'service', outcome: 'allowed' });
   }
 
   // Runs before every request and on the server's timer. With no periods
@@ -458,6 +558,13 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (!principal) {
       tally('system', 'token', 'customer');
       stop(401, 'authentication required');
+    }
+    if (method === 'GET' && path === '/v1/session') {
+      // What the workspace needs to know about its own user.
+      const me = identity.describe(principal.accountId);
+      const bucket = organizations.get(me.organization_id);
+      return [200, { account_id: me.account_id, realm: me.realm, organization_id: me.organization_id,
+        role: bucket ? roleIn(principal, bucket) : me.staff_role }];
     }
     if (method === 'DELETE' && path === '/v1/session') {
       identity.logout(token);
@@ -530,7 +637,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (!dataDir) rmSync(directory, { recursive: true, force: true });
   }
 
-  return { identity, handle, purge, tick, close, dataDir: directory };
+  if (restored) load(restored);
+
+  return { identity, handle, purge, tick, close, backup, dataDir: directory };
 }
 
 /* ---- HTTP ------------------------------------------------------------ */
@@ -557,6 +666,12 @@ async function readJson(request) {
   }
 }
 
+// The workspace is served from the same origin, so no cross-origin access exists.
+const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', ['main.mjs', 'text/javascript']],
+  ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']]]);
+const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+  + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 export function createHttpServer(service) {
   // Expiry and cleanup also happen while no request arrives.
   const timer = setInterval(() => { service.identity.sweep(); service.tick(); }, POLICY.sweepMs).unref();
@@ -568,6 +683,13 @@ export function createHttpServer(service) {
       if (!/^(127\.0\.0\.1|\[::1\]|localhost)(:\d+)?$/.test(request.headers.host || '')) stop(421, 'unknown host');
       const token = /^Bearer ([A-Za-z0-9_-]{1,128})$/.exec(request.headers.authorization || '')?.[1];
       const path = request.url.split('?', 1)[0];
+      if (request.method === 'GET' && APP.has(path)) {
+        const [file, type] = APP.get(path);
+        const page = readFileSync(new URL(`../../../apps/customer/${file}`, import.meta.url));
+        response.writeHead(200, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+          'Content-Security-Policy': APP_POLICY, 'Content-Type': `${type}; charset=utf-8` });
+        return response.end(page);
+      }
       let body;
       if (request.method === 'PUT' && path.endsWith('/content')) {
         // Nothing large is read for a caller with no session.
@@ -595,6 +717,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     dataDir: process.env.CUSTOMER_API_DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url)),
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
   });
+  const { CUSTOMER_API_BACKUP_DIR: backupDir, CUSTOMER_API_BACKUP_KEY: backupKey } = process.env;
+  if (backupDir) {
+    const key = Buffer.from(backupKey || '', 'hex');
+    const take = () => writeBackup(service.backup(key), backupDir, Date.now());
+    take(); // fails at start, not at the first interval, if the key is wrong
+    setInterval(take, period('CUSTOMER_API_BACKUP_MS') ?? DEFAULT_BACKUP_MS).unref();
+  }
   createHttpServer(service).listen(41901, LOOPBACK,
     () => console.log(`Synthetic customer API on http://${LOOPBACK}:41901. No accounts exist; no invitation is delivered.`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { service.close(); process.exit(0); });

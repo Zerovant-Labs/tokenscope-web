@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { performance } from 'node:perf_hooks';
+import { openBackup, RecoveryError, writeBackup } from '../src/recovery.mjs';
+import { createService } from '../src/server.mjs';
+import { contentOf, PASSWORD, sha256, world } from './helpers.mjs';
+
+// The synthetic recovery time target in recovery.md.
+const RESTORE_TARGET_MS = 60_000;
+const KEY = Buffer.alloc(32, 7);
+const temporary = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'restore-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+async function setup() {
+  const w = world();
+  const all = await w.twoTenants();
+  const backup = () => w.service.backup(KEY);
+  // A replacement service on the same clock, restored into an empty directory.
+  function restore(saved, { dataDir = temporary(), ...options } = {}) {
+    const started = performance.now();
+    const next = createService({ now: w.now, deliver: message => w.outbox.push(message), dataDir,
+      restore: { backup: saved, key: KEY, survivingDataDir: w.service.dataDir, ...options } });
+    after(() => next.close());
+    const call = async (method, path, token, body) => {
+      try {
+        return await next.handle({ method, path, token, body });
+      } catch (error) {
+        return [error.status ?? 401, { error: error.message }];
+      }
+    };
+    return { next, call, took: performance.now() - started };
+  }
+  async function signIn(call, user) {
+    w.advance(60_000);
+    const [status, payload] = await call('POST', '/v1/sessions', undefined,
+      { organization_id: user.organizationId, email: user.email, password: PASSWORD, totp: w.code(user.secret) });
+    return status === 201 ? payload.token : null;
+  }
+  const records = async (call, tenant, token) => (await call('GET', `${tenant.base}/export`, token))[1];
+  return { w, ...all, backup, restore, signIn, records };
+}
+
+test('records, files, accounts and the audit trail come back within the recovery target', async () => {
+  const { w, a, b, admin, backup, restore, signIn, records } = await setup();
+  const large = Buffer.alloc(5 * 1024 * 1024, 1);
+  const evidence = await w.ok('POST', `${a.base}/evidence`, a.writer.token, { engagement_id: a.records.engagements.id,
+    revision_id: a.records.revisions.id, kind: 'package', artifact_sha256: sha256(large), size_bytes: large.length });
+  await w.ok('PUT', `${a.base}/evidence/${evidence.id}/content`, a.writer.token, large);
+  const before = await w.ok('GET', `${a.base}/export`, a.owner.token);
+  const saved = backup();
+  const { call, took, next } = restore(saved);
+  assert.ok(took < RESTORE_TARGET_MS, `restored in ${took} ms`);
+  assert.equal((await call('GET', a.base, a.owner.token))[0], 401); // sessions are not restored
+  const token = await signIn(call, a.owner);
+  const after_ = await records(call, a, token);
+  assert.equal(before.records.grant.length, 1);
+  assert.deepEqual(after_.records, { ...before.records, grant: [] }); // grants are asked for again
+  assert.deepEqual(after_.artifacts, before.artifacts);
+  assert.equal(after_.audit.integrity.valid, true);
+  assert.deepEqual(after_.audit.items.slice(0, before.audit.items.length), before.audit.items);
+  assert.ok(await signIn(call, b.owner));
+  assert.ok(!readdirSync(join(next.dataDir, 'artifacts')).some(f => readFileSync(join(next.dataDir, 'artifacts', f)).includes(contentOf('alpha'))));
+  assert.equal(admin.organizationId, null);
+});
+
+test('a restore does not bring back what was deleted or withdrawn after the backup', async () => {
+  const { w, a, b, admin, reviewer, backup, restore, signIn, records } = await setup();
+  const members = (await w.ok('GET', `${a.base}/memberships`, a.owner.token)).items;
+  const membership = user => members.find(m => m.account_id === user.id).id;
+  const saved = backup();
+  await w.ok('PATCH', `${a.base}/memberships/${membership(a.writer)}`, a.owner.token, { status: 'revoked' });
+  await w.ok('PATCH', `${a.base}/memberships/${membership(a.viewer)}`, a.owner.token, { role: 'member' });
+  await w.ok('PATCH', `${a.base}/consents/${a.records.consents.id}`, a.owner.token, { status: 'revoked' });
+  await w.ok('PUT', `${a.base}/engagements/${a.records.engagements.id}/reviewers`, admin.token, { reviewer_ids: [] });
+  await w.ok('DELETE', `${a.base}/evidence/${a.records.evidence.id}/content`, a.owner.token);
+  await w.ok('PATCH', `${b.base}/engagements/${b.records.engagements.id}`, b.owner.token, { status: 'closed' });
+  await w.ok('DELETE', b.base, b.owner.token, { confirm: b.id });
+
+  const { call, next } = restore(saved);
+  assert.equal(await signIn(call, a.writer), null);
+  assert.equal(await signIn(call, b.owner), null);
+  const owner = await signIn(call, a.owner);
+  const out = await records(call, a, owner);
+  assert.equal(out.records.consent.find(c => c.id === a.records.consents.id).status, 'revoked');
+  assert.deepEqual(out.records.engagement[0].reviewer_ids, []);
+  assert.equal(out.records.membership.find(m => m.id === membership(a.viewer)).role, 'member');
+  assert.deepEqual(out.artifacts, []);
+  assert.equal(readdirSync(join(next.dataDir, 'artifacts')).length, 0);
+  // What happened after the backup is still on record.
+  assert.ok(out.audit.items.some(e => e.action === 'delete' && e.resource_type === 'content'));
+  assert.equal(reviewer.organizationId, null);
+});
+
+test('a credential replaced after the backup is not usable again', async () => {
+  const { w, a, backup, restore, signIn } = await setup();
+  const saved = backup();
+  w.service.identity.operatorReset(a.owner.id);
+  const { call } = restore(saved);
+  assert.equal(await signIn(call, a.owner), null);
+});
+
+test('without the old ledger a restore is refused, or closes consent and review access', async () => {
+  const { a, backup, restore, signIn, records } = await setup();
+  const saved = backup();
+  assert.throws(() => restore(saved, { survivingDataDir: undefined }), RecoveryError);
+  const { call } = restore(saved, { survivingDataDir: undefined, acceptWithoutLedger: true });
+  const out = await records(call, a, await signIn(call, a.owner));
+  assert.ok(out.records.consent.every(c => c.status === 'revoked'));
+  assert.ok(out.records.engagement.every(e => e.reviewer_ids.length === 0));
+});
+
+test('a damaged backup, a wrong key, a changed trail or a used directory stops the restore', async () => {
+  const { w, a, backup, restore } = await setup();
+  const saved = backup();
+  for (const [name, changed] of [['changed', Buffer.concat([saved.subarray(0, -1), Buffer.from([saved.at(-1) ^ 1])])],
+    ['truncated', saved.subarray(0, 100)], ['empty', Buffer.alloc(0)]]) {
+    assert.throws(() => restore(changed), RecoveryError, name);
+  }
+  assert.throws(() => restore(saved, { key: Buffer.alloc(32, 8) }), RecoveryError);
+  assert.throws(() => restore(saved, { key: Buffer.alloc(16) }), RecoveryError);
+  assert.ok(!saved.includes(Buffer.from(a.owner.email)) && !saved.includes(contentOf('alpha')));
+  const used = temporary();
+  restore(saved, { dataDir: used });
+  assert.throws(() => restore(saved, { dataDir: used }), RecoveryError);
+  const audit = join(w.service.dataDir, 'audit', `${a.id}.jsonl`);
+  writeFileSync(audit, readFileSync(audit, 'utf8').replace('"allowed"', '"denied"'));
+  assert.throws(() => restore(saved), RecoveryError);
+  assert.throws(() => backup(), RecoveryError);
+});
+
+test('a backup fails rather than leave out a damaged file', async () => {
+  const { w, backup } = await setup();
+  const dir = join(w.service.dataDir, 'artifacts');
+  writeFileSync(join(dir, readdirSync(dir)[0]), 'changed');
+  assert.throws(() => backup(), /integrity check failed/);
+});
+
+test('only the newest backups are kept, and other files are left alone', () => {
+  const dir = temporary();
+  writeFileSync(join(dir, 'notes.txt'), 'keep');
+  for (const at of [1, 2, 10, 3]) writeBackup(Buffer.from(String(at)), dir, at, 2);
+  assert.deepEqual(readdirSync(dir).sort(), ['backup-10.bin', 'backup-3.bin', 'notes.txt']);
+  assert.throws(() => openBackup(readFileSync(join(dir, 'backup-3.bin')), KEY), RecoveryError);
+});

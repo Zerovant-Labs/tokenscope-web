@@ -37,9 +37,10 @@ export function createArtifactStore({ dir, now, maxOrganizationBytes = MAX_ORGAN
   return {
     matches, destroy, usage,
     has: evidenceId => held.has(evidenceId),
+    storedAt: evidenceId => held.get(evidenceId)?.storedAt,
     fits: (organizationId, size) => usage(organizationId) + size <= maxOrganizationBytes,
     // Names are random; nothing from a caller reaches the file system path.
-    put(evidence, bytes) {
+    put(evidence, bytes, storedAt = now()) {
       const key = randomBytes(32);
       const iv = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', key, iv);
@@ -48,7 +49,7 @@ export function createArtifactStore({ dir, now, maxOrganizationBytes = MAX_ORGAN
       const file = join(dir, `${randomBytes(16).toString('hex')}.bin`);
       writeFileSync(file, sealed, { flag: 'wx', mode: 0o600 });
       held.set(evidence.id, { organizationId: evidence.organization_id, file, key, iv, tag: cipher.getAuthTag(),
-        size: bytes.length, storedAt: now() });
+        size: bytes.length, storedAt });
     },
     get(evidence) {
       const artifact = held.get(evidence.id);
