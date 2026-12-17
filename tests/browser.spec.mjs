@@ -1765,12 +1765,21 @@ test('links current references at the adopted revisions', async ({ page }) => {
   const links = await page.locator('a[href*="/blob/"], a[href*="/tree/"]')
     .evaluateAll(nodes => [...new Set(nodes.map(node => node.getAttribute('href')))].sort());
   const framework = 'https://github.com/Zerovant-Labs/tokenscope-framework/blob/c263de2231d70c2d06ce0b5377e0b88d6203db20';
+  const product = 'https://github.com/Zerovant-Labs/tokenscope/blob/0bbca47280398b5270f4e0f7cb967ae2d9543e8b';
   expect(links).toEqual([
+    'https://github.com/Zerovant-Labs/tokenscope-web/blob/main/docs/guides/web-evidence.md#privacy',
     `${framework}/docs/invariants.md`,
     `${framework}/docs/supported-extensions.md`,
     'https://github.com/Zerovant-Labs/tokenscope-scan/blob/67fa1ef823a8632b72737a6acc486c8cb65b13ed/docs/scanner.md',
+    `${product}/docs/component-updates.md#product-support-and-update-policy`,
+    `${product}/docs/decisions/service-boundary.md`,
+    `${product}/docs/dependency-review.md#unresolved-advisory-register`,
+    `${product}/docs/operations/service-access.md`,
+    `${product}/docs/release-approval-0.2.0.md`,
+    `${product}/docs/security/assessment-methodology.md`,
+    `${product}/docs/threat-model.md`,
     'https://github.com/Zerovant-Labs/tokenscope/blob/1663b75d56c9491c60a84a11f7824d14a4bba6f9/docs/http-contract.md',
-  ]);
+  ].sort());
 });
 
 /* ---- SC02 not-compared --------------------------------------------- */
@@ -1894,4 +1903,33 @@ test('exposes selected views, import results and heading levels', async ({ page 
     }).map(h => h.textContent.trim());
   });
   expect(skipped).toEqual([]);
+});
+
+/* ---- WEB02 security and trust center -------------------------------- */
+test('trust center states the disclosure route and the limits of the release evidence', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Trust' }).click();
+  await expect(page.getByRole('heading', { name: 'Security and trust' })).toBeInViewport();
+  await expect(page.getByRole('link', { name: 'Report a vulnerability privately' }))
+    .toHaveAttribute('href', 'https://github.com/Zerovant-Labs/tokenscope/security/advisories/new');
+  await expect(page.locator('#disclosure')).toContainText('No response time is promised.');
+  const release = page.locator('#releaseEvidence');
+  for (const limit of ['early evaluation prerelease', 'not a supported release', 'No independent verification was done.',
+    'Provenance is unsigned', 'built-in corrected escrow only', 'embed Web revision bbd298a']) {
+    await expect(release).toContainText(limit);
+  }
+  await expect(page.locator('#platforms')).toContainText('Linux x86-64 and macOS arm64');
+  await expect(page.locator('#dataHandling')).toContainText('promises no retention period');
+  await expect(page.locator('#serviceBoundary')).toContainText('Not offered:');
+  await expect(page.locator('#methodology')).toContainText('nothing here is a certification');
+});
+
+test('trust center lists the accepted advisories from the keyboard on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/');
+  await page.locator('#advisories summary').press('Enter');
+  await expect(page.locator('#advisories tbody tr')).toHaveCount(6);
+  await expect(page.getByRole('region', { name: 'Accepted dependency advisories' })).toBeVisible();
+  await expect(page.locator('#advisories')).toContainText('expire on 2027-03-15');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });

@@ -135,6 +135,10 @@ record. No manual screen-reader pass has been made.
 Importing a large file parses and checks it on the page's main thread, so the
 tab does not respond until it finishes.
 
+The `v0.2.0` product prerelease embeds Web revision `bbd298a`
+([release record](https://github.com/Zerovant-Labs/tokenscope/blob/0bbca47280398b5270f4e0f7cb967ae2d9543e8b/docs/release-candidate.md)). Behavior described here
+that is newer than that revision is not part of the release.
+
 ## Public and private use
 
 The page is static and can be read by anyone who is given it. The files you open
