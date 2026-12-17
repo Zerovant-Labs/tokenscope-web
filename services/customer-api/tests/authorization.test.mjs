@@ -5,7 +5,7 @@ import { before, describe, test } from 'node:test';
 import { schema, valid } from '../src/server.mjs';
 import { world } from './helpers.mjs';
 
-const COLLECTIONS = ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations', 'subscriptions', 'grants'];
+const COLLECTIONS = ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations', 'subscriptions', 'grants', 'retests'];
 const UPDATES = { memberships: { role: 'viewer' }, engagements: { status: 'closed' }, consents: { status: 'revoked' },
   remediations: { status: 'closed' }, subscriptions: { status: 'ended' }, grants: { status: 'revoked' } };
 const createBody = (tenant, collection) => {
@@ -22,6 +22,7 @@ const createBody = (tenant, collection) => {
     remediations: { engagement_id, review_id: reviews.id, note: 'n' },
     subscriptions: { plan: 'evaluation' },
     grants: { evidence_id: evidence.id },
+    retests: { engagement_id, remediation_id: tenant.records.remediations.id, decision: 'passed', rationale: 'n' },
   }[collection];
 };
 
@@ -56,7 +57,7 @@ describe('tenant isolation', () => {
   test('every record matches its schema and every collection is covered', async () => {
     const records = await snapshot(a);
     const names = { memberships: 'membership', engagements: 'engagement', consents: 'consent', revisions: 'revision', profiles: 'profile',
-      evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', audit: 'audit' };
+      evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', retests: 'retest', audit: 'audit' };
     records.audit = (await w.ok('GET', `${a.base}/audit`, a.owner.token)).items;
     for (const [collection, items] of Object.entries(records)) {
       assert.ok(items.length, collection);
@@ -132,12 +133,13 @@ describe('tenant isolation', () => {
       return out;
     };
     const shared = ['engagements', 'consents', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations'];
+    const after = ['retests']; // listed after subscriptions and grants
     const work = ['engagements', 'revisions', 'profiles', 'evidence', 'remediations'];
     for (const [who, user, read, create] of [
-      ['owner', a.owner, ['memberships', ...shared, 'subscriptions', 'grants', 'audit'], ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'remediations', 'grants']],
-      ['member', a.writer, shared, [...work, 'grants']],
-      ['viewer', a.viewer, shared, ['grants']],
-      ['reviewer', reviewer, ['engagements', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations'], ['reviews', 'grants']],
+      ['owner', a.owner, ['memberships', ...shared, 'subscriptions', 'grants', ...after, 'audit'], ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'remediations', 'grants']],
+      ['member', a.writer, [...shared, ...after], [...work, 'grants']],
+      ['viewer', a.viewer, [...shared, ...after], ['grants']],
+      ['reviewer', reviewer, ['engagements', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations', ...after], ['reviews', 'grants', 'retests']],
       ['admin', admin, ['subscriptions', 'audit'], ['memberships', 'subscriptions']],
     ]) {
       assert.deepEqual(await allowed(user, 'GET'), read, `${who} read`);

@@ -20,10 +20,13 @@ button[aria-pressed="true"] { border-color: #ff8f5a; }
 :focus-visible { outline: 2px solid #ff8f5a; outline-offset: 2px; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; border-bottom: 1px solid #3a3028; padding: 0.35rem 0.6rem 0.35rem 0; vertical-align: top; overflow-wrap: anywhere; }
+th, td { text-align: left; border-bottom: 1px solid #3a3028; padding: 0.35rem 0.6rem 0.35rem 0; vertical-align: top; overflow-wrap: break-word; }
 ul { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 li { min-width: 0; max-width: 100%; }
 button { max-width: 100%; overflow-wrap: anywhere; }
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+label.check input { width: auto; }
+td select, td button { max-width: 100%; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -36,6 +39,7 @@ button { max-width: 100%; overflow-wrap: anywhere; }
 	<p id="status" role="status"></p>
 	<form id="signIn">
 		<h2>Sign in</h2>
+		<label class="check"><input type="checkbox" id="staff"> Staff account</label>
 		<label>Organization ID <input name="organization_id" autocomplete="off" required></label>
 		<label>Email <input name="email" type="email" autocomplete="username" required></label>
 		<label>Password <input name="password" type="password" autocomplete="current-password" required></label>
@@ -46,9 +50,18 @@ button { max-width: 100%; overflow-wrap: anywhere; }
 		<h2 id="organization"></h2>
 		<p id="whoami"></p>
 		<button type="button" id="signOut">Sign out</button>
-		<h2>Engagements</h2>
-		<ul id="engagements" aria-label="Engagements"></ul>
-		<div id="engagement"></div>
+		<nav id="navigation" aria-label="Workspace"></nav>
+		<div id="engagementsPanel">
+			<form id="choose" hidden>
+				<label>Assigned organization ID <input name="organization" autocomplete="off" required></label>
+				<button>Open organization</button>
+			</form>
+			<h2>Engagements</h2>
+			<ul id="engagements" aria-label="Engagements"></ul>
+			<div id="engagement"></div>
+		</div>
+		<div id="settings" hidden></div>
+		<div id="operations" hidden></div>
 	</div>
 </main>
 <script type="module" src="/app/main.mjs"></script>

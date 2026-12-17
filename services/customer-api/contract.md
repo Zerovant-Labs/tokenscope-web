@@ -5,7 +5,8 @@ the owner's
 [sequencing adjustment](https://github.com/Zerovant-Labs/tokenscope/pull/104):
 internal work with **synthetic data only**. O15 to O17 follow under the same
 adjustment, with the owner's extension of A06 to **local synthetic artifact
-storage**. O19, W02 and WEB16 follow under a later sequencing extension.
+storage**. O19, W02 and WEB16, then WEB18, WEB19 and WEB20, follow under later
+sequencing extensions.
 **O08, O09, O15 and O16 are partial**, and what builds on them inherits that; see
 [Not met](#not-met).
 
@@ -44,6 +45,8 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | `POST /v1/enrollments`, `/v1/enrollments/confirm` | Redeem an invitation, set a password, confirm a second factor |
 | `POST /v1/sessions`, `/v1/staff/sessions` | Sign in a customer or a staff account |
 | `GET`, `DELETE /v1/session` | Who is signed in and in what role; sign out |
+| `GET /v1/sessions`, `DELETE /v1/sessions/{id}` | List and end one’s own sessions |
+| `GET /v1/operations` | Staff administrator: readiness, quotas, audit policy, incident indicators |
 | `GET /app/` | The engagement workspace, without sign-in; its data needs one |
 | `POST /v1/recoveries` | Replace a lost second factor with a recovery code |
 | `POST /v1/organizations` | Staff administrator creates an organization |
@@ -61,8 +64,8 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | `GET /v1/audit` | Staff administrator: events outside any organization |
 
 Collections: `memberships`, `engagements`, `consents`, `revisions`, `profiles`,
-`evidence`, `reviews`, `remediations`, `subscriptions`, `grants` and `audit`
-(read only).
+`evidence`, `reviews`, `remediations`, `retests`, `subscriptions`, `grants` and
+`audit` (read only).
 
 Errors are `{"error": "..."}` with `400`, `401`, `403`, `404`, `409`, `413`,
 `415`, `421` or `500`.
@@ -81,6 +84,8 @@ C is create, R is read, U is update. An empty cell is denied.
 | Revision, profile, evidence | C R | C R | R | R | |
 | Review | R | R | R | C R | |
 | Remediation | C R U | C R U | R | R | |
+| Retest decision | R | R | R | C R | |
+| Operational status | | | | | R |
 | Subscription | R | | | | C R U |
 | Audit | R | | | | R |
 | Download grant | C R U | C | C | C | |
@@ -192,9 +197,48 @@ served from this service only, under a content security policy that allows no
 other origin. The session token stays in memory, so a reload signs out. Recorded
 text is shown as text.
 
-It does not enrol accounts, create engagements, consents or revisions, or manage
-members. No retest decision is recorded by the service, so the page reports where
-a fix stands and never that a retest passed.
+It does not enrol accounts or create engagements, consents or revisions.
+
+## Remediation and retest (WEB18)
+
+- A review may carry a severity, only together with its rationale.
+- A fix is assigned to an active owner or member of the organization. It cannot be
+  marked submitted without evidence from its own engagement.
+- Only an assigned reviewer records a retest, on a submitted fix. `passed` closes
+  it, `failed` reopens it, `inconclusive` leaves it. A customer may still close a
+  fix, which the page reports as not retested.
+- Every change to a fix is appended to its history, at most 200 entries; after
+  that further changes are refused rather than old ones dropped.
+
+## Account settings (WEB19)
+
+A user lists and ends their own sessions. An owner invites members, changes
+roles, revokes members, exports the organization, closes and deletes
+engagements, and deletes the organization. No invitation is delivered and the
+page has no enrollment or password-change screen.
+
+## Staff console (WEB20)
+
+A staff administrator sees readiness, per-organization storage against quota, the
+audit policy, incident indicators, events outside any organization and deletion
+records; and can create organizations, invite a first owner, record a
+subscription and assign reviewers. The response holds organization names,
+identifiers and counts, never engagement, evidence or member data.
+
+Provider status is a **synthetic input** or "not connected": the product
+provider's readiness and metrics are not read. O18 is partial, with no alerting
+or uptime monitoring, and this console inherits that.
+
+## Local demonstration
+
+```sh
+cd services/customer-api && npm run demo
+```
+
+Creates synthetic accounts and sample engagements in a temporary directory and
+prints how to sign in, with one-time codes (press Enter for new ones). It is off
+by default: `npm start` seeds nothing, and only this command does. Stopping it
+discards everything.
 
 ## Not met
 
@@ -211,7 +255,8 @@ a fix stands and never that a retest passed.
 | Backup handling (O16, O19) | Local backups only, if configured. No off-host copy, key rotation or restore command; deleted data stays in older backups until they are removed |
 | Recovery objectives (O19) | Internal synthetic targets only, checked at test size |
 | Operational evidence (W02) | **Not accepted.** Nothing is deployed or operated |
-| Workspace review (WEB16) | Tested by the implementer in Chromium only; no screen-reader pass |
+| Workspace review (WEB16, WEB18 to WEB20) | Tested by the implementer in Chromium only; no screen-reader pass |
+| Production acceptance (WEB18 to WEB20) | **Not met.** WEB19 and WEB20 rest on partial O08 and O09, and WEB20 on partial O18 |
 | Durability | Records survive a restart only by restoring a backup. After a crash, unreadable encrypted files remain on disk |
 | Abuse limits | The source is the socket's peer address, so behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |
 | Audit limits (O17) | The key sits beside the log, so anyone who can read the directory can forge a chain. Restoring an older log with its older head is not detected. A crash between an event and its head reads as tampering. The log grows without limit |

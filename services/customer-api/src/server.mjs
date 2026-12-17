@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createArtifactAccess, createArtifactStore, IntegrityError, MAX_ARTIFACT_BYTES } from './artifact-access.mjs';
+import { createArtifactAccess, createArtifactStore, IntegrityError, MAX_ARTIFACT_BYTES, MAX_ORGANIZATION_BYTES } from './artifact-access.mjs';
 import { createAuditTrail } from './audit-events.mjs';
 import { createLedger, DEFAULT_BACKUP_MS, dumpTrail, openBackup, RecoveryError, restoreTrail, sealBackup, writeBackup } from './recovery.mjs';
 import { consentActive, decide, reviewable, roleIn } from './authorization.mjs';
@@ -49,9 +49,9 @@ export function valid(node, value) {
 
 /* ---- Service --------------------------------------------------------- */
 const COLLECTIONS = { memberships: 'membership', engagements: 'engagement', consents: 'consent', revisions: 'revision',
-  profiles: 'profile', evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', audit: 'audit' };
+  profiles: 'profile', evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', retests: 'retest', audit: 'audit' };
 const PREFIX = { membership: 'mem', engagement: 'eng', consent: 'con', revision: 'rev', profile: 'prf', evidence: 'evd',
-  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt' };
+  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts' };
 const MAX_BODY = 64 * 1024;
 
 class HttpError extends Error {
@@ -60,7 +60,8 @@ class HttpError extends Error {
 const stop = (status, message) => { throw new HttpError(status, message); };
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes, dataDir, retention, restore } = {}) {
+export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore,
+  providerStatus = { source: 'not connected' } } = {}) {
   const periods = retentionPolicy(retention);
   const directory = dataDir ?? mkdtempSync(join(tmpdir(), 'customer-api-'));
   const identity = createIdentity({ now, deliver, maxThrottled, observe });
@@ -186,6 +187,16 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   }
   const inEngagement = (map, id, engagementId) => map.get(id)?.engagement_id === engagementId ? map.get(id) : notFound();
 
+  const MAX_HISTORY = 200;
+  const change = (principal, fix) => ({ at: now(), actor_id: principal.accountId, status: fix.status,
+    assignee_id: fix.assignee_id, evidence_id: fix.evidence_id });
+  // Only an active owner or member of this organization can be given the work.
+  function assignable(bucket, accountId) {
+    if (accountId && ![...bucket.membership.values()].some(m => m.account_id === accountId && m.status === 'active' && m.role !== 'viewer')) {
+      stop(409, 'not an active owner or member');
+    }
+  }
+
   const PREPARE = {
     membership: invite,
     engagement: (principal, bucket, body) => {
@@ -208,11 +219,27 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     },
     review: (principal, bucket, body) => {
       inEngagement(bucket.evidence, body.evidence_id, body.engagement_id);
-      return { ...body, reviewer_id: principal.accountId };
+      // A severity without its reason is not a reviewed severity.
+      if (Boolean(body.severity) !== Boolean(body.severity_rationale)) stop(400, 'give a severity and its rationale together');
+      return { ...body, severity: body.severity ?? null, severity_rationale: body.severity_rationale ?? null, reviewer_id: principal.accountId };
     },
     remediation: (principal, bucket, body) => {
       inEngagement(bucket.review, body.review_id, body.engagement_id);
-      return { ...body, status: 'open' };
+      assignable(bucket, body.assignee_id);
+      const made = { ...body, assignee_id: body.assignee_id ?? null, evidence_id: null, status: 'open' };
+      return { ...made, history: [change(principal, made)] };
+    },
+    retest: (principal, bucket, body) => {
+      const fix = inEngagement(bucket.remediation, body.remediation_id, body.engagement_id);
+      if (fix.status !== 'fix_submitted' || !fix.evidence_id) stop(409, 'no submitted fix with evidence to retest');
+      if (fix.history.length >= MAX_HISTORY) stop(409, 'history is full');
+      // A failed retest reopens the fix; a passed one closes it.
+      const status = { passed: 'closed', failed: 'open' }[body.decision];
+      if (status) {
+        fix.status = status;
+        fix.history.push(change(principal, fix));
+      }
+      return { ...body, evidence_id: fix.evidence_id, reviewer_id: principal.accountId };
     },
     subscription: (principal, bucket, body) => ({ ...body, status: 'active' }),
   };
@@ -277,8 +304,16 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       }
       if (type === 'engagement' && item.status === 'closed') stop(409, 'engagement is closed');
       if (type === 'grant' && item.status !== 'active') stop(409, 'grant is no longer active');
+      if (type === 'remediation') {
+        assignable(bucket, body.assignee_id);
+        if (body.evidence_id) inEngagement(bucket.evidence, body.evidence_id, item.engagement_id);
+        if (item.history.length >= MAX_HISTORY) stop(409, 'history is full');
+        const evidence = body.evidence_id === undefined ? item.evidence_id : body.evidence_id;
+        if (body.status === 'fix_submitted' && !evidence) stop(409, 'a submitted fix needs its evidence');
+      }
       Object.assign(item, body);
       if (type === 'engagement' && body.status === 'closed') item.closed_at = now();
+      if (type === 'remediation') item.history.push(change(principal, item));
       if (type === 'membership') withdraw('membership', bucket.record.id, { id, role: item.role, status: item.status });
       if (type === 'consent') withdraw('consent', bucket.record.id, { id });
       if (type === 'engagement') withdraw('engagement', bucket.record.id, { id, status: item.status, closed_at: item.closed_at });
@@ -438,7 +473,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
 
   /* ---- O19: backup and restore --------------------------------------- */
   // Operator actions with no HTTP route: a backup holds everything.
+  let lastBackup = null;
   function backup(key) {
+    lastBackup = now();
     flush();
     record('system', { realm: 'system', action: 'backup', type: 'service', outcome: 'allowed' });
     const contents = [];
@@ -508,6 +545,28 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     record('system', { realm: 'system', action: 'restore', type: 'service', outcome: 'allowed' });
   }
 
+  /* ---- WEB20: what a staff administrator may see of the whole service --- */
+  function operations(principal) {
+    if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
+    flush();
+    const chains = ['system', ...organizations.keys()].map(chain => ({ chain, ...trail.read(chain).integrity }));
+    const invalid = chains.filter(c => !c.valid).map(c => c.chain);
+    const tenants = [...organizations.values()].map(({ record: organization }) => ({ organization_id: organization.id,
+      name: organization.name, bytes_stored: artifacts.usage(organization.id), byte_limit: maxOrganizationBytes }));
+    // Refusals in the latest events outside any organization, by kind.
+    const refusals = {};
+    for (const event of trail.read('system').items.slice(-1000)) {
+      if (event.outcome === 'denied') refusals[event.resource_type] = (refusals[event.resource_type] || 0) + event.count;
+    }
+    record('system', { principal, action: 'read', type: 'operations', outcome: 'allowed' });
+    return { generated_at: now(), readiness: { status: invalid.length ? 'attention' : 'ready', audit_writable: !unrecorded },
+      capacity: { organizations: tenants.length, bytes_stored: tenants.reduce((sum, t) => sum + t.bytes_stored, 0) }, quotas: tenants,
+      audit_policy: { tamper_evident: true, events_dropped: false, retention_periods_ms: { closed_engagement: periods.closedEngagementMs ?? null,
+        artifact: periods.artifactMs ?? null } },
+      incidents: { invalid_audit_chains: invalid, refused_outside_organizations: refusals },
+      backups: { last_taken_at: lastBackup }, provider: providerStatus };
+  }
+
   // Runs before every request and on the server's timer. With no periods
   // configured, which is the default, it removes nothing.
   function purge() {
@@ -563,9 +622,17 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       // What the workspace needs to know about its own user.
       const me = identity.describe(principal.accountId);
       const bucket = organizations.get(me.organization_id);
-      return [200, { account_id: me.account_id, realm: me.realm, organization_id: me.organization_id,
-        role: bucket ? roleIn(principal, bucket) : me.staff_role }];
+      return [200, { account_id: me.account_id, email: identity.emailOf(principal.accountId), realm: me.realm,
+        organization_id: me.organization_id, role: bucket ? roleIn(principal, bucket) : me.staff_role }];
     }
+    if (method === 'GET' && path === '/v1/sessions') return [200, { items: identity.sessionsOf(principal.accountId, token) }];
+    const session = /^\/v1\/sessions\/(ses_[0-9a-f]{16})$/.exec(path);
+    if (method === 'DELETE' && session) {
+      // Only one's own: another account's session is indistinguishable from none.
+      if (!identity.endSession(principal.accountId, session[1])) notFound();
+      return [204];
+    }
+    if (method === 'GET' && path === '/v1/operations') return [200, operations(principal)];
     if (method === 'DELETE' && path === '/v1/session') {
       identity.logout(token);
       return [204];
@@ -668,7 +735,8 @@ async function readJson(request) {
 
 // The workspace is served from the same origin, so no cross-origin access exists.
 const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', ['main.mjs', 'text/javascript']],
-  ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']]]);
+  ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']], ['/app/remediation.mjs', ['remediation.mjs', 'text/javascript']],
+  ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']]]);
 const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 

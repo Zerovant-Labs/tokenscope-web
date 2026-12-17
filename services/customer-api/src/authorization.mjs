@@ -14,6 +14,10 @@ export const POLICY = Object.freeze({
   evidence: { read: [...ALL, 'staff_reviewer'], create: WRITERS },
   review: { read: [...ALL, 'staff_reviewer'], create: ['staff_reviewer'] },
   remediation: { read: [...ALL, 'staff_reviewer'], create: WRITERS, update: WRITERS },
+  // Deciding whether a fix held is the reviewer's, not the customer's.
+  retest: { read: [...ALL, 'staff_reviewer'], create: ['staff_reviewer'] },
+  // Readiness, quota and audit status: counts and identifiers, never content.
+  operations: { read: ['staff_admin'] },
   subscription: { read: ['owner', 'staff_admin'], create: ['staff_admin'], update: ['staff_admin'] },
   audit: { read: ['owner', 'staff_admin'] },
   // Whoever may read evidence may ask to fetch it; only an owner sees or revokes all grants.
