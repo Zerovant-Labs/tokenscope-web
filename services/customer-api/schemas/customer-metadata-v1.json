@@ -83,6 +83,7 @@
       "additionalProperties": false,
       "required": [
         "authorization_reference",
+        "closed_at",
         "created_at",
         "id",
         "not_after",
@@ -145,6 +146,13 @@
             "type": "string",
             "pattern": "^acc_[0-9a-f]{16}$"
           }
+        },
+        "closed_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
         }
       }
     },
@@ -491,6 +499,7 @@
         "action",
         "actor_id",
         "created_at",
+        "engagement_id",
         "id",
         "organization_id",
         "outcome",
@@ -540,14 +549,22 @@
             "string",
             "null"
           ],
-          "maxLength": 64
+          "pattern": "^[a-z]{3}_[0-9a-f]{16}$"
         },
         "outcome": {
           "type": "string",
           "enum": [
             "allowed",
-            "denied"
+            "denied",
+            "rejected"
           ]
+        },
+        "engagement_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^eng_[0-9a-f]{16}$"
         }
       }
     },
@@ -1055,6 +1072,213 @@
         "totp": {
           "type": "string",
           "pattern": "^[0-9]{6}$"
+        }
+      }
+    },
+    "grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "account_id",
+        "artifact_sha256",
+        "created_at",
+        "engagement_id",
+        "evidence_id",
+        "expires_at",
+        "id",
+        "organization_id",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^grt_[0-9a-f]{16}$"
+        },
+        "organization_id": {
+          "type": "string",
+          "pattern": "^org_[0-9a-f]{16}$"
+        },
+        "created_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "engagement_id": {
+          "type": "string",
+          "pattern": "^eng_[0-9a-f]{16}$"
+        },
+        "evidence_id": {
+          "type": "string",
+          "pattern": "^evd_[0-9a-f]{16}$"
+        },
+        "account_id": {
+          "type": "string",
+          "pattern": "^acc_[0-9a-f]{16}$"
+        },
+        "artifact_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "expires_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "used",
+            "revoked"
+          ]
+        }
+      }
+    },
+    "grant_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence_id"
+      ],
+      "properties": {
+        "evidence_id": {
+          "type": "string",
+          "pattern": "^evd_[0-9a-f]{16}$"
+        }
+      }
+    },
+    "grant_update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "revoked"
+          ]
+        }
+      }
+    },
+    "download_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token"
+      ],
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "organization_delete": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "confirm"
+      ],
+      "properties": {
+        "confirm": {
+          "type": "string",
+          "pattern": "^org_[0-9a-f]{16}$"
+        }
+      }
+    },
+    "deletion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actor_id",
+        "created_at",
+        "engagement_id",
+        "id",
+        "organization_id",
+        "removed",
+        "scope"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^del_[0-9a-f]{16}$"
+        },
+        "organization_id": {
+          "type": "string",
+          "pattern": "^org_[0-9a-f]{16}$"
+        },
+        "created_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actor_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^acc_[0-9a-f]{16}$"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "engagement",
+            "organization"
+          ]
+        },
+        "engagement_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^eng_[0-9a-f]{16}$"
+        },
+        "removed": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "membership": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "engagement": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "consent": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "profile": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "evidence": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "review": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "remediation": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "subscription": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "grant": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       }
     }

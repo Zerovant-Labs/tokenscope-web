@@ -88,6 +88,12 @@ export function world(options = {}) {
     const a = await tenant(admin, reviewer, 'alpha');
     const b = await tenant(admin, otherReviewer, 'bravo');
     for (const user of [admin, reviewer, otherReviewer, a.owner, a.writer, a.viewer, b.owner, b.writer, b.viewer]) await signIn(user);
+    // Grants are short-lived, so they are issued after the clock has stopped moving.
+    for (const t of [a, b]) {
+      const { token, ...held } = await ok('POST', `${t.base}/grants`, t.owner.token, { evidence_id: t.records.evidence.id });
+      Object.assign(t, { downloadToken: token });
+      t.records.grants = held;
+    }
     return { admin, reviewer, otherReviewer, a, b };
   }
 

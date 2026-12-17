@@ -249,6 +249,17 @@ export function createIdentity({ now = Date.now, deliver = () => {}, maxThrottle
       endSessions(accountId);
       dropPending(accountId);
     },
+    // Deletion: the account, its address and everything keyed by it.
+    remove(accountId) {
+      const account = accounts.get(accountId);
+      if (!account) return;
+      endSessions(accountId);
+      dropPending(accountId);
+      const key = loginKey(account.organizationId, account.email);
+      if (logins.get(key) === accountId) logins.delete(key);
+      for (const held of throttled.keys()) if (held.endsWith(`\n${key}`)) throttled.delete(held);
+      accounts.delete(accountId);
+    },
     isActive: accountId => accounts.get(accountId)?.status === 'active',
     isReviewer(accountId) {
       const account = accounts.get(accountId);
