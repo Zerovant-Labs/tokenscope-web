@@ -304,6 +304,7 @@ export function validateConfiguration(env) {
     problems.push('CUSTOMER_API_POSTGRES_HOST is needed for the other CUSTOMER_API_POSTGRES_ variables');
   }
   // Development and staging mechanisms with no HTTP route: off unless set, and refused outright under the production profile.
+  absolute('CUSTOMER_API_METRICS_TOKEN_FILE');
   for (const name of ['CUSTOMER_API_OUTBOX_FILE', 'CUSTOMER_API_BOOTSTRAP_STAFF', 'CUSTOMER_API_OIDC_LINKS']) {
     absolute(name);
     if (set(name) && profile === 'production') problems.push(`production does not take ${name}: it is a development and staging mechanism`);

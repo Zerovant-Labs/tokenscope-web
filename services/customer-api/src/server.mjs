@@ -3,7 +3,8 @@
 // src/record-store.mjs), which they are written through to; encrypted artifacts and
 // the audit trail are files under one local data directory.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -74,9 +75,11 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 const stop = (status, message) => { throw new HttpError(status, message); };
+// A response body that is text, not JSON (the metrics exposition).
+class PlainText { constructor(text) { this.text = text; } }
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {}, oidc, keyService, recordStore,
+export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {}, oidc, keyService, recordStore, probes,
   providerStatus = { source: 'not connected' } } = {}) {
   const periods = retentionPolicy(retention);
   const directory = dataDir ?? mkdtempSync(join(tmpdir(), 'customer-api-'));
@@ -767,6 +770,101 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (now() - flushed >= 60_000) flush();
   }
 
+  /* ---- Health, readiness and metrics (off unless a monitoring token is configured) --------- */
+  // Aggregate counts and gauges only. Labels come from fixed sets (route class, status class, backup kind), never from a request,
+  // so no organization, engagement, account, subject or token can reach them.
+  const WRITE_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
+  const metrics = { started: now(), requests: new Map(), authFailures: 0, storeWriteFailures: 0, writeBuckets: WRITE_BUCKETS.map(() => 0), writeSum: 0, writeCount: 0,
+    backups: { service: { ok: null, failedAt: null, failures: 0 }, database: { ok: null, failedAt: null, failures: 0 } }, replayed: null, quarantined: 0 };
+  function observeWrite(seconds) {
+    metrics.writeSum += seconds;
+    metrics.writeCount += 1;
+    WRITE_BUCKETS.forEach((limit, i) => { if (seconds <= limit) metrics.writeBuckets[i] += 1; });
+  }
+  const monitoringDigest = probes?.token && createHash('sha256').update(probes.token).digest();
+  const monitoringAllowed = token => typeof token === 'string' && timingSafeEqual(createHash('sha256').update(token).digest(), monitoringDigest);
+  const routeClass = path => path.startsWith('/v1/health/') ? 'health' : path === '/v1/metrics' ? 'metrics'
+    : /^\/v1\/(staff\/)?sessions\/oidc$|^\/v1\/oidc\//.test(path) ? 'oidc' : /^\/v1\/(staff\/)?sessions|^\/v1\/session$/.test(path) ? 'session'
+    : path.startsWith('/v1/enrollments') ? 'enrollment' : path.startsWith('/v1/recoveries') ? 'recovery'
+    : /^\/v1\/organizations\/[^/]+\/(export|downloads|grants)/.test(path) ? 'data_access' : path.startsWith('/v1/organizations') ? 'organization'
+    : /^\/v1\/(audit|deletions|operations)/.test(path) ? 'operator' : 'other';
+  function count(request, status) {
+    const key = `${routeClass(request.path ?? '')}\n${Math.floor(status / 100)}xx`;
+    metrics.requests.set(key, (metrics.requests.get(key) ?? 0) + 1);
+    if (status === 401) metrics.authFailures += 1;
+  }
+  // Called by whatever takes backups, with the kind ('service' or 'database') and whether it worked.
+  function recordBackup(kind, ok) {
+    const b = metrics.backups[kind];
+    if (!b) throw new Error('unknown backup kind');
+    if (ok) b.ok = now(); else { b.failedAt = now(); b.failures += 1; }
+  }
+  let readyAt = -Infinity;
+  let readyCache = null;
+  async function readiness() {
+    if (now() - readyAt < 2000 && readyCache) return readyCache;
+    const bounded = (work, ms = 3000) => Promise.race([Promise.resolve().then(work), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms).unref())]);
+    const check = async (present, work) => !present ? 'off' : await bounded(work).then(r => (r === false ? 'failed' : 'ok'), () => 'failed');
+    const checks = {
+      store: await check(!!recordStore, async () => (recordStore.check ? recordStore.check() : true)),
+      key_service: await check(!!keyService, () => keyService.verify()),
+      audit: unrecorded ? 'failed' : 'ok',
+      records_loaded: recordStore ? (storeReady ? 'ok' : 'failed') : 'off',
+    };
+    const age = b => ({ last_success_at: b.ok, last_failure_at: b.failedAt, failures: b.failures, age_ms: b.ok === null ? null : now() - b.ok });
+    readyCache = { ready: Object.values(checks).every(v => v !== 'failed'), body: { status: '', checks, backups: { service: age(metrics.backups.service), database: age(metrics.backups.database) } } };
+    readyCache.body.status = readyCache.ready ? 'ready' : 'not_ready';
+    readyAt = now();
+    return readyCache;
+  }
+  const fixed = n => Number.isInteger(n) ? String(n) : n.toFixed(6);
+  function exposition() {
+    const lines = [];
+    const metric = (name, type, help, rows) => {
+      lines.push(`# HELP ${name} ${help}`, `# TYPE ${name} ${type}`);
+      for (const [labels, value] of rows) lines.push(`${name}${labels ? `{${labels}}` : ''} ${value}`);
+    };
+    const sorted = [...metrics.requests].sort(([a], [b]) => a.localeCompare(b));
+    metric('tokenscope_requests_total', 'counter', 'Requests by route class and status class.', sorted.map(([k, v]) => { const [route, status] = k.split('\n'); return [`route_class="${route}",status_class="${status}"`, v]; }));
+    metric('tokenscope_auth_failures_total', 'counter', 'Requests refused with 401.', [['', metrics.authFailures]]);
+    metric('tokenscope_record_store_write_failures_total', 'counter', 'Record store writes that failed (the request got 503).', [['', metrics.storeWriteFailures]]);
+    lines.push('# HELP tokenscope_record_store_write_seconds Time to save changed records to the record store.', '# TYPE tokenscope_record_store_write_seconds histogram');
+    WRITE_BUCKETS.forEach((limit, i) => lines.push(`tokenscope_record_store_write_seconds_bucket{le="${limit}"} ${metrics.writeBuckets[i]}`));
+    lines.push(`tokenscope_record_store_write_seconds_bucket{le="+Inf"} ${metrics.writeCount}`, `tokenscope_record_store_write_seconds_sum ${fixed(metrics.writeSum)}`, `tokenscope_record_store_write_seconds_count ${metrics.writeCount}`);
+    const kinds = Object.entries(metrics.backups);
+    metric('tokenscope_backup_last_success_timestamp_seconds', 'gauge', 'Unix time of the last successful backup, 0 if none yet.', kinds.map(([k, b]) => [`kind="${k}"`, b.ok === null ? 0 : fixed(b.ok / 1000)]));
+    metric('tokenscope_backup_last_failure_timestamp_seconds', 'gauge', 'Unix time of the last failed backup, 0 if none.', kinds.map(([k, b]) => [`kind="${k}"`, b.failedAt === null ? 0 : fixed(b.failedAt / 1000)]));
+    metric('tokenscope_backup_failures_total', 'counter', 'Backups that failed.', kinds.map(([k, b]) => [`kind="${k}"`, b.failures]));
+    metric('tokenscope_ledger_replayed_entries', 'gauge', 'Withdrawals applied again from the ledger when records were loaded; -1 if records were not loaded from a store.', [['', metrics.replayed ?? -1]]);
+    metric('tokenscope_records_quarantined', 'gauge', '1 if the audit trail did not continue the record store at start, so accounts wait for reauthorization.', [['', metrics.quarantined]]);
+    metric('tokenscope_audit_writable', 'gauge', '1 while the audit trail can be written.', [['', unrecorded ? 0 : 1]]);
+    metric('tokenscope_process_start_time_seconds', 'gauge', 'Unix time the service started.', [['', fixed(metrics.started / 1000)]]);
+    return `${lines.join('\n')}\n`;
+  }
+  async function monitoringRoute({ path, token }) {
+    if (path === '/v1/health/live') return [200, { status: 'ok' }];
+    if (!monitoringAllowed(token)) throw new HttpError(401, 'authentication required');
+    if (path === '/v1/health/ready') {
+      const { ready, body } = await readiness();
+      return [ready ? 200 : 503, body];
+    }
+    return [200, new PlainText(exposition())];
+  }
+  const MONITORING_PATHS = new Set(['/v1/health/live', '/v1/health/ready', '/v1/metrics']);
+  async function handle(request) {
+    let status = 500;
+    try {
+      const result = monitoringDigest && request.method === 'GET' && MONITORING_PATHS.has(request.path) ? await monitoringRoute(request) : await handleWithStore(request);
+      status = result[0];
+      return result;
+    } catch (error) {
+      status = error instanceof AuthError ? 401 : error.status ?? 500;
+      throw error;
+    } finally {
+      count(request, status);
+    }
+  }
+
   /* ---- Durable records: written through to a record store, if there is one --- */
   // Nothing here runs without a store. With one, every change a request made is saved before the caller is
   // answered, so an answer that says "done" is in the database. What a save does not cover: sessions, invitations
@@ -814,7 +912,15 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       const { upserts, removals, digests } = changes(only);
       const ledgerPosition = trail.ledger.position();
       if (!upserts.length && !removals.length && ledgerPosition === savedLedger) return;
-      await recordStore.save({ upserts, removals, ledger_position: ledgerPosition, saved_at: now() });
+      const began = performance.now();
+      try {
+        await recordStore.save({ upserts, removals, ledger_position: ledgerPosition, saved_at: now() });
+      } catch (error) {
+        metrics.storeWriteFailures += 1;
+        throw error;
+      } finally {
+        observeWrite((performance.now() - began) / 1000);
+      }
       for (const [key, digest] of digests) persisted.set(key, digest);
       for (const { organization_id: o, kind, id } of removals) persisted.delete(at(o, kind, id));
       savedLedger = ledgerPosition;
@@ -853,12 +959,13 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       && (stored.ledger_position === 0 || ledger.items[stored.ledger_position - 1]?.seq === stored.ledger_position) && everyOrganizationHasHistory;
     const withdrawn = continues ? ledger.items.filter(entry => entry.seq > stored.ledger_position) : null;
     load(saved, withdrawn);
+    Object.assign(metrics, { replayed: withdrawn?.length ?? 0, quarantined: continues ? 0 : 1 });
     storeReady = true;
     await settle();
     return { rows: stored.rows.length, replayed: withdrawn?.length ?? null, quarantined: !continues, ...report };
   }
   const organizationOf = path => /^\/v1\/organizations\/(org_[0-9a-f]{16})(\/|$)/.exec(path)?.[1];
-  async function handle(request) {
+  async function handleWithStore(request) {
     if (!recordStore) return handleRequest(request);
     let result;
     let failure = null;
@@ -1060,7 +1167,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     rmSync(marker, { force: true }); // only a restore that finished leaves the directory unmarked
   }
 
-  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, rotateArtifactKeysDurable, persistArtifactKeys, reloadArtifacts, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory, loadRecords, settle, bootstrapStaff, linkIdentities };
+  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, rotateArtifactKeysDurable, persistArtifactKeys, reloadArtifacts, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory, loadRecords, settle, bootstrapStaff, linkIdentities, recordBackup };
 }
 
 /* ---- HTTP ------------------------------------------------------------ */
@@ -1129,6 +1236,10 @@ export function createHttpServer(service, { tls } = {}) {
       status = error instanceof AuthError ? 401 : error instanceof HttpError ? error.status : 500;
       payload = { error: status === 500 ? 'internal error' : error.message };
     }
+    if (payload instanceof PlainText) {
+      response.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
+      return response.end(payload.text);
+    }
     const bytes = Buffer.isBuffer(payload);
     response.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
       ...(payload && { 'Content-Type': bytes ? 'application/octet-stream' : 'application/json; charset=utf-8' }),
@@ -1190,6 +1301,19 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   // The database's own backups sit beside the service's, under database/ (a folder of the sink or a prefix of the bucket).
   const databaseSinkOf = () => env.CUSTOMER_API_BACKUP_S3_ENDPOINT ? s3Of(`${env.CUSTOMER_API_BACKUP_S3_PREFIX ?? ''}database/`)
     : directorySink(join(env.CUSTOMER_API_BACKUP_SINK, 'database'), { dataDir });
+  // Health, readiness and metrics are off unless a token is configured: an owner-only file, kept apart from the data, holding
+  // 16 to 128 characters of letters, digits, - and _. It is separate from every session token.
+  let probes;
+  if (env.CUSTOMER_API_METRICS_TOKEN_FILE) {
+    try {
+      const token = secretFile(env.CUSTOMER_API_METRICS_TOKEN_FILE, { apart, what: 'the metrics token file' }).toString('utf8').trim();
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) throw new RecoveryError('the metrics token is 16 to 128 letters, digits, - or _');
+      probes = { token };
+    } catch (error) {
+      console.error(`Not started. ${error.message}.`);
+      process.exit(1);
+    }
+  }
   // Development and staging only (refused under the production profile): invitations go to an owner-only file.
   let deliver;
   if (env.CUSTOMER_API_OUTBOX_FILE) {
@@ -1201,7 +1325,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     }
   }
   const options = {
-    dataDir, oidc, keyService, recordStore, deliver,
+    dataDir, oidc, keyService, recordStore, deliver, probes,
     audit: { ...(provided ? provided.audit : auditKeysFromEnvironment(env)),
       anchorFile: env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
@@ -1267,7 +1391,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const interval = period('CUSTOMER_API_BACKUP_MS') ?? DEFAULT_BACKUP_MS;
   if (env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_S3_ENDPOINT) {
     const sink = sinkOf();
-    const take = () => shipBackup({ service, key: backupKey, sink, at: Date.now() });
+    const take = () => shipBackup({ service, key: backupKey, sink, at: Date.now() })
+      .then(r => { service.recordBackup('service', true); return r; }, error => { service.recordBackup('service', false); throw error; });
     await take(); // fails at start, not at the first interval, if the sink or key is wrong
     // A later failure is reported, never silent; the older backups are untouched by it.
     setInterval(() => take().catch(error => console.error(`Backup failed: ${error.message}`)), interval).unref();
@@ -1279,7 +1404,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   // The record database is backed up on the same interval, sealed under the same backup key, beside the service's own backups.
   if (recordStore && (env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_S3_ENDPOINT)) {
     const sink = databaseSinkOf();
-    const take = () => shipDatabaseBackup({ connect: pgConnect, key: backupKey, sink, at: Date.now() });
+    const take = () => shipDatabaseBackup({ connect: pgConnect, key: backupKey, sink, at: Date.now() })
+      .then(r => { service.recordBackup('database', true); return r; }, error => { service.recordBackup('database', false); throw error; });
     await take();
     setInterval(() => take().catch(error => console.error(`Database backup failed: ${error.message}`)), interval).unref();
   }

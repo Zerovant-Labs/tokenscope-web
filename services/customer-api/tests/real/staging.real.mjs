@@ -178,6 +178,35 @@ test('the records survive the process being stopped and then killed; the stored 
   assert.equal(createHash('sha256').update(Buffer.from(await download.arrayBuffer())).digest('hex'), made.sha);
 });
 
+test('health, readiness and metrics against the real services: ready follows the database down and back, and the failure is counted', { skip, timeout: 300_000 }, async () => {
+  const probe = async path => { const r = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { Authorization: 'Bearer staging-metrics-token-0123456789' } }); return [r.status, r.headers.get('content-type')?.startsWith('application/json') ? await r.json() : await r.text()]; };
+  const metric = (text, name, labels = '') => Number(new RegExp(`^${name}${labels ? `\\{${labels}\\}` : ''} (\\S+)$`, 'm').exec(text)?.[1]);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/health/live`)).status, 200);
+  const up = await probe('/v1/health/ready');
+  assert.deepEqual([up[0], up[1].checks], [200, { store: 'ok', key_service: 'ok', audit: 'ok', records_loaded: 'ok' }]);
+  const text = (await probe('/v1/metrics'))[1];
+  assert.ok(metric(text, 'tokenscope_backup_last_success_timestamp_seconds', 'kind="service"') > 0, 'the start-up service backup is recorded');
+  assert.ok(metric(text, 'tokenscope_backup_last_success_timestamp_seconds', 'kind="database"') > 0, 'the start-up database backup is recorded');
+  assert.ok(metric(text, 'tokenscope_record_store_write_seconds_count') > 0);
+  assert.equal(metric(text, 'tokenscope_record_store_write_failures_total'), 0);
+  // The database goes away: not ready, writes are refused, and the failure is counted.
+  await pg.stop();
+  const down = await probe('/v1/health/ready');
+  assert.deepEqual([down[0], down[1].checks.store, down[1].checks.key_service], [503, 'failed', 'ok']);
+  const now = Date.now();
+  const during = await call('POST', `${made.base}/engagements`, people.owner.token, { title: 'during the outage', authorization_reference: 'synthetic-auth-4',
+    target_program_id: '44444444444444444444444444444444', not_before: now - 1000, not_after: now + 86_400_000 });
+  assert.deepEqual([during[0], during[1].error], [503, 'the record store could not be written']);
+  assert.ok(metric((await probe('/v1/metrics'))[1], 'tokenscope_record_store_write_failures_total') >= 1);
+  // It comes back: ready again, and the next write also saves the one that was refused.
+  await pg.restart();
+  await new Promise(resolve => setTimeout(resolve, 2100)); // readiness is cached for two seconds
+  assert.equal((await probe('/v1/health/ready'))[0], 200);
+  await ok('POST', `${made.base}/engagements`, people.owner.token, { title: 'after the outage', authorization_reference: 'synthetic-auth-5',
+    target_program_id: '55555555555555555555555555555555', not_before: now - 1000, not_after: now + 86_400_000 });
+  assert.deepEqual((await reads(people.owner)).engagements, ['after the outage', 'during the outage', 'staging engagement', 'written just before the kill']);
+});
+
 test('the database is lost with its host: restored from the S3 store, the service starts on it, and what was written after the backup is gone', { skip, timeout: 300_000 }, async () => {
   assert.equal((await made.third.stop('SIGTERM')).code, 0);
   // The last backup was taken when the third process started: the write just before the kill is older than it, so it survives;
@@ -201,7 +230,7 @@ test('the database is lost with its host: restored from the S3 store, the servic
   assert.match(fifth.output(), /Records: \d+ loaded from PostgreSQL/);
   assert.ok(!/await reauthorization/.test(fifth.output()), 'the surviving trail continued the store');
   const restored = await reads(people.owner);
-  assert.deepEqual(restored.engagements, ['staging engagement', 'written just before the kill']);
+  assert.deepEqual(restored.engagements, ['after the outage', 'during the outage', 'staging engagement', 'written just before the kill']);
   // The surviving data directory still holds the file, whose wrapped key opens under Transit: the record store was the only thing lost.
   const grant = await ok('POST', `${made.base}/grants`, people.owner.token, { evidence_id: made.evidence });
   const download = await fetch(`http://127.0.0.1:${port}${made.base}/downloads`, { method: 'POST',
