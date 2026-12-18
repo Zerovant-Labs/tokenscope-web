@@ -63,6 +63,19 @@ Federated sign-in never creates an account or widens a role. A Keycloak subject 
 4. **Sign-in**: the client runs the authorization-code flow with PKCE and a nonce obtained from `POST /v1/oidc/nonces`, then posts `{id_token, nonce, organization_id}` to `POST /v1/sessions/oidc` (customers) or `{id_token, nonce}` to `POST /v1/staff/sessions/oidc` (staff). `check` drives this against the real realm with form posts, no browser.
 5. **Assurance**: a password-only Keycloak sign-in is single factor; a customer session made from it is refused for export (403), staff are refused outright without the OTP step-up (`acr_values=2`).
 
+## Repeated `up`
+
+`up` can be run again on a running stack: services already running keep their process and data. The API in particular is not waited for by a start-up log line
+(a running one never writes it again) but asked, with the metrics token, whether `GET /v1/health/ready` answers 200; if it does not within two minutes the command fails and says which pid is not ready.
+(`tests/staging-startup.test.mjs`, no real services.)
+
+## Pilot review states
+
+The pilot-report review path (load a Scan pilot report, review its findings, remediate, load a second report for a changed program digest, retest) is described in `contract.md`
+(WEB22) and scripted in `pilot/walkthrough.mjs` over loopback HTTP with in-process synthetic accounts: `node pilot/walkthrough.mjs`. The staging stack seeds an owner and a staff
+administrator only, and has no staff reviewer (bootstrap invites `staff_admin` only, by design), so the review and retest steps are run by the walkthrough or the tests, not on the stack.
+An owner on the stack can load a report whose program is the engagement's target and whose digest is a registered revision.
+
 Not provided: a browser sign-in button in the customer workspace (the workspace still uses the service's own password + TOTP sign-in; the federated flow above is the API), a production way to provision staff, an e-mail channel, TLS in front of any of it.
 
 ## The fresh-host restore rehearsal (`rehearse`)

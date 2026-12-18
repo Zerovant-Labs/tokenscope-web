@@ -3,8 +3,10 @@
 // forms only avoid offering what it would refuse.
 import { guard, elapsed } from './kit.mjs';
 import { element, field, newest, retestStatus, select, table, when } from './engagements.mjs';
+import { dispositionLabel } from './pilot.mjs';
 
-const DISPOSITIONS = [['confirmed', 'Confirmed'], ['not_reproduced', 'Not reproduced'], ['needs_information', 'Needs information']];
+const DISPOSITIONS = [['confirmed', 'Confirmed'], ['not_reproduced', 'Not reproduced'], ['needs_information', 'Needs information'],
+  ['confirmed_with_qualification', 'Confirmed with qualification'], ['rejected_property_or_fixture', 'Rejected: property or fixture']];
 const SEVERITIES = [['', 'Not rated'], ['info', 'Info'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const DECISIONS = [['passed', 'Passed: the fix holds'], ['failed', 'Failed: reopen'], ['inconclusive', 'Inconclusive']];
 
@@ -20,6 +22,12 @@ function form(title, button, submit) {
   return { node, fields };
 }
 const text = () => element('input', null, { required: '', maxlength: '2000' });
+
+// The title of the pilot-report finding a review is about.
+const pilotFinding = (mine, review) => {
+  const report = mine('pilotreports').find(p => p.id === review.pilot_report_id);
+  return report?.report.findings.find(f => f.key === review.finding_key)?.title ?? 'Unavailable';
+};
 
 export function remediationSection(engagement, mine, context) {
   const section = element('section');
@@ -39,7 +47,8 @@ export function remediationSection(engagement, mine, context) {
     const fix = newest(mine('remediations'), r => r.review_id === review.id);
     const retests = mine('retests').filter(r => r.remediation_id === fix?.id);
     block.append(table('Disposition', ['Item', 'Recorded'], [
-      ['Disposition', review.disposition],
+      ['Disposition', dispositionLabel(review.disposition)],
+      ...(review.finding_key ? [['Pilot finding', pilotFinding(mine, review)]] : []),
       ['Reviewed', when(review.created_at)],
       ['Severity', review.severity ?? 'Not rated'],
       ['Severity rationale', review.severity_rationale ?? 'None recorded'],
@@ -91,14 +100,22 @@ export function remediationSection(engagement, mine, context) {
 
   if (reviewer && mine('evidence').length) {
     let evidence;
+    let finding;
     let disposition;
     let severity;
     let why;
     let note;
-    const add = form('Record a review', 'Record review', () => act(['POST', 'reviews', { engagement_id: engagement.id, evidence_id: evidence.value,
-      disposition: disposition.value, note: note.value, ...(severity.value && { severity: severity.value, severity_rationale: why.value }) }],
-    'Review recorded.'));
+    // A review is of an evidence file, or of one finding of a loaded pilot report (which names that report's own evidence).
+    const findings = mine('pilotreports').flatMap(p => p.report.findings.map(f => [`${p.id}|${f.key}`, `${f.title} (pilot report of ${when(p.created_at)})`]));
+    const add = form('Record a review', 'Record review', () => {
+      const [reportId, key] = finding.value ? finding.value.split('|') : [];
+      const chosen = reportId ? mine('pilotreports').find(p => p.id === reportId).evidence_id : evidence.value;
+      return act(['POST', 'reviews', { engagement_id: engagement.id, evidence_id: chosen, ...(reportId && { pilot_report_id: reportId, finding_key: key }),
+        disposition: disposition.value, note: note.value, ...(severity.value && { severity: severity.value, severity_rationale: why.value }) }], 'Review recorded.');
+    });
     evidence = field(add.fields, 'Evidence', select(mine('evidence').map(e => [e.id, evidenceLabel(e.id)])));
+    if (findings.length) finding = field(add.fields, 'Pilot finding', select([['', 'None: review the evidence file'], ...findings]));
+    else finding = { value: '' };
     disposition = field(add.fields, 'Disposition', select(DISPOSITIONS));
     severity = field(add.fields, 'Severity', select(SEVERITIES));
     why = field(add.fields, 'Severity rationale', element('input', null, { maxlength: '2000' }));

@@ -6,7 +6,7 @@ import { ApiError, exclusive, guard, httpError, rememberFocus, retryable, transp
 import { operationsView } from './readiness.mjs';
 import { settingsView } from './settings.mjs';
 
-const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'monitorevents', 'acknowledgments', 'preferences'];
+const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'monitorevents', 'acknowledgments', 'preferences', 'pilotreports'];
 const $ = id => document.getElementById(id);
 let session = null;
 // Ends every request still in flight when the session ends.
