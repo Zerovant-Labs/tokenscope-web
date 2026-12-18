@@ -1,6 +1,7 @@
 // Sign-in, navigation and data for the workspace. The session token is held in
 // this module only: nothing is written to browser storage, so a reload signs out.
 import { element, engagementView, submissionForm, when } from './engagements.mjs';
+import { revisionForm, startEngagementForm } from './intake.mjs';
 import { ApiError, exclusive, guard, httpError, rememberFocus, retryable, transportError } from './kit.mjs';
 import { operationsView } from './readiness.mjs';
 import { settingsView } from './settings.mjs';
@@ -73,7 +74,7 @@ function signedOut(message, { problem = true } = {}) {
   opening += 1;
   $('workspace').hidden = true;
   $('signIn').hidden = false;
-  for (const id of ['engagements', 'engagement', 'settings', 'operations', 'navigation']) $(id).replaceChildren();
+  for (const id of ['engagements', 'intake', 'engagement', 'settings', 'operations', 'navigation']) $(id).replaceChildren();
   document.title = 'TokenScope engagement workspace (synthetic data)';
   (problem ? fail : announce)(message);
   // Focus moves only if it was in the workspace that has just gone.
@@ -130,9 +131,10 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
     if (mine !== shown || !session) return false;
     const records = Object.fromEntries(lists);
     // One change, then the engagement is read again.
-    const act = async ([method, path, body], done) => {
+    const act = async (request, done) => {
       try {
-        await api(method, `${base()}/${path}`, body);
+        // One request, or several made in turn: each stops the rest if it fails.
+        for (const [method, path, body] of Array.isArray(request[0]) ? request : [request]) await api(method, `${base()}/${path}`, body);
       } catch (error) {
         return report('Not done: ', error);
       }
@@ -149,6 +151,7 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
     loaded.append(refresh);
     view.querySelector('h2').after(loaded);
     // The server decides; this only avoids offering what it would refuse.
+    if (['owner', 'member'].includes(session.role) && engagement.status === 'active') view.append(revisionForm(engagement, act));
     if (['owner', 'member'].includes(session.role) && engagement.status === 'active' && revisions.length) {
       view.append(submissionForm(engagement, revisions, (record, bytes, problem) => submit(engagement, record, bytes, problem)));
     }
@@ -173,6 +176,26 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
   } finally {
     if (mine === shown) container.removeAttribute('aria-busy');
   }
+}
+
+// A new engagement starts as a draft; the list is read again and the new one chosen.
+async function startEngagement(record, problem) {
+  if (problem) return fail(problem), false;
+  let made;
+  try {
+    made = await api('POST', `${base()}/engagements`, record);
+  } catch (error) {
+    return report('Not done: ', error), false;
+  }
+  selected = made.id;
+  try {
+    await listEngagements();
+    announce('Engagement started as a draft. An owner activates it before evidence can be submitted.');
+    await show(made.id, { focus: true, quiet: true });
+  } catch (error) {
+    fail('The engagement was saved, but the page could not be refreshed. Use Refresh to see it.');
+  }
+  return true;
 }
 
 // A record made but its file not stored is finished by storing the file, not by a second record.
@@ -292,6 +315,7 @@ async function enter() {
   }));
   organizationId = session.organization_id;
   $('choose').hidden = session.role !== 'staff_reviewer';
+  $('intake').replaceChildren(...(['owner', 'member'].includes(session.role) ? [startEngagementForm(startEngagement)] : []));
   $('organization').textContent = organizationId ? (await api('GET', base())).name : 'Staff';
   $('whoami').textContent = `Signed in with the ${session.role} role.`;
   $('signIn').hidden = true;
