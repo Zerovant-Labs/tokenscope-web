@@ -2,6 +2,7 @@
 // programs. Monitoring never signs, sends or retests; a person decides on a retest.
 // Every value is rendered as text, and the service decides who may do what.
 import { element, field, table, when } from './engagements.mjs';
+import { guard } from './kit.mjs';
 
 export const KINDS = [['metadata_changed', 'A tracked value changed'], ['unverifiable', 'A value could not be verified']];
 const MAX_IMPORT = 200;
@@ -72,7 +73,7 @@ export function programs(items) {
 
 export function monitoringSection(engagement, mine, context) {
   const section = element('section', null, { 'aria-label': 'Program monitoring' });
-  const { session, members, act, post, refresh, announce } = context;
+  const { session, members, act, post, refresh, announce, fail } = context;
   const writer = ['owner', 'member'].includes(session.role);
   const items = mine('monitorevents');
   const acks = mine('acknowledgments');
@@ -107,7 +108,7 @@ export function monitoringSection(engagement, mine, context) {
         cell = `${who(ack.acknowledged_by)}, ${when(ack.created_at)}${ack.note ? `: ${ack.note}` : ''}`;
       } else if (writer) {
         cell = element('button', 'Acknowledge', { type: 'button', 'aria-label': `Acknowledge event ${event.sequence} of ${event.address}` });
-        cell.addEventListener('click', () => act(['POST', 'acknowledgments', { monitor_event_id: item.id }], 'Event acknowledged.'));
+        cell.addEventListener('click', () => guard(cell, () => act(['POST', 'acknowledgments', { monitor_event_id: item.id }], 'Event acknowledged.')));
       } else {
         cell = wanted.has(event.kind) ? 'Needs attention' : 'Not acknowledged';
       }
@@ -134,7 +135,7 @@ export function monitoringSection(engagement, mine, context) {
   prefs.addEventListener('submit', event => {
     event.preventDefault();
     const kinds = boxes.filter(b => b.checked).map(b => b.value);
-    act(mineSettings ? ['PATCH', `preferences/${mineSettings.id}`, { kinds }] : ['POST', 'preferences', { engagement_id: engagement.id, kinds }], 'Notice settings saved.');
+    guard(prefs, () => act(mineSettings ? ['PATCH', `preferences/${mineSettings.id}`, { kinds }] : ['POST', 'preferences', { engagement_id: engagement.id, kinds }], 'Notice settings saved.'));
   });
   section.append(prefs);
 
@@ -144,18 +145,18 @@ export function monitoringSection(engagement, mine, context) {
     form.append(element('p', 'A JSON file of Scan monitor events, version 1, from one Scan state file for this engagement. Events can arrive in any order and in parts. Events already imported are skipped; a different event under the same sequence number is refused and reported.'));
     const file = field(form, 'Scan events (JSON)', element('input', null, { type: 'file', accept: '.json,application/json', required: '' }));
     form.append(element('button', 'Import events'));
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
+    form.addEventListener('submit', event => { event.preventDefault(); guard(form, () => importFile()); });
+    const importFile = async () => {
       const chosen = file.files[0];
       if (!chosen) return;
       let parsed;
       try {
         parsed = JSON.parse(await chosen.text());
       } catch {
-        return announce('The file is not JSON.');
+        return fail('The file is not JSON.');
       }
       if (parsed?.version !== 1 || !Array.isArray(parsed.events) || !parsed.events.length || parsed.events.length > MAX_IMPORT) {
-        return announce(`Expected version 1 with 1 to ${MAX_IMPORT} events.`);
+        return fail(`Expected version 1 with 1 to ${MAX_IMPORT} events.`);
       }
       const before = sequenceStatus(items);
       const imported = [];
@@ -169,6 +170,7 @@ export function monitoringSection(engagement, mine, context) {
         } catch (error) {
           if (error.message === 'event already imported') skipped += 1;
           else if (error.message === 'conflicting event for this sequence') conflicts.push(item?.sequence);
+          else if (error.silent) return;
           else {
             stopped = error.message;
             break;
@@ -177,8 +179,8 @@ export function monitoringSection(engagement, mine, context) {
       }
       const after = sequenceStatus([...items, ...imported.map(sequence => ({ event: { sequence } }))]);
       await refresh();
-      announce(stopped ? `Stopped after ${imported.length} imported: ${stopped}` : importSummary({ before, after, imported, skipped, conflicts }));
-    });
+      (stopped ? fail : announce)(stopped ? `Stopped after ${imported.length} imported: ${stopped} Import the same file again to continue; events already imported are skipped.` : importSummary({ before, after, imported, skipped, conflicts }));
+    };
     section.append(form);
   }
   return section;

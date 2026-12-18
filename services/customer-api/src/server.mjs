@@ -796,7 +796,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       if (method !== 'GET') notFound();
       authorize(principal, bucket, 'organization', 'read');
       audit(bucket, principal, 'read', 'organization', organizationId, 'allowed');
-      return [200, bucket.record];
+      // What the customer may know of how long records are kept; no other setting.
+      return [200, { ...bucket.record, retention: { closed_engagement_ms: periods.closedEngagementMs ?? null, artifact_ms: periods.artifactMs ?? null } }];
     }
     if (collection === 'export' && !id && method === 'GET') return [200, exportData(principal, bucket)];
     if (collection === 'downloads' && !id && method === 'POST') {
@@ -878,7 +879,8 @@ async function readJson(request) {
 // The workspace is served from the same origin, so no cross-origin access exists.
 const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', ['main.mjs', 'text/javascript']],
   ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']], ['/app/remediation.mjs', ['remediation.mjs', 'text/javascript']],
-  ['/app/monitoring.mjs', ['monitoring.mjs', 'text/javascript']], ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']]]);
+  ['/app/monitoring.mjs', ['monitoring.mjs', 'text/javascript']], ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']],
+  ['/app/kit.mjs', ['kit.mjs', 'text/javascript']]]);
 const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
