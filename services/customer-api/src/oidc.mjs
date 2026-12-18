@@ -28,9 +28,11 @@ function algorithmOf(jwk) {
   return bad('unsupported key');
 }
 
+const keysOf = jwks => jwks.keys.map(jwk => ({ kid: jwk.kid, alg: algorithmOf(jwk), key: createPublicKey({ key: jwk, format: 'jwk' }) }));
+
 export function createOidcBoundary({ issuers, now = Date.now }) {
   const configured = new Map();
-  for (const [issuer, { audience, jwks, realms = ['customer'], organizations = null }] of Object.entries(issuers ?? {})) {
+  for (const [issuer, { audience, jwks, realms = ['customer'], organizations = null, mfaAcr = [], development = false }] of Object.entries(issuers ?? {})) {
     // An issuer is an https origin or path: no query, fragment or credentials, so it names one authority.
     let url;
     try {
@@ -38,13 +40,17 @@ export function createOidcBoundary({ issuers, now = Date.now }) {
     } catch {
       throw new Error(`issuer ${issuer} is not a URL`);
     }
-    if (url.protocol !== 'https:' || url.search || url.hash || url.username || url.password || issuer.endsWith('/')) throw new Error(`issuer ${issuer} must be an https URL without query, fragment or trailing slash`);
+    // Plain http is for a loopback development identity provider only, and only when the issuer says so.
+    const loopback = development === true && url.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname);
+    if ((url.protocol !== 'https:' && !loopback) || url.search || url.hash || url.username || url.password || issuer.endsWith('/')) throw new Error(`issuer ${issuer} must be an https URL without query, fragment or trailing slash`);
     if (typeof audience !== 'string' || !audience || !Array.isArray(jwks?.keys) || !jwks.keys.length) throw new Error(`issuer ${issuer} needs an audience and keys`);
     // What an issuer may vouch for is stated, never assumed: customers by default, staff only when listed,
     // and optionally only for some organizations.
     if (!Array.isArray(realms) || !realms.length || realms.some(r => !['customer', 'staff'].includes(r))) throw new Error(`issuer ${issuer} has unknown realms`);
     if (organizations !== null && (!Array.isArray(organizations) || organizations.some(o => !/^org_[0-9a-f]{16}$/.test(o)))) throw new Error(`issuer ${issuer} has a bad organization list`);
-    configured.set(issuer, { audience, realms: new Set(realms), organizations: organizations && new Set(organizations), keys: jwks.keys.map(jwk => ({ kid: jwk.kid, alg: algorithmOf(jwk), key: createPublicKey({ key: jwk, format: 'jwk' }) })) });
+    // Authentication context class values this issuer uses for a second factor (Keycloak's acr, by its level mapping).
+    if (!Array.isArray(mfaAcr) || mfaAcr.some(v => typeof v !== 'string' || !v)) throw new Error(`issuer ${issuer} has a bad mfaAcr list`);
+    configured.set(issuer, { audience, mfaAcr: new Set(mfaAcr), realms: new Set(realms), organizations: organizations && new Set(organizations), keys: keysOf(jwks) });
   }
   if (!configured.size) throw new Error('no issuer is configured');
 
@@ -86,7 +92,11 @@ export function createOidcBoundary({ issuers, now = Date.now }) {
 
     // Assurance is read from the issuer's authentication-method claim (RFC 8176).
     // Without one, assurance is missing, and the service denies by default.
-    const assurance = !Array.isArray(claims.amr) ? 'missing' : claims.amr.includes('mfa') ? 'mfa' : 'single';
+    // Keycloak does not emit amr by default; it states the level reached as acr, which the operator maps.
+    const amr = Array.isArray(claims.amr);
+    const assurance = amr && claims.amr.includes('mfa') ? 'mfa'
+      : typeof claims.acr === 'string' && issuer.mfaAcr.has(claims.acr) ? 'mfa'
+        : amr || typeof claims.acr === 'string' ? 'single' : 'missing';
     return { issuer: claims.iss, subject: claims.sub, assurance };
   }
   // Whether this issuer may vouch for someone in that realm and organization, by the operator's own configuration.
@@ -94,5 +104,20 @@ export function createOidcBoundary({ issuers, now = Date.now }) {
     const issuer = configured.get(issuerName);
     return !!issuer && issuer.realms.has(realm) && (realm === 'staff' || !issuer.organizations || issuer.organizations.has(organizationId));
   }
-  return { verifyIdToken, permits };
+  // The issuer a token names, for choosing whose keys to refresh. Nothing in the token is trusted by this.
+  function issuerOf(token) {
+    try {
+      const iss = json(String(token).split('.')[1] ?? '').iss;
+      return typeof iss === 'string' && configured.has(iss) ? iss : null;
+    } catch {
+      return null;
+    }
+  }
+  // The issuer's whole key set is replaced, as when it rotates; an empty or unusable set is refused and the old one stays.
+  function replaceKeys(issuerName, jwks) {
+    const issuer = configured.get(issuerName);
+    if (!issuer || !Array.isArray(jwks?.keys) || !jwks.keys.length) bad('no usable keys');
+    issuer.keys = keysOf(jwks);
+  }
+  return { verifyIdToken, permits, issuerOf, replaceKeys };
 }

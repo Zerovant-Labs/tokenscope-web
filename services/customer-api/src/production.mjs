@@ -20,7 +20,7 @@ const inside = (parent, child) => {
 };
 
 // A secret file must be a real file, owner-only, and away from every directory it protects.
-function secretFile(file, { apart = [], what }) {
+export function secretFile(file, { apart = [], what }) {
   if (typeof file !== 'string' || !isAbsolute(file)) refuse(`${what} must be an absolute path`);
   let info;
   try {
@@ -120,15 +120,15 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Seals, writes, reads back and opens what was written, and only then applies retention, so a
 // sink that lost or damaged the copy is noticed while the older backups still exist.
-export function shipBackup({ service, key, sink, at, keep, maxAgeMs }) {
+export async function shipBackup({ service, key, sink, at, keep, maxAgeMs }) {
   const sealed = service.backup(key);
   const name = `backup-${at}.bin`;
-  sink.put(name, sealed);
-  const back = sink.get(name);
+  await sink.put(name, sealed);
+  const back = await sink.get(name);
   if (sha256(back) !== sha256(sealed)) throw new RecoveryError('the sink returned different bytes from those written');
   openBackup(back, key);
-  const dropped = expired(sink.list(), at, keep, maxAgeMs);
-  for (const old of dropped) sink.remove(old);
+  const dropped = expired(await sink.list(), at, keep, maxAgeMs);
+  for (const old of dropped) await sink.remove(old);
   return { name, bytes: sealed.length, sha256: sha256(sealed), dropped };
 }
 
@@ -138,9 +138,9 @@ export function shipBackup({ service, key, sink, at, keep, maxAgeMs }) {
 // running from it, and compares what came back with what the backup holds. Returns a report;
 // ok is true only if every check holds. The scratch directory is always removed.
 export async function verifyRecovery({ sink, name, key, auditKeys, createService }) {
-  const chosen = name ?? sink.list().sort((a, b) => Number(a.slice(7, -4)) - Number(b.slice(7, -4))).at(-1);
+  const chosen = name ?? (await sink.list()).sort((a, b) => Number(a.slice(7, -4)) - Number(b.slice(7, -4))).at(-1);
   if (!chosen) return { ok: false, backup: null, checks: { found: false } };
-  const bytes = sink.get(chosen);
+  const bytes = await sink.get(chosen);
   const snapshot = openBackup(bytes, key);
   const dir = mkdtempSync(join(tmpdir(), 'recovery-check-'));
   const checks = { opens: true, chains_verify: false, records_match: false, files_match: false, accounts_quarantined: false };
@@ -171,6 +171,9 @@ export async function verifyRecovery({ sink, name, key, auditKeys, createService
 
 /* ---- Configuration -------------------------------------------------- */
 
+// Internal objectives, not a promise to any customer: lose at most one hour of changes, restore within four hours.
+export const RPO_MS = 3_600_000;
+export const RTO_MS = 4 * 3_600_000;
 const PERIODS = ['CUSTOMER_API_AUDIT_MAX_EVENTS', 'CUSTOMER_API_CLOSED_ENGAGEMENT_MS', 'CUSTOMER_API_ARTIFACT_MS', 'CUSTOMER_API_BACKUP_MS'];
 
 // Everything wrong with an environment, before anything starts. An empty list means it may start.
@@ -209,9 +212,42 @@ export function validateConfiguration(env) {
     if (set(name) && !/^[0-9a-f]{64}$/i.test(env[name])) problems.push(`${name} is 64 hexadecimal characters`);
   }
   if (set('CUSTOMER_API_BACKUP_SINK') && set('CUSTOMER_API_BACKUP_DIR')) problems.push('CUSTOMER_API_BACKUP_SINK and CUSTOMER_API_BACKUP_DIR are both set; choose one');
-  const backing = set('CUSTOMER_API_BACKUP_SINK') || set('CUSTOMER_API_BACKUP_DIR');
-  if (backing && !set('CUSTOMER_API_KEY_FILE') && !set('CUSTOMER_API_BACKUP_KEY')) problems.push('backups are on but there is no backup key');
-  if (!backing && set('CUSTOMER_API_BACKUP_KEY') && !set('CUSTOMER_API_KEY_FILE')) problems.push('CUSTOMER_API_BACKUP_KEY is set but no backup directory or sink is');
+  // A key service (OpenBao) is the other place keys can come from; it is checked as a whole.
+  const bao = set('CUSTOMER_API_OPENBAO_ADDR');
+  if (bao) {
+    for (const name of ['CUSTOMER_API_OPENBAO_TOKEN_FILE', 'CUSTOMER_API_OPENBAO_KV_PATH']) if (!set(name)) problems.push(`${name} is needed with CUSTOMER_API_OPENBAO_ADDR`);
+    if (set('CUSTOMER_API_KEY_FILE') || raw.length) problems.push('CUSTOMER_API_OPENBAO_ADDR is set, so CUSTOMER_API_KEY_FILE and the raw key variables must not be: there would be two sources of keys');
+    let url = null;
+    try { url = new URL(env.CUSTOMER_API_OPENBAO_ADDR); } catch { problems.push('CUSTOMER_API_OPENBAO_ADDR is not a URL'); }
+    const dev = env.CUSTOMER_API_KEYSERVICE_DEV === '1';
+    if (url && url.protocol !== 'https:' && !(dev && url.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname))) {
+      problems.push('CUSTOMER_API_OPENBAO_ADDR must be https (http only for a loopback address with CUSTOMER_API_KEYSERVICE_DEV=1)');
+    }
+    if (dev && profile === 'production') problems.push('production does not take CUSTOMER_API_KEYSERVICE_DEV');
+    absolute('CUSTOMER_API_OPENBAO_TOKEN_FILE');
+  } else if (['CUSTOMER_API_OPENBAO_TOKEN_FILE', 'CUSTOMER_API_OPENBAO_KV_PATH', 'CUSTOMER_API_OPENBAO_TRANSIT_KEY'].some(set)) {
+    problems.push('CUSTOMER_API_OPENBAO_ADDR is needed for the other CUSTOMER_API_OPENBAO_ variables');
+  }
+  // An object store is the other kind of off-host sink.
+  const s3 = set('CUSTOMER_API_BACKUP_S3_ENDPOINT');
+  if (s3) {
+    for (const name of ['CUSTOMER_API_BACKUP_S3_BUCKET', 'CUSTOMER_API_BACKUP_S3_CREDENTIALS']) if (!set(name)) problems.push(`${name} is needed with CUSTOMER_API_BACKUP_S3_ENDPOINT`);
+    if (set('CUSTOMER_API_BACKUP_SINK') || set('CUSTOMER_API_BACKUP_DIR')) problems.push('CUSTOMER_API_BACKUP_S3_ENDPOINT, CUSTOMER_API_BACKUP_SINK and CUSTOMER_API_BACKUP_DIR are alternatives; choose one');
+    absolute('CUSTOMER_API_BACKUP_S3_CREDENTIALS');
+    let url = null;
+    try { url = new URL(env.CUSTOMER_API_BACKUP_S3_ENDPOINT); } catch { problems.push('CUSTOMER_API_BACKUP_S3_ENDPOINT is not a URL'); }
+    const dev = env.CUSTOMER_API_BACKUP_S3_DEV === '1';
+    if (url && url.protocol !== 'https:' && !(dev && url.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname))) {
+      problems.push('CUSTOMER_API_BACKUP_S3_ENDPOINT must be https (http only for a loopback address with CUSTOMER_API_BACKUP_S3_DEV=1)');
+    }
+    if (dev && profile === 'production') problems.push('production does not take CUSTOMER_API_BACKUP_S3_DEV');
+  } else if (['CUSTOMER_API_BACKUP_S3_BUCKET', 'CUSTOMER_API_BACKUP_S3_CREDENTIALS', 'CUSTOMER_API_BACKUP_S3_PREFIX', 'CUSTOMER_API_BACKUP_S3_REGION'].some(set)) {
+    problems.push('CUSTOMER_API_BACKUP_S3_ENDPOINT is needed for the other CUSTOMER_API_BACKUP_S3_ variables');
+  }
+  const keyed = set('CUSTOMER_API_KEY_FILE') || bao;
+  const backing = set('CUSTOMER_API_BACKUP_SINK') || set('CUSTOMER_API_BACKUP_DIR') || s3;
+  if (backing && !keyed && !set('CUSTOMER_API_BACKUP_KEY')) problems.push('backups are on but there is no backup key');
+  if (!backing && set('CUSTOMER_API_BACKUP_KEY') && !keyed) problems.push('CUSTOMER_API_BACKUP_KEY is set but no backup directory or sink is');
   for (const [dir, name] of [[env.CUSTOMER_API_DATA_DIR, 'the audit anchor']]) {
     if (dir && set('CUSTOMER_API_AUDIT_ANCHOR') && isAbsolute(env.CUSTOMER_API_AUDIT_ANCHOR) && inside(dir, env.CUSTOMER_API_AUDIT_ANCHOR)) problems.push(`${name} must be outside the data directory`);
   }
@@ -220,8 +256,12 @@ export function validateConfiguration(env) {
   }
   if (profile === 'production') {
     const need = [['CUSTOMER_API_DATA_DIR', 'a data directory outside the source tree'], ['CUSTOMER_API_TLS_CERT', 'a TLS certificate'], ['CUSTOMER_API_TLS_KEY', 'a TLS key'],
-      ['CUSTOMER_API_KEY_FILE', 'a key file kept apart from the data'], ['CUSTOMER_API_BACKUP_SINK', 'an off-host backup sink'], ['CUSTOMER_API_AUDIT_ANCHOR', 'an audit anchor kept elsewhere']];
+      ['CUSTOMER_API_AUDIT_ANCHOR', 'an audit anchor kept elsewhere']];
     for (const [name, what] of need) if (!set(name)) problems.push(`production needs ${what}: ${name}`);
+    if (!keyed) problems.push('production needs a key file kept apart from the data (CUSTOMER_API_KEY_FILE) or a key service (CUSTOMER_API_OPENBAO_ADDR)');
+    if (!set('CUSTOMER_API_BACKUP_SINK') && !s3) problems.push('production needs an off-host backup sink: CUSTOMER_API_BACKUP_SINK or CUSTOMER_API_BACKUP_S3_ENDPOINT');
+    // The internal recovery point objective is one hour, so backups are taken at least that often.
+    if (set('CUSTOMER_API_BACKUP_MS') && Number(env.CUSTOMER_API_BACKUP_MS) > RPO_MS) problems.push(`CUSTOMER_API_BACKUP_MS above ${RPO_MS} would miss the one-hour recovery point objective`);
     if (raw.length) problems.push(`production takes keys from CUSTOMER_API_KEY_FILE, not ${raw.join(', ')}`);
     if (set('CUSTOMER_API_BACKUP_DIR')) problems.push('production ships backups to CUSTOMER_API_BACKUP_SINK, not a local CUSTOMER_API_BACKUP_DIR');
   }
