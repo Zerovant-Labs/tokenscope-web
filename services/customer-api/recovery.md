@@ -36,10 +36,11 @@ node src/server.mjs
 ```
 
 One backup is taken at start, then every `CUSTOMER_API_BACKUP_MS` (default one
-hour). The newest 24 are kept. No HTTP route takes, reads or restores a backup.
+hour). The newest 24 are kept, and none older than 2 days, so a slow schedule
+cannot keep deleted data for longer; the newest is always kept. No HTTP route takes, reads or restores a backup.
 
 **Deleted data stays in older backups** until they are removed: with the
-defaults, up to about a day. An engagement that expires 30 days after closure
+defaults, up to about a day (never more than 2 days). An engagement that expires 30 days after closure
 (O16, an internal default) can therefore remain in a backup for about a day more,
 so its worst-case age there is about 31 days. Restoring such a backup removes it
 again on the first run.
@@ -48,6 +49,9 @@ again on the first run.
 
 `createService({ dataDir, restore: { backup, key, survivingDataDir } })`, with
 `dataDir` empty.
+If the audit key is supplied (`audit: { key }`), the backup does not hold it and the
+same key must be passed again, or the restore is refused. The audit anchor, if any,
+is reset by a restore.
 
 1. The backup is authenticated. A damaged one is refused.
 2. With the old data directory, its audit chains are kept, including events newer

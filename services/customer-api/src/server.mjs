@@ -62,7 +62,7 @@ class HttpError extends Error {
 const stop = (status, message) => { throw new HttpError(status, message); };
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore,
+export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {},
   providerStatus = { source: 'not connected' } } = {}) {
   const periods = retentionPolicy(retention);
   const directory = dataDir ?? mkdtempSync(join(tmpdir(), 'customer-api-'));
@@ -78,11 +78,12 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   const restored = restore && openBackup(restore.backup, restore.key);
   let replay = null;
   if (restored) {
-    replay = restoreTrail(auditDir, restored.trail, restore.survivingDataDir && join(restore.survivingDataDir, 'audit'));
+    replay = restoreTrail(auditDir, restored.trail, restore.survivingDataDir && join(restore.survivingDataDir, 'audit'), auditOptions.key);
     if (!replay && !restore.acceptWithoutLedger) throw new RecoveryError('without the old ledger, later withdrawals are unknown');
   }
-  const trail = createAuditTrail({ dir: auditDir, now, newId });
-  const ledger = createLedger(auditDir);
+  // A restore is an explicit operator act, so it re-anchors the log it restored.
+  const trail = createAuditTrail({ dir: auditDir, now, newId, ...auditOptions, resetAnchor: !!restored });
+  const ledger = createLedger(auditDir, auditOptions.key);
   // What was deleted, by identifier and count only. It outlives the organization.
   const deletions = [];
   // Once an event cannot be written, nothing more is done: no unrecorded work.
@@ -536,7 +537,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     const saved = [...organizations.values()].map(({ record: organization, ...collections }) => ({ organization,
       records: Object.fromEntries(Object.entries(collections).filter(([name]) => name !== 'grant').map(([name, map]) => [name, [...map.values()]])) }));
     return sealBackup({ version: 1, taken_at: now(), organizations: saved, accounts: identity.snapshot(), deletions,
-      contents, trail: dumpTrail(auditDir) }, key);
+      contents, trail: dumpTrail(auditDir, auditOptions.key) }, key);
   }
 
   const emptyBucket = organization => {
@@ -831,6 +832,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const period = name => process.env[name] === undefined ? undefined : Number(process.env[name]);
   const service = createService({
     dataDir: process.env.CUSTOMER_API_DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url)),
+    audit: { key: process.env.CUSTOMER_API_AUDIT_KEY ? Buffer.from(process.env.CUSTOMER_API_AUDIT_KEY, 'hex') : undefined,
+      anchorFile: process.env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
   });
   const { CUSTOMER_API_BACKUP_DIR: backupDir, CUSTOMER_API_BACKUP_KEY: backupKey } = process.env;
