@@ -1,93 +1,209 @@
 // Sign-in, navigation and data for the workspace. The session token is held in
 // this module only: nothing is written to browser storage, so a reload signs out.
-import { element, engagementView, submissionForm } from './engagements.mjs';
+import { element, engagementView, submissionForm, when } from './engagements.mjs';
+import { ApiError, exclusive, guard, httpError, rememberFocus, retryable, transportError } from './kit.mjs';
 import { operationsView } from './readiness.mjs';
 import { settingsView } from './settings.mjs';
 
 const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'monitorevents', 'acknowledgments', 'preferences'];
 const $ = id => document.getElementById(id);
 let session = null;
+// Ends every request still in flight when the session ends.
+let controller = new AbortController();
 // The organization being viewed: a customer's own, or one a reviewer named.
 let organizationId = null;
 let selected = null;
 
-const announce = text => { $('status').textContent = text; };
-const base = () => `/organizations/${organizationId}`;
+// Two live regions: a polite one for results and an assertive one for what went wrong.
+// The text is cleared first so that a repeated message is announced again.
+const timers = {};
+function say(id, text) {
+  const node = $(id);
+  clearTimeout(timers[id]);
+  node.textContent = '';
+  if (text) timers[id] = setTimeout(() => { node.textContent = text; }, 30);
+}
+const announce = text => { say('alert', ''); say('status', text); };
+const fail = text => { say('status', ''); say('alert', text); };
+// A refusal or failure, unless the session ending has already said so.
+const report = (prefix, error) => { if (!error.silent) fail(`${prefix}${error.message}`); };
 
 async function api(method, path, body, raw) {
-  const headers = {};
-  if (session) headers.Authorization = `Bearer ${session.token}`;
-  if (body !== undefined) headers['Content-Type'] = raw ? 'application/octet-stream' : 'application/json';
-  const response = await fetch(`/v1${path}`, { method, headers, body: raw || body === undefined ? body : JSON.stringify(body) });
-  const data = response.status === 204 ? null : await response.json();
-  if (response.ok) return data;
-  if (response.status === 401 && session) signedOut('Your session has ended. Sign in again.');
-  throw new Error(data?.error ?? `request failed (${response.status})`);
+  const send = async () => {
+    const headers = {};
+    if (session) headers.Authorization = `Bearer ${session.token}`;
+    if (body !== undefined) headers['Content-Type'] = raw ? 'application/octet-stream' : 'application/json';
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(raw ? 60_000 : 20_000)]);
+    let response;
+    let data = null;
+    try {
+      response = await fetch(`/v1${path}`, { method, headers, signal, body: raw || body === undefined ? body : JSON.stringify(body) });
+      if (response.status !== 204) data = await response.json().catch(error => {
+        if (error?.name === 'AbortError' || error?.name === 'TimeoutError') throw error;
+        return null;
+      });
+    } catch (error) {
+      throw transportError(error, method);
+    }
+    if (response.ok) {
+      if (data === null && response.status !== 204) throw new ApiError('The service sent an answer this page cannot read.', { kind: 'server', outcomeUnknown: method !== 'GET' });
+      return data;
+    }
+    const error = httpError(response.status, data, !!session);
+    if (error.kind === 'session') {
+      signedOut(error.message);
+      error.silent = true;
+    }
+    throw error;
+  };
+  // One change at a time: a second click or a second tab of work cannot repeat it.
+  const leaving = method === 'DELETE' && path === '/session';
+  return method === 'GET' || leaving ? send() : exclusive(send);
 }
 
-function signedOut(message) {
+function signedOut(message, { problem = true } = {}) {
+  const had = !!session;
+  controller.abort(new DOMException('signed out', 'AbortError'));
+  controller = new AbortController();
   session = null;
   organizationId = null;
   selected = null;
+  retentions.clear();
   shown += 1;
+  opening += 1;
   $('workspace').hidden = true;
   $('signIn').hidden = false;
   for (const id of ['engagements', 'engagement', 'settings', 'operations', 'navigation']) $(id).replaceChildren();
-  announce(message);
+  document.title = 'TokenScope engagement workspace (synthetic data)';
+  (problem ? fail : announce)(message);
+  // Focus moves only if it was in the workspace that has just gone.
+  if (had) $('signInHeading').focus();
+}
+
+// What the service says about how long records are kept, once per organization.
+const retentions = new Map();
+async function retention() {
+  if (session.role === 'staff_reviewer') return null;
+  if (!retentions.has(organizationId)) {
+    try {
+      retentions.set(organizationId, (await api('GET', base())).retention ?? null);
+    } catch (error) {
+      if (error.kind === 'session') throw error;
+      return null;
+    }
+  }
+  return retentions.get(organizationId);
+}
+const base = () => `/organizations/${organizationId}`;
+
+// What a panel shows when it cannot load, or when a refresh failed and the old content stays.
+function failureBox(error, retry, stale) {
+  const box = element('div', null, stale ? { class: 'stale' } : {});
+  box.append(element('p', `${stale ? 'These details may be out of date: the latest refresh failed. ' : 'Could not load this. '}${error.message}`));
+  if (retry && retryable(error)) {
+    const button = element('button', 'Retry', { type: 'button' });
+    button.addEventListener('click', () => guard(button, retry));
+    box.append(button);
+  }
+  return box;
 }
 
 // A slow earlier selection must not replace a later one.
 let shown = 0;
-async function show(engagementId) {
+async function show(engagementId, { focus = false, quiet = false } = {}) {
   const mine = ++shown;
+  const container = $('engagement');
+  const sameView = container.dataset.engagement === engagementId && container.querySelector('h2');
   selected = engagementId;
-  const engagement = await api('GET', `${base()}/engagements/${engagementId}`);
-  const records = {};
-  for (const name of COLLECTIONS) {
+  container.setAttribute('aria-busy', 'true');
+  if (!sameView) container.replaceChildren(element('p', 'Loading the engagement…'));
+  const restore = rememberFocus(container);
+  try {
+    const engagement = await api('GET', `${base()}/engagements/${engagementId}`);
     // Reviewers do not read consent records; the service checks consent for them.
-    const hidden = ['consents', 'monitorevents', 'acknowledgments', 'preferences'].includes(name) && session.role === 'staff_reviewer';
-    records[name] = hidden ? [] : (await api('GET', `${base()}/${name}`)).items;
-  }
-  const members = session.role === 'owner' ? (await api('GET', `${base()}/memberships`)).items : [];
-  if (mine !== shown || !session) return;
-  // One change, then the engagement is read again.
-  const act = async ([method, path, body], done) => {
-    try {
-      await api(method, `${base()}/${path}`, body);
-      await show(engagement.id);
-      announce(done);
-    } catch (error) {
-      announce(`Not done: ${error.message}`);
-    }
-  };
-  const post = (path, body) => api('POST', `${base()}/${path}`, body);
-  const view = engagementView(engagement, records, Date.now(), { session, members, act, post, announce, refresh: () => show(engagement.id) });
-  const revisions = records.revisions.filter(r => r.engagement_id === engagement.id);
-  // The server decides; this only avoids offering what it would refuse.
-  if (['owner', 'member'].includes(session.role) && engagement.status === 'active' && revisions.length) {
-    view.append(submissionForm(engagement, revisions, async (record, bytes, problem) => {
-      if (problem) return announce(problem);
+    const skipped = name => ['consents', 'monitorevents', 'acknowledgments', 'preferences'].includes(name) && session.role === 'staff_reviewer';
+    const [lists, members, retained] = await Promise.all([
+      Promise.all(COLLECTIONS.map(async name => [name, skipped(name) ? [] : (await api('GET', `${base()}/${name}`)).items])),
+      session.role === 'owner' ? api('GET', `${base()}/memberships`).then(r => r.items) : [],
+      retention(),
+    ]);
+    if (mine !== shown || !session) return false;
+    const records = Object.fromEntries(lists);
+    // One change, then the engagement is read again.
+    const act = async ([method, path, body], done) => {
       try {
-        const evidence = await api('POST', `${base()}/evidence`, record);
-        await api('PUT', `${base()}/evidence/${evidence.id}/content`, bytes, true);
-        await show(engagement.id);
-        announce('Evidence submitted and its file stored.');
+        await api(method, `${base()}/${path}`, body);
       } catch (error) {
-        announce(`Not submitted: ${error.message}`);
+        return report('Not done: ', error);
       }
-    }));
+      if (await show(engagement.id, { quiet: true })) announce(done);
+      else fail(`${done} It was saved, but the page could not be refreshed. Use Refresh to see the current state.`);
+    };
+    const post = (path, body) => api('POST', `${base()}/${path}`, body);
+    const view = engagementView(engagement, records, Date.now(), { session, members, act, post, announce, fail, retention: retained,
+      refresh: () => show(engagement.id, { quiet: true }) });
+    const revisions = records.revisions.filter(r => r.engagement_id === engagement.id);
+    const refresh = element('button', 'Refresh', { type: 'button' });
+    refresh.addEventListener('click', () => guard(refresh, async () => { if (await show(engagement.id)) announce('Engagement refreshed.'); }));
+    const loaded = element('p', `Loaded ${when(Date.now())}. `);
+    loaded.append(refresh);
+    view.querySelector('h2').after(loaded);
+    // The server decides; this only avoids offering what it would refuse.
+    if (['owner', 'member'].includes(session.role) && engagement.status === 'active' && revisions.length) {
+      view.append(submissionForm(engagement, revisions, (record, bytes, problem) => submit(engagement, record, bytes, problem)));
+    }
+    container.dataset.engagement = engagement.id;
+    container.replaceChildren(view);
+    const heading = view.querySelector('h2');
+    heading.setAttribute('tabindex', '-1');
+    if (focus) heading.focus();
+    else restore();
+    return true;
+  } catch (error) {
+    if (mine !== shown || error.silent) return false;
+    const retry = () => show(engagementId);
+    if (sameView) {
+      container.querySelector('.stale')?.remove();
+      container.prepend(failureBox(error, retry, true));
+    } else {
+      container.replaceChildren(failureBox(error, retry, false));
+    }
+    if (!quiet) report('Not loaded: ', error);
+    return false;
+  } finally {
+    if (mine === shown) container.removeAttribute('aria-busy');
   }
-  $('engagement').replaceChildren(view);
+}
+
+// A record made but its file not stored is finished by storing the file, not by a second record.
+let stranded = null;
+async function submit(engagement, record, bytes, problem) {
+  if (problem) return fail(problem);
+  const resume = stranded?.engagementId === engagement.id && stranded.digest === record.artifact_sha256 ? stranded : null;
+  try {
+    const evidence = resume ?? await api('POST', `${base()}/evidence`, record);
+    stranded = { engagementId: engagement.id, digest: record.artifact_sha256, id: evidence.id };
+    await api('PUT', `${base()}/evidence/${evidence.id}/content`, bytes, true);
+    stranded = null;
+    announce(await show(engagement.id, { quiet: true }) ? 'Evidence submitted and its file stored.'
+      : 'Evidence submitted and its file stored. The page could not be refreshed; use Refresh.');
+  } catch (error) {
+    if (!stranded) return report('Not submitted: ', error);
+    const message = `The evidence record was made but its file was not stored: ${error.message} Choose the same file and submit again to finish the upload. No second record is made.`;
+    await show(engagement.id, { quiet: true });
+    if (!error.silent) fail(message);
+  }
 }
 
 async function listEngagements() {
   const engagements = (await api('GET', `${base()}/engagements`)).items;
+  retentions.delete(organizationId);
   $('engagements').replaceChildren(...engagements.map(engagement => {
     const button = element('button', `${engagement.title} (${engagement.status})`,
       { type: 'button', 'aria-pressed': String(engagement.id === selected) });
     button.addEventListener('click', () => {
       for (const other of $('engagements').querySelectorAll('button')) other.setAttribute('aria-pressed', String(other === button));
-      show(engagement.id).catch(error => announce(error.message));
+      show(engagement.id, { focus: true });
     });
     const item = element('li');
     item.append(button);
@@ -97,21 +213,73 @@ async function listEngagements() {
 }
 
 const PANELS = { engagementsPanel: 'Engagements', settings: 'Settings', operations: 'Operations' };
-async function open(panel) {
+const loading = new Map();
+// Builds a panel's content. The old content stays, marked out of date, if a refresh fails.
+async function loadInto(target, build) {
+  const mine = (loading.get(target) ?? 0) + 1;
+  loading.set(target, mine);
+  const restore = rememberFocus(target);
+  target.setAttribute('aria-busy', 'true');
+  const had = target.firstChild;
+  if (!had) target.append(element('p', 'Loading…'));
+  try {
+    const view = await build();
+    if (loading.get(target) !== mine || !session) return false;
+    target.replaceChildren(view);
+    restore();
+    return true;
+  } catch (error) {
+    if (loading.get(target) !== mine || error.silent || !session) return false;
+    const retry = () => loadInto(target, build);
+    if (had) {
+      target.querySelector(':scope > .stale')?.remove();
+      target.prepend(failureBox(error, retry, true));
+    } else target.replaceChildren(failureBox(error, retry, false));
+    fail(`Not loaded: ${error.message}`);
+    return false;
+  } finally {
+    if (loading.get(target) === mine) target.removeAttribute('aria-busy');
+  }
+}
+
+let opening = 0;
+async function open(panel, { focus = false } = {}) {
+  const mine = ++opening;
   for (const id of Object.keys(PANELS)) $(id).hidden = id !== panel;
-  for (const button of $('navigation').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.panel === panel));
+  for (const button of $('navigation').querySelectorAll('button')) {
+    if (button.dataset.panel === panel) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  document.title = `${PANELS[panel]} - TokenScope engagement workspace`;
+  let heading = $('engagementsHeading');
   if (panel === 'settings') {
-    const render = async () => $('settings').replaceChildren(await settingsView({ session, api, base: base(), announce, refresh: render, signedOut }));
+    const render = () => loadInto($('settings'), () => settingsView({ session, api, base: base(), announce, fail, report, retention, refresh: render, signedOut }));
     await render();
+    heading = $('settings').querySelector('h2');
   } else if (panel === 'operations') {
-    const render = async () => $('operations').replaceChildren(await operationsView({ api, announce, refresh: render }));
+    const render = () => loadInto($('operations'), () => operationsView({ api, announce, fail, report, refresh: render }));
     await render();
+    heading = $('operations').querySelector('h2');
   } else if (organizationId) {
-    const engagements = await listEngagements();
+    let engagements;
+    try {
+      engagements = await listEngagements();
+    } catch (error) {
+      if (mine !== opening) return;
+      selected = null;
+      $('engagements').replaceChildren();
+      $('engagement').replaceChildren(failureBox(error, () => open(panel), false));
+      return report('Not available: ', error);
+    }
+    if (mine !== opening) return;
     selected = engagements.some(e => e.id === selected) ? selected : null;
     if (selected) await show(selected);
-    else $('engagement').replaceChildren();
-    announce(engagements.length ? 'Choose an engagement.' : 'No engagement is available to you.');
+    else $('engagement').replaceChildren(element('p', engagements.length ? 'No engagement is chosen.' : 'No engagement is available to you.'));
+    if (mine === opening) announce(engagements.length ? 'Choose an engagement.' : 'No engagement is available to you.');
+  }
+  if (focus && mine === opening && heading) {
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
   }
 }
 
@@ -119,7 +287,7 @@ async function enter() {
   const panels = session.role === 'staff_admin' ? ['operations'] : session.role === 'staff_reviewer' ? ['engagementsPanel'] : ['engagementsPanel', 'settings'];
   $('navigation').replaceChildren(...panels.map(panel => {
     const button = element('button', PANELS[panel], { type: 'button', 'data-panel': panel });
-    button.addEventListener('click', () => open(panel).catch(error => announce(error.message)));
+    button.addEventListener('click', () => open(panel, { focus: true }));
     return button;
   }));
   organizationId = session.organization_id;
@@ -128,6 +296,7 @@ async function enter() {
   $('whoami').textContent = `Signed in with the ${session.role} role.`;
   $('signIn').hidden = true;
   $('workspace').hidden = false;
+  $('organization').focus();
   if (session.role === 'staff_reviewer') announce('Enter the organization you were assigned to.');
   await open(panels[0]);
 }
@@ -139,38 +308,45 @@ staffBox.addEventListener('change', () => {
   field.closest('label').hidden = staffBox.checked;
 });
 
-$('signIn').addEventListener('submit', async event => {
+$('signIn').addEventListener('submit', event => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { organization_id: organization, email, password, totp } = Object.fromEntries(new FormData(form));
-  const staff = staffBox.checked;
-  try {
-    const { token } = await api('POST', staff ? '/staff/sessions' : '/sessions',
-      { email, password, totp, ...(!staff && { organization_id: organization }) });
-    session = { token };
-    Object.assign(session, await api('GET', '/session'));
-    form.reset();
-    staffBox.dispatchEvent(new Event('change'));
-    await enter();
-  } catch (error) {
-    signedOut(`Not signed in: ${error.message}`);
-  }
+  guard(form, async () => {
+    const { organization_id: organization, email, password, totp } = Object.fromEntries(new FormData(form));
+    const staff = staffBox.checked;
+    try {
+      const { token } = await api('POST', staff ? '/staff/sessions' : '/sessions',
+        { email, password, totp, ...(!staff && { organization_id: organization }) });
+      session = { token };
+      Object.assign(session, await api('GET', '/session'));
+      form.reset();
+      staffBox.dispatchEvent(new Event('change'));
+      await enter();
+    } catch (error) {
+      if (!error.silent) signedOut(`Not signed in: ${error.message}`);
+    }
+  });
 });
 
-$('choose').addEventListener('submit', async event => {
+$('choose').addEventListener('submit', event => {
   event.preventDefault();
-  organizationId = event.currentTarget.elements.organization.value.trim();
-  selected = null;
-  try {
+  const form = event.currentTarget;
+  guard(form, async () => {
+    organizationId = form.elements.organization.value.trim();
+    selected = null;
+    $('engagement').replaceChildren();
     await open('engagementsPanel');
-  } catch (error) {
-    announce(`Not available: ${error.message}`);
-  }
+  });
 });
 
-$('signOut').addEventListener('click', async () => {
+$('signOut').addEventListener('click', event => guard(event.currentTarget, async () => {
   try {
     await api('DELETE', '/session');
-  } catch { /* the session is gone either way */ }
-  signedOut('Signed out.');
-});
+  } catch (error) {
+    // Not reaching the service means the session may still be open there: say so.
+    if (!['session', 'rejected'].includes(error.kind)) {
+      return signedOut(`${error.message} This page is signed out, but the session may stay open on the service until it expires.`);
+    }
+  }
+  signedOut('Signed out.', { problem: false });
+}));

@@ -2,6 +2,7 @@
 // and the few things an administrator may set up. It shows counts and
 // identifiers; no tenant's engagement, evidence or member is visible here.
 import { element, field, table, when } from './engagements.mjs';
+import { guard } from './kit.mjs';
 
 const size = bytes => bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / 1024 / 1024).toFixed(2)} MiB`;
 
@@ -12,12 +13,12 @@ function form(title, button, fields, run) {
   node.append(element('button', button));
   node.addEventListener('submit', event => {
     event.preventDefault();
-    run(inputs.map(input => input.value.trim()));
+    guard(node, () => run(inputs.map(input => input.value.trim())));
   });
   return node;
 }
 
-export async function operationsView({ api, announce, refresh }) {
+export async function operationsView({ api, announce, report, fail, refresh }) {
   const status = await api('GET', '/operations');
   const audit = await api('GET', '/audit');
   const deletions = (await api('GET', '/deletions')).items;
@@ -54,13 +55,14 @@ export async function operationsView({ api, announce, refresh }) {
     deletions.map(d => [when(d.created_at), d.scope, d.organization_id]), 'Nothing has been deleted.'));
 
   const attempt = async (run, done) => {
+    let made;
     try {
-      const made = await run();
-      await refresh();
-      announce(done(made));
+      made = await run();
     } catch (error) {
-      announce(`Not done: ${error.message}`);
+      return report('Not done: ', error);
     }
+    if (await refresh()) announce(done(made));
+    else fail(`${done(made)} It was saved, but the page could not be refreshed. Use Retry to see the current state.`);
   };
   view.append(element('h2', 'Administration'));
   view.append(form('Create an organization', 'Create organization', [['Organization name', { maxlength: '200' }]],

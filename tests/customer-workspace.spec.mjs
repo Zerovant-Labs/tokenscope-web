@@ -91,7 +91,7 @@ test.beforeAll(async () => {
   await call('PATCH', `${base}/engagements/${reviewed.id}`, token, { status: 'closed' });
 
   // Separate accounts for the management tests, since a code signs in once.
-  for (const [role, key] of [['owner', 'manager'], ['member', 'fixer'], ['owner', 'auditor']]) {
+  for (const [role, key] of [['owner', 'manager'], ['member', 'fixer'], ['owner', 'auditor'], ['owner', 'access'], ['member', 'flaky'], ['member', 'uploader'], ['owner', 'lifecycle']]) {
     await call('POST', `${base}/memberships`, token, { email: `${key}@tenant.test`, role });
     users[key] = await enroll(outbox.at(-1));
   }
@@ -177,7 +177,7 @@ test('a viewer reads but is offered no submission, and a wrong code is refused',
   await page.getByLabel('Password').fill('not-the-password-here');
   await page.getByLabel('One-time code').fill('000000');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('status')).toHaveText('Not signed in: authentication failed');
+  await expect(page.locator('#alert')).toHaveText('Not signed in: authentication failed');
 });
 
 test('a reviewed engagement shows the review, its retest status and withdrawn consent', async ({ page }) => {
@@ -235,6 +235,256 @@ test('a finding goes through a failed retest, a new fix and a passed retest', as
   await expect(finding.getByRole('region', { name: 'History' }).getByRole('row')).toHaveCount(6);
 });
 
+// WCAG 2.2 AA, as far as a script can check it: names, structure, target size and contrast.
+// This is not a screen-reader pass; none has been done.
+async function structure(page) {
+  const problems = await page.evaluate(() => {
+    const out = [];
+    const shown = n => !n.closest('[hidden]') && n.getClientRects().length > 0;
+    const nameOf = n => (n.getAttribute('aria-label') || n.labels?.[0]?.textContent || n.textContent || '').trim();
+    const controls = [...document.querySelectorAll('input:not([type=hidden]), select, textarea, button, a[href]')].filter(shown);
+    for (const n of controls) {
+      if (!nameOf(n)) out.push(`no name: ${n.outerHTML.slice(0, 60)}`);
+      const box = n.getBoundingClientRect();
+      // 2.5.8: a target is at least 24 by 24 CSS pixels.
+      if (box.width < 24 || box.height < 24) out.push(`small target ${Math.round(box.width)}x${Math.round(box.height)}: ${nameOf(n).slice(0, 30)}`);
+    }
+    const ids = [...document.querySelectorAll('[id]')].map(n => n.id);
+    for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) out.push(`duplicate id ${id}`);
+    if ([...document.querySelectorAll('[tabindex]')].some(n => Number(n.getAttribute('tabindex')) > 0)) out.push('positive tabindex');
+    if (document.querySelectorAll('main').length !== 1) out.push('one main landmark is required');
+    const headings = [...document.querySelectorAll('h1, h2, h3, h4')].filter(shown);
+    if (headings.filter(h => h.tagName === 'H1').length !== 1) out.push('one h1 is required');
+    let level = 0;
+    for (const h of headings) {
+      const next = Number(h.tagName[1]);
+      if (!h.textContent.trim()) out.push('empty heading');
+      if (next > level + 1 && level) out.push(`heading jumps from h${level} to ${h.tagName}: ${h.textContent.slice(0, 30)}`);
+      level = next;
+    }
+    for (const t of [...document.querySelectorAll('table')].filter(shown)) {
+      const label = t.getAttribute('aria-labelledby') && document.getElementById(t.getAttribute('aria-labelledby'));
+      if (!label?.textContent.trim()) out.push('table without a name');
+      if (!t.querySelector('thead th')) out.push('table without column headers');
+      for (const th of t.querySelectorAll('th')) if (!th.textContent.trim() || !th.getAttribute('scope')) out.push('header cell without text or scope');
+    }
+    for (const r of [...document.querySelectorAll('[role=region]')].filter(shown)) {
+      if (!r.getAttribute('aria-label') || r.getAttribute('tabindex') !== '0') out.push('scroll region not named and focusable');
+    }
+    const channel = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    const parse = c => c.match(/[\d.]+/g).map(Number);
+    const lum = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const background = n => {
+      for (let node = n; node; node = node.parentElement) {
+        const c = parse(getComputedStyle(node).backgroundColor);
+        if (c.length < 4 || c[3] > 0.99) return c.slice(0, 3);
+      }
+      return [255, 255, 255];
+    };
+    const page = background(document.body);
+    for (const n of document.querySelectorAll('body *')) {
+      if (!shown(n) || n.closest('.skip')) continue;
+      const direct = [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim());
+      const style = getComputedStyle(n);
+      if (direct && ratio(parse(style.color), background(n)) < 4.5) out.push(`text contrast ${n.tagName} ${n.textContent.slice(0, 30)}`);
+      // 1.4.11: the edge of a field or button is at least 3:1 against what is behind it.
+      if (['INPUT', 'SELECT', 'BUTTON'].includes(n.tagName) && n.type !== 'checkbox' && ratio(parse(style.borderTopColor), page) < 3) out.push(`border contrast ${nameOf(n).slice(0, 30)}`);
+    }
+    return out;
+  });
+  expect(problems).toEqual([]);
+}
+
+test('the workspace works from the keyboard, moves focus on purpose and passes the structural checks', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(`${origin}/app/`);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main')).toBeFocused();
+  await structure(page);
+  // A wrong code is announced assertively and focus stays where the person is.
+  await page.getByLabel('Organization ID', { exact: true }).fill(organization);
+  await page.getByLabel('Email').fill(users.access.email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel('One-time code').fill('000000');
+  await page.getByLabel('One-time code').press('Enter');
+  await expect(page.locator('#alert')).toHaveText('Not signed in: authentication failed');
+  await expect(page.getByLabel('One-time code')).toBeFocused();
+  await page.getByLabel('One-time code').fill(code(users.access.secret, 1));
+  await page.getByLabel('One-time code').press('Enter');
+  await expect(page.locator('#organization')).toBeFocused();
+  await expect(page.locator('#alert')).toBeEmpty();
+
+  await page.getByRole('button', { name: 'Empty synthetic (active)' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#engagement h2')).toBeFocused();
+  await expect(page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Engagements' })).toHaveAttribute('aria-current', 'page');
+  await structure(page);
+  await page.getByRole('button', { name: `${LONG_TITLE} (active)` }).press('Enter');
+  await expect(page.locator('#engagement')).toContainText('synthetic-r1');
+  await structure(page);
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).press('Enter');
+  await expect(page.locator('#settings h2').first()).toBeFocused();
+  await expect(page).toHaveTitle(/^Settings/);
+  await structure(page);
+
+  // A dialog traps focus, names itself, closes on Escape and gives focus back.
+  const close = page.getByRole('button', { name: 'Close Empty synthetic' });
+  await close.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Close “Empty synthetic”?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(dialog).toContainText('retention clock');
+  await structure(page);
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press('Tab');
+    // The page behind a modal dialog is inert: focus is in the dialog or has left the page.
+    expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement.closest('dialog'))).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(close).toBeFocused();
+  // Nothing was closed by cancelling.
+  await expect(page.getByRole('button', { name: 'Close Empty synthetic' })).toBeVisible();
+});
+
+test('interruption, refusal, repetition and stale data are each said plainly', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await signInAs(page, 'flaky');
+  await page.getByRole('button', { name: `${LONG_TITLE} (active)` }).click();
+  const view = page.locator('#engagement');
+  await expect(view).toContainText('synthetic-r1');
+  const alert = page.locator('#alert');
+  const status = page.getByRole('status');
+
+  // A change that never got an answer is not reported as done, nor as not done.
+  const settings = /\/v1\/organizations\/[^/]+\/preferences$/;
+  await page.route(settings, route => route.abort());
+  await page.getByLabel('A tracked value changed').check();
+  await page.getByRole('button', { name: 'Save notice settings' }).click();
+  await expect(alert).toContainText('may or may not have been saved');
+  await expect(status).toBeEmpty();
+  await page.unroute(settings);
+
+  // A refusal says so and offers no retry that could not help.
+  await page.route(settings, route => route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"not permitted"}' }));
+  await page.getByRole('button', { name: 'Save notice settings' }).click();
+  await expect(alert).toHaveText('Not done: You do not have permission to do this.');
+  await page.unroute(settings);
+
+  // Pressing twice sends one request.
+  let sent = 0;
+  await page.route(settings, async route => { if (route.request().method() !== 'GET') sent += 1; await new Promise(resolve => setTimeout(resolve, 400)); await route.continue(); });
+  await page.getByRole('button', { name: 'Save notice settings' }).dblclick();
+  await expect(status).toHaveText('Notice settings saved.');
+  expect(sent).toBe(1);
+  await page.unroute(settings);
+
+  // A refresh that fails keeps what was shown and marks it out of date.
+  const reviews = /\/v1\/organizations\/[^/]+\/reviews$/;
+  await page.route(reviews, route => route.abort());
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(view.locator('.stale')).toContainText('may be out of date');
+  await expect(view).toContainText('synthetic-r1');
+  await page.unroute(reviews);
+  await view.getByRole('button', { name: 'Retry' }).click();
+  await expect(view.locator('.stale')).toHaveCount(0);
+
+  // An engagement that cannot be loaded says why, and Retry loads it once the service answers.
+  const evidence = /\/v1\/organizations\/[^/]+\/evidence$/;
+  await page.route(evidence, route => route.abort());
+  await page.getByRole('button', { name: 'Empty synthetic (active)' }).click();
+  await expect(view).toContainText('Could not load this. The service could not be reached');
+  await expect(view).not.toContainText('Authorized scope');
+  await page.unroute(evidence);
+  await view.getByRole('button', { name: 'Retry' }).click();
+  await expect(view.getByRole('heading', { name: 'Empty synthetic' })).toBeVisible();
+
+  // Permission denied on a read has no Retry.
+  await page.route(reviews, route => route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"not permitted"}' }));
+  await page.getByRole('button', { name: `${LONG_TITLE} (active)` }).click();
+  await expect(view).toContainText('You do not have permission to do this');
+  await expect(view.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await page.unroute(reviews);
+});
+
+test('an upload that stops after its record was made is finished, not duplicated', async ({ page }) => {
+  await signInAs(page, 'uploader');
+  await page.getByRole('button', { name: `${LONG_TITLE} (active)` }).click();
+  const view = page.locator('#engagement');
+  await expect(view).toContainText('synthetic-r1');
+  const rows = () => view.getByRole('region', { name: 'Evidence submissions' }).locator('tbody tr').count();
+  const before = await rows();
+  const file = { name: 'retry.json', mimeType: 'application/json', buffer: Buffer.from('{"synthetic":"retry"}') };
+  const content = /\/evidence\/[^/]+\/content$/;
+  await page.route(content, route => route.abort());
+  await page.getByLabel('File').setInputFiles(file);
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+  await expect(page.locator('#alert')).toContainText('record was made but its file was not stored');
+  await expect(page.getByRole('status')).toBeEmpty();
+  await expect.poll(rows).toBe(before + 1);
+  await page.unroute(content);
+  await page.getByLabel('File').setInputFiles(file);
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+  await expect(page.getByRole('status')).toHaveText('Evidence submitted and its file stored.');
+  expect(await rows()).toBe(before + 1);
+});
+
+test('retention, deletion, remediation timing, export and activity are shown to the customer and nothing internal is', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await signInAs(page, 'lifecycle');
+  const view = page.locator('#engagement');
+  await page.getByRole('button', { name: 'Empty synthetic (active)' }).click();
+  await expect(view.getByRole('region', { name: 'Retention' })).toContainText('No deletion is scheduled while the engagement is active. Once it is closed, it is deleted 30 days later.');
+  await page.getByRole('button', { name: 'Reviewed synthetic (closed)' }).click();
+  await expect(view.getByRole('region', { name: 'Retention' })).toContainText('Scheduled for deletion on or shortly after');
+  await expect(view.getByRole('region', { name: 'Retention' })).toContainText('A period for real data has not been decided');
+  const evidence = view.getByRole('region', { name: 'Evidence submissions' });
+  await expect(evidence).toContainText('synthetic-r2');
+  await expect(evidence).toContainText('Reviewed');
+  const finding = view.getByRole('region', { name: 'Finding: synthetic finding' });
+  await expect(finding).toContainText('after the review');
+  await expect(finding.getByRole('region', { name: 'History' })).toContainText('First entry');
+  await expect(view).toContainText('Loaded ');
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.locator('#settings');
+  const data = settings.getByRole('region', { name: 'Engagement data' });
+  await expect(data.getByRole('row', { name: /Reviewed synthetic/ })).toContainText(/UTC.*UTC/);
+  await expect(data.getByRole('row', { name: /Empty synthetic/ })).toContainText('Not scheduled while open');
+  await expect(settings.locator('#exportStatus')).toHaveText('No export has been made in this visit.');
+  const download = page.waitForEvent('download');
+  await settings.getByRole('button', { name: 'Export organization data' }).click();
+  await download;
+  await expect(settings.locator('#exportStatus')).toContainText(/^Export saved to your device at .* UTC: \d+ records and \d+ stored files?\.$/);
+  await expect(page.getByRole('status')).toContainText('Export saved to your device');
+
+  // Deleting says what goes and what stays, and cancelling deletes nothing.
+  await data.getByRole('button', { name: 'Delete Reviewed synthetic' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete “Reviewed synthetic”?' });
+  await expect(dialog).toContainText('cannot be undone');
+  await expect(dialog).toContainText('Scheduled for deletion');
+  await expect(dialog).toContainText('Backups taken earlier keep a copy');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(data.getByRole('button', { name: 'Delete Reviewed synthetic' })).toBeFocused();
+
+  const activity = settings.getByRole('region', { name: 'Recent activity' });
+  await expect(activity).toContainText('Listed');
+  await settings.getByLabel('Show activity').selectOption('changes');
+  await expect(activity).toContainText('Created');
+  await expect(activity).not.toContainText('Listed');
+  await expect(settings).toContainText(/Showing the latest \d+ of \d+ matching events/);
+  await settings.getByLabel('Show activity').selectOption('refused');
+  await expect(settings).toContainText(/Showing the latest \d+ of \d+ matching events/);
+  for (const internal of ['audit_head', 'Audit key', 'Service readiness', 'Capacity and quotas', '@staff.test', 'Alerting', 'Incident indicators']) {
+    await expect(page.locator('body')).not.toContainText(internal);
+  }
+});
+
 test('an owner manages sessions, members and the organization’s data', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await signInAs(page, 'manager');
@@ -248,19 +498,20 @@ test('an owner manages sessions, members and the organization’s data', async (
   await settings.getByLabel('Email of the new member').fill('joiner@tenant.test');
   await settings.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Invitation recorded.');
-  page.on('dialog', dialog => dialog.accept());
   await settings.getByRole('button', { name: 'Revoke joiner@tenant.test' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Membership revoked.');
 
   const download = page.waitForEvent('download');
   await settings.getByRole('button', { name: 'Export organization data' }).click();
   expect((await download).suggestedFilename()).toBe(`organization-export-${organization}.json`);
   await settings.getByRole('button', { name: 'Delete Reviewed synthetic' }).click();
-  await expect(page.getByRole('status')).toHaveText('Engagement deleted.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(page.getByRole('status')).toHaveText('Engagement deleted. The activity log keeps a record of it.');
   await expect(settings.getByRole('button', { name: 'Delete Reviewed synthetic' })).toHaveCount(0);
   await settings.getByLabel('Type the organization ID to confirm').fill(organization);
   await settings.getByRole('button', { name: 'Delete organization' }).click();
-  await expect(page.getByRole('status')).toHaveText('Not deleted: close every engagement first');
+  await expect(page.locator('#alert')).toHaveText('Not deleted: close every engagement first');
   await fits(page);
 });
 
@@ -356,14 +607,15 @@ test('an owner sees the audit trail, a revoked member is cut off mid-session, an
   const activity = settings.locator('section', { has: page.getByRole('heading', { name: 'Recent activity' }) });
   await expect(activity).toContainText('Allowed');
   await expect(activity).not.toContainText('@');
-  page.on('dialog', dialog => dialog.accept());
   await settings.getByRole('button', { name: 'Revoke revoked-ui@tenant.test' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Membership revoked.');
-  await expect(activity).toContainText('update');
+  await expect(activity).toContainText('Updated');
 
   // The revoked member's next action ends their session rather than showing stale data.
   await memberPage.getByRole('button', { name: 'Empty synthetic (active)' }).click();
-  await expect(memberPage.getByRole('status')).toHaveText('authentication required');
+  await expect(memberPage.locator('#alert')).toHaveText('Your session has ended. Sign in again.');
+  await expect(memberPage.locator('#signInHeading')).toBeFocused();
   await expect(memberPage.locator('#engagement')).not.toContainText('Empty synthetic');
   await memberPage.close();
 });

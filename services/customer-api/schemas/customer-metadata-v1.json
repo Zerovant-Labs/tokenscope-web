@@ -24,6 +24,30 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "retention": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "closed_engagement_ms",
+            "artifact_ms"
+          ],
+          "properties": {
+            "closed_engagement_ms": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "artifact_ms": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            }
+          }
         }
       }
     },

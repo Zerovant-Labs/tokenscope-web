@@ -1,6 +1,7 @@
 // WEB18: each reviewed finding with its disposition, severity, fix, evidence,
 // retest decisions and history. The service decides who may change what; the
 // forms only avoid offering what it would refuse.
+import { guard, elapsed } from './kit.mjs';
 import { element, field, newest, retestStatus, select, table, when } from './engagements.mjs';
 
 const DISPOSITIONS = [['confirmed', 'Confirmed'], ['not_reproduced', 'Not reproduced'], ['needs_information', 'Needs information']];
@@ -14,7 +15,7 @@ function form(title, button, submit) {
   node.append(element('button', button));
   node.addEventListener('submit', event => {
     event.preventDefault();
-    submit();
+    guard(node, async () => submit());
   });
   return { node, fields };
 }
@@ -39,14 +40,17 @@ export function remediationSection(engagement, mine, context) {
     const retests = mine('retests').filter(r => r.remediation_id === fix?.id);
     block.append(table('Disposition', ['Item', 'Recorded'], [
       ['Disposition', review.disposition],
+      ['Reviewed', when(review.created_at)],
       ['Severity', review.severity ?? 'Not rated'],
       ['Severity rationale', review.severity_rationale ?? 'None recorded'],
       ['Status', retestStatus(fix, retests)],
-      ...(fix ? [['Assignee', name(fix.assignee_id)], ['Remediation evidence', evidenceLabel(fix.evidence_id)], ['Fix note', fix.note]] : []),
+      ...(fix ? [['Fix recorded', `${when(fix.created_at)} (${elapsed(fix.created_at - review.created_at)} after the review)`],
+        ['Last change', `${when(fix.history.at(-1)?.at ?? fix.created_at)} (${elapsed(Date.now() - (fix.history.at(-1)?.at ?? fix.created_at))} ago)`],
+        ['Assignee', name(fix.assignee_id)], ['Remediation evidence', evidenceLabel(fix.evidence_id)], ['Fix note', fix.note]] : []),
     ], ''));
     if (fix) {
-      block.append(table('History', ['When', 'By', 'Status', 'Assignee', 'Evidence'],
-        fix.history.map(h => [when(h.at), name(h.actor_id), h.status, name(h.assignee_id), evidenceLabel(h.evidence_id)]), 'No history.'));
+      block.append(table('History', ['When', 'After previous', 'By', 'Status', 'Assignee', 'Evidence'],
+        fix.history.map((h, i) => [when(h.at), i ? elapsed(h.at - fix.history[i - 1].at) : 'First entry', name(h.actor_id), h.status, name(h.assignee_id), evidenceLabel(h.evidence_id)]), 'No history.'));
       block.append(table('Retest decisions', ['When', 'By', 'Decision', 'Rationale', 'Evidence'],
         retests.map(r => [when(r.created_at), name(r.reviewer_id), r.decision, r.rationale, evidenceLabel(r.evidence_id)]), 'No retest has been decided.'));
     }

@@ -107,3 +107,15 @@ test('a configured period replaces the default, and an open engagement never exp
   await w.signIn(a.owner);
   assert.equal((await export_(a.owner)).records.engagement.length, 0);
 });
+
+test('a customer reads the retention periods that apply to them, and nothing else of the policy', async () => {
+  const { w, a, b } = await setup({ retention: { closedEngagementMs: 5 * 86_400_000 } });
+  const own = await w.ok('GET', a.base, a.owner.token);
+  assert.deepEqual(own.retention, { closed_engagement_ms: 5 * 86_400_000, artifact_ms: null });
+  assert.equal(own.id, a.id);
+  const viewer = await w.ok('GET', a.base, a.viewer?.token ?? a.owner.token);
+  assert.deepEqual(Object.keys(viewer.retention).sort(), ['artifact_ms', 'closed_engagement_ms']);
+  // Another organization's owner does not read this one.
+  const [status] = await w.call('GET', a.base, b.owner.token);
+  assert.ok(status >= 400);
+});

@@ -59,7 +59,7 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | `GET /app/` | The engagement workspace, without sign-in; its data needs one |
 | `POST /v1/recoveries` | Replace a lost second factor with a recovery code |
 | `POST /v1/organizations` | Staff administrator creates an organization |
-| `GET /v1/organizations/{org}` | The organization |
+| `GET /v1/organizations/{org}` | The organization, with `retention`: the closed-engagement and stored-file periods in milliseconds, each `null` when none applies. Nothing else of the retention or audit policy is returned to customers |
 | `GET`, `POST /v1/organizations/{org}/{collection}` | List or create |
 | `GET`, `PATCH /v1/organizations/{org}/{collection}/{id}` | Read or change one record |
 | `PUT /v1/organizations/{org}/engagements/{id}/reviewers` | Assign reviewers |

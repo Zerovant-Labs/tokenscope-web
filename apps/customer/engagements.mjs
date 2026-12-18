@@ -1,6 +1,7 @@
 // WEB16: one engagement's scope, consent, inventory, submissions, review and
 // retest status. Every value is rendered as text.
 import { monitoringSection } from './monitoring.mjs';
+import { guard, retentionLines } from './kit.mjs';
 import { remediationSection } from './remediation.mjs';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -42,24 +43,28 @@ export function select(options, chosen) {
   return node;
 }
 
+let tables = 0;
 export function table(title, heads, rows, empty) {
   const section = element('section');
-  section.append(element('h3', title));
+  const id = `table${tables += 1}`;
+  section.append(element('h3', title, { id }));
   if (!rows.length) {
     section.append(element('p', empty));
     return section;
   }
-  const grid = element('table');
+  const grid = element('table', null, { 'aria-labelledby': id });
+  // A two-column list of facts reads by its first column.
+  const facts = heads[0] === 'Item';
   const head = grid.createTHead().insertRow();
   for (const name of heads) head.append(element('th', name, { scope: 'col' }));
   const body = grid.createTBody();
   for (const row of rows) {
     const line = body.insertRow();
     // A cell is text, or a control built by this application.
-    for (const value of row) {
+    row.forEach((value, index) => {
       if (value instanceof Node) line.insertCell().append(value);
-      else line.append(element('td', value));
-    }
+      else line.append(facts && index === 0 ? element('th', value, { scope: 'row' }) : element('td', value));
+    });
   }
   const scroll = element('div', null, { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': title });
   scroll.append(grid);
@@ -85,14 +90,22 @@ export function engagementView(engagement, records, now, context) {
       .map(([purpose, label]) => [label, consentStatus(newest(mine('consents'), c => c.purpose === purpose), now)]), ''));
   view.append(table('Revision inventory', ['Source revision', 'Program ELF SHA-256', 'Recorded'],
     mine('revisions').map(r => [r.source_revision, r.elf_sha256, when(r.created_at)]), 'No revision is recorded.'));
-  view.append(table('Evidence submissions', ['Kind', 'Artifact SHA-256', 'Bytes', 'Submitted'],
-    mine('evidence').map(e => [e.kind, e.artifact_sha256, e.size_bytes, when(e.created_at)]), 'No evidence has been submitted.'));
+  view.append(table('Evidence submissions', ['Kind', 'Artifact SHA-256', 'Bytes', 'Submitted', 'Revision', 'Review'],
+    [...mine('evidence')].sort((a, b) => b.created_at - a.created_at).map(e => {
+      const review = newest(mine('reviews'), r => r.evidence_id === e.id);
+      return [e.kind, e.artifact_sha256, e.size_bytes, when(e.created_at), mine('revisions').find(r => r.id === e.revision_id)?.source_revision ?? 'Unavailable',
+        review ? `Reviewed ${when(review.created_at)}: ${review.disposition}` : 'No review recorded'];
+    }), 'No evidence has been submitted.'));
   view.append(table('Report review', ['Evidence SHA-256', 'Disposition', 'Note', 'Retest status'],
     mine('reviews').map(review => [
       mine('evidence').find(e => e.id === review.evidence_id)?.artifact_sha256 ?? 'Unavailable',
       review.disposition, review.note,
       retestStatus(newest(mine('remediations'), r => r.review_id === review.id), mine('retests')),
     ]), 'No review is recorded. That does not show the evidence was accepted.'));
+  const keeping = element('section', null, { 'aria-label': 'Retention' });
+  keeping.append(element('h3', 'Retention and deletion'));
+  for (const line of retentionLines(engagement, context.retention, now, when)) keeping.append(element('p', line));
+  view.append(keeping);
   view.append(remediationSection(engagement, mine, context));
   view.append(monitoringSection(engagement, mine, context));
   return view;
@@ -111,12 +124,14 @@ export function submissionForm(engagement, revisions, submit) {
   form.append(element('button', 'Submit evidence'));
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    const chosen = file.files[0];
-    if (!chosen) return;
-    if (!chosen.size || chosen.size > MAX_FILE_BYTES) return submit(null, null, 'The file must be between 1 byte and 5 MiB.');
-    const bytes = await chosen.arrayBuffer();
-    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
-    await submit({ engagement_id: engagement.id, revision_id: revision.value, kind: kind.value, artifact_sha256: digest, size_bytes: chosen.size }, bytes);
+    guard(form, async () => {
+      const chosen = file.files[0];
+      if (!chosen) return;
+      if (!chosen.size || chosen.size > MAX_FILE_BYTES) return submit(null, null, 'The file must be between 1 byte and 5 MiB.');
+      const bytes = await chosen.arrayBuffer();
+      const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+      await submit({ engagement_id: engagement.id, revision_id: revision.value, kind: kind.value, artifact_sha256: digest, size_bytes: chosen.size }, bytes);
+    });
   });
   return form;
 }
