@@ -133,3 +133,22 @@ against a real store (addressing, conditional writes, clock skew, large objects)
 those files readable again; a key that will not unwrap stops the start. Request shapes follow the OpenBao API
 documentation. Exercised only against an **in-process fake** (`tests/fakes/openbao.mjs`); **no OpenBao
 instance was run**. Records are still in memory, so this restores readable files, not records.
+
+## What a restart loses, and recovering from the sink
+
+**Today, a plain restart loses every record, account and session** (they are in memory). The audit trail and the
+encrypted files stay on disk, and with a key service the files' wrapped keys do too, but nothing names them.
+Persisting records continuously (a write on every change, with crash consistency) is not implemented: it would change every
+write path, and the internal one-hour recovery point is met by the hourly backups instead.
+
+What does exist is recovery of **records, accounts, files and the audit trail together** from a backup, tested in
+`tests/restore.test.mjs` and, from an off-host sink with a key service, in `tests/recover-from-sink.test.mjs`.
+`CUSTOMER_API_RECOVER=latest` starts the service from the newest backup in the sink into an **empty** data directory:
+
+- with `CUSTOMER_API_SURVIVING_DATA_DIR` (the old directory), the withdrawals made after the backup are replayed
+  (a deleted file, a revoked membership, a withdrawn consent stay gone) and accounts keep their credentials;
+- without it, the operator must say `CUSTOMER_API_RECOVER_WITHOUT_LEDGER=1`, and every account then waits for an operator to reauthorize it;
+- a backup that does not open, whose audit trail does not verify, or whose files' keys cannot be wrapped under the key
+  service never reaches a running service; each restored file's key is wrapped before start, so the next restart can read it.
+
+Exercised against a fake object store and a fake OpenBao only. Not exercised: a real sink, a real key service, a cold start on another host.
