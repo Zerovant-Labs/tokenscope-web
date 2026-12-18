@@ -180,9 +180,24 @@ matching no account or session, are counted and written once a minute.
   outside any. Every event carries an HMAC-SHA-256 over itself and the MAC before
   it, and a head file names the last. Editing, removing, reordering or truncating
   events fails verification, which every audit read reports.
-- **No silent loss.** The service never drops or rewrites events. If one cannot
-  be written it answers `503` to everything after; the operation then in flight
-  may already have taken effect.
+- **No silent loss.** The service never rewrites events and drops one only by the
+  bounded-growth rule below. If one cannot be written it answers `503` to everything
+  after; the operation then in flight may already have taken effect.
+- **Key kept apart (optional).** With `CUSTOMER_API_AUDIT_KEY` (64 hex characters)
+  the key is supplied by the operator and is never written to the data directory
+  or a backup; restoring then needs the same key. Without it the key stays beside
+  the log, as before.
+- **Rollback (optional).** With `CUSTOMER_API_AUDIT_ANCHOR` (a file **outside the
+  data directory**, ideally on other storage) the newest event of every chain is
+  recorded in a sealed file after each write. At start, a log or head put back to
+  an older state, a chain removed, or a forged anchor stops the service. A restore
+  is an explicit operator act, so it re-anchors.
+- **Bounded growth.** A chain keeps at most `CUSTOMER_API_AUDIT_MAX_EVENTS` events
+  (default 100000); the oldest are dropped in blocks behind a sealed checkpoint,
+  and the rest verifies from it. Reads report `pruned_before`. **Dropped events are
+  gone**, including from exports, so set the limit with the retention you owe.
+  Another organization's chain is never affected, and events still hold
+  identifiers only.
 - Verify the files without the service:
   `node src/audit-events.mjs <data directory>/audit`.
 
@@ -312,14 +327,14 @@ synthetic, and a test checks that digest.
 | Encryption in transit (O15) | **Not met.** No TLS; loopback only |
 | Records at rest (O15) | Records are not persisted, so only files are encrypted |
 | Contractual retention (O16) | **Internal default only.** 30 days after closure is adopted for synthetic data under O23 Gate A. No contract text, customer notice or production period exists |
-| Backup handling (O16, O19) | Local backups only, if configured. No off-host copy, key rotation or restore command; deleted data stays in older backups until they are removed |
+| Backup handling (O16, O19) | Local backups only, if configured, kept at most 24 and none older than 2 days. No off-host copy, key rotation or restore command; deleted data stays in older backups until they are removed |
 | Recovery objectives (O19) | Internal synthetic targets only, checked at test size |
 | Operational evidence (W02) | **Not accepted.** Nothing is deployed or operated |
 | Workspace review (WEB16 to WEB20) | Tested by the implementer in Chromium only; no screen-reader pass |
 | Production acceptance (WEB18 to WEB20) | **Not met.** WEB19 and WEB20 rest on partial O08 and O09, and WEB20 on partial O18 |
 | Durability | Records survive a restart only by restoring a backup. After a crash, unreadable encrypted files remain on disk |
 | Abuse limits | The source is the socket's peer address, so behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |
-| Audit limits (O17) | The key sits beside the log, so anyone who can read the directory can forge a chain. Restoring an older log with its older head is not detected. A crash between an event and its head reads as tampering. The log grows without limit |
+| Audit limits (O17) | By default the key sits beside the log, so anyone who can read the directory can forge a chain; a supplied key and an anchor on other storage close this only if the operator keeps them out of the same reach. Rollback is detected only with an anchor, and not for the recovery ledger. A crash between an event and its head reads as tampering. **Key rotation is not implemented**: it needs a decision on who holds old keys and for how long. Events dropped by the growth limit are gone |
 | Partial requests | An invalid request body is not recorded |
 | Transport | No TLS. Loopback only |
 
