@@ -13,8 +13,8 @@ const services = [];
 after(() => services.splice(0).forEach(service => service.close()));
 
 // A service with a clock the test moves and an outbox in place of mail.
-export function world({ monitoring = false, ...options } = {}) {
-  let time = 1_800_000_000_000;
+export function world({ monitoring = false, startAt = 1_800_000_000_000, ...options } = {}) {
+  let time = startAt;
   const outbox = [];
   const service = createService({ ...options, now: () => time, deliver: message => outbox.push(message) });
   services.push(service);

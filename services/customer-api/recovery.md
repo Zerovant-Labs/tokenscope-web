@@ -160,4 +160,13 @@ loopback with random throwaway credentials and temporary directories, runs the O
 the S3 sink, the corrupted-backup rejection and the combined recovery against them, then stops what it started and
 deletes the directories. It is skipped when a binary is absent. Last run: OpenBao 2.7.4 and MinIO RELEASE.2025-10-15,
 6 of 6 passed. Findings from real servers: OpenBao creates a missing Transit key on encrypt, so `verify()` reads the key
-first and the service refuses to start without it. Keycloak has not been run against a real server.
+first and the service refuses to start without it.
+
+Keycloak is included when `KEYCLOAK_URL` (a loopback Keycloak the operator already runs) and `KEYCLOAK_ENV_FILE` (a file holding
+`KC_ADMIN` and `KC_ADMIN_PW`, read at run time and never printed) are set; otherwise its five tests are skipped. The tests
+create a throwaway realm with a two-level login flow (password at level 1, OTP at level 2), two public clients and synthetic
+users, drive the browser authorization-code flow with PKCE and a nonce over HTTP, and delete the realm afterwards. Last run:
+Keycloak 26.8.3 in `start-dev` mode over http, 5 of 5 passed (11 of 11 with the other services). Observed: the realm's ID token
+carries `acr` "1" after a password and "2" after the OTP step-up, no `amr`; a user without an OTP cannot reach level 2. Not
+shown by this run: TLS to Keycloak, a production realm, brute-force detection or session limits, a token whose session was
+revoked after issue (the adapter does not ask the realm, so an ID token verifies until it expires, about five minutes).
