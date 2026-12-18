@@ -9,12 +9,20 @@ change cannot reclassify itself.
   private   the tree needs component source that is not public: audit here, verify privately
   verified  a push to main whose tree the pull request already verified
   audit     the weekly dependency audit
+
+For `full`, it also says how much of the tree needs verifying (`api`, `web`, `specs`, `deps`). A job is
+skipped only when its flag is exactly `false`: a path that no narrow rule names gets everything, and a
+missing or unknown output runs everything. `--local BASE` prints the same scope for the working tree,
+which is what scripts/verify-local.mjs uses, so CI and the local run cannot disagree.
 """
 
 import hashlib
 import json
 import os
+import posixpath
+import re
 import subprocess
+import sys
 import tomllib
 from pathlib import PurePosixPath
 
@@ -41,7 +49,8 @@ def is_documentation(path, modes):
         return False  # executable, symlink or submodule
     if path.startswith("assets/") and path.endswith(".svg"):
         return True
-    if not path.endswith(".md") or path.startswith(CODE_DIRECTORIES):
+    # The service's own Markdown can be a test input (its route test reads contract.md).
+    if not path.endswith(".md") or path.startswith(CODE_DIRECTORIES + ("services/",)):
         return False
     return not included_by_source(path)
 
@@ -86,31 +95,83 @@ def public_inputs_match():
             and pins["scan"]["rev"] == snapshot["scan_rev"])
 
 
+FULL_SCOPE = {"api": True, "web": True, "specs": "all", "deps": True}
+NO_SCOPE = {"api": False, "web": False, "specs": "none", "deps": False}
+
+
+def path_scope(path, modes):
+    """What one changed file can affect. Only the narrow rules below reduce it; anything else is everything."""
+    if any(mode not in ("000000", "100644") for mode in modes):
+        return FULL_SCOPE  # executable, symlink or submodule
+    if path != posixpath.normpath(path) or path.startswith("/") or ".." in path.split("/") or "\\" in path:
+        return FULL_SCOPE  # not a plain repository path
+    # The service's own unit tests: nothing a browser runs reads them.
+    if path.startswith("services/customer-api/tests/") and path.endswith(".mjs"):
+        return {**NO_SCOPE, "api": True}
+    # The service and the workspace it serves: the service's tests, and the in-process workspace specs. web.html,
+    # which the bundle is built from, is not here, nor are scripts/, package files, the config or any other spec.
+    if path.startswith(("services/customer-api/", "apps/customer/")):
+        return {**NO_SCOPE, "api": True, "web": True, "specs": "customer"}
+    if re.fullmatch(r"tests/customer-[a-z0-9-]+\.spec\.mjs", path):
+        return {**NO_SCOPE, "web": True, "specs": "customer"}
+    return FULL_SCOPE
+
+
+def scope(changed):
+    """The union of what the changed files can affect."""
+    if not changed:
+        return dict(FULL_SCOPE)
+    parts = [path_scope(path, modes) for path, modes in changed]
+    specs = "all" if any(p["specs"] == "all" for p in parts) else "customer" if any(p["specs"] == "customer" for p in parts) else "none"
+    return {"api": any(p["api"] for p in parts), "web": any(p["web"] for p in parts), "specs": specs, "deps": any(p["deps"] for p in parts)}
+
+
+def local_changes(base):
+    """Changes from `base` to the working tree, staged, unstaged and untracked included."""
+    fields = git("diff", "--raw", "--no-renames", "-z", base).split("\0")
+    out = []
+    for meta, path in zip(fields[::2], fields[1::2]):
+        old_mode, new_mode = meta.lstrip(":").split()[:2]
+        out.append((path, (old_mode, new_mode)))
+    for path in git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+        if path and posixpath.basename(path) != ".DS_Store":
+            out.append((path, ("000000", "100755" if os.access(path, os.X_OK) else "100644")))
+    return out
+
+
 def classify(event):
+    """(mode, snapshot, scope)"""
     if event == "schedule":
-        return "audit", False
+        return "audit", False, NO_SCOPE
     if event not in ("pull_request", "push"):
-        return "full", True
+        return "full", True, FULL_SCOPE
     changed = changes()
     if not changed:
-        return "full", True
+        return "full", True, FULL_SCOPE
     if all(is_documentation(path, modes) for path, modes in changed):
-        return "docs", False
+        return "docs", False, NO_SCOPE
     if event == "push" and verified_by_pull_request():
-        return "verified", False
+        return "verified", False, NO_SCOPE
     snapshot = any(path.startswith(SNAPSHOT_INPUTS) for path, _ in changed)
-    return ("full" if public_inputs_match() else "private"), snapshot
+    # Not a documentation change, so documentation files in it still count as unknown inputs here.
+    return ("full" if public_inputs_match() else "private"), snapshot, scope([c for c in changed if not is_documentation(*c)] or changed)
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--local":
+        changed = local_changes(sys.argv[2])
+        docs = bool(changed) and all(is_documentation(path, modes) for path, modes in changed)
+        print(json.dumps({"docs": docs, "files": [path for path, _ in changed], **(NO_SCOPE if docs else scope([c for c in changed if not is_documentation(*c)]))}))
+        return
     try:
-        mode, snapshot = classify(os.environ.get("GITHUB_EVENT_NAME", ""))
+        mode, snapshot, extent = classify(os.environ.get("GITHUB_EVENT_NAME", ""))
     except Exception as error:  # fail closed
         print(f"::warning::classification failed, running everything: {error}")
-        mode, snapshot = "full", True
-    print(f"mode={mode} snapshot={str(snapshot).lower()}")
+        mode, snapshot, extent = "full", True, FULL_SCOPE
+    flags = {name: str(value).lower() for name, value in extent.items()}
+    print(f"mode={mode} snapshot={str(snapshot).lower()} scope={flags}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        output.write(f"mode={mode}\nsnapshot={str(snapshot).lower()}\n")
+        output.write(f"mode={mode}\nsnapshot={str(snapshot).lower()}\n" + "".join(f"{name}={value}\n" for name, value in flags.items()))
 
 
 if __name__ == "__main__":

@@ -6,6 +6,8 @@ import os
 import subprocess
 import sys
 
+# The classifier output that says whether a job has anything to check.
+JOB_SCOPE = {"customer-api": "api", "verify": "web", "firefox": "web", "audit": "deps"}
 MAINTAINERS = {"integral-830", "Dimank92"}
 
 
@@ -31,6 +33,13 @@ def main():
         required = set(results)
         if "snapshot" in required and classify["outputs"].get("snapshot") != "true":
             required.discard("snapshot")
+        # A job is optional only when the classifier said, in so many words, that nothing it checks changed.
+        # A missing or unrecognised answer keeps it required, and a required job that was skipped fails below.
+        for name, flag in JOB_SCOPE.items():
+            if name in required and classify["outputs"].get(flag) == "false":
+                required.discard(name)
+        if classify["outputs"].get("web") == "false" and classify["outputs"].get("specs") not in ("none", None, ""):
+            sys.exit("classification is inconsistent: no browser job, but browser specs are named")
     elif mode in ("private", "audit"):
         required = {"audit"}
     bad = {name: result for name, result in results.items()
