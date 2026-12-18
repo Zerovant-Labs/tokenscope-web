@@ -130,7 +130,8 @@ export function restoreTrail(dir, snapshot, survivingDir, supplied) {
     writeChain(dir, chain, chosen);
   }
   // A surviving directory with no ledger means nothing was ever withdrawn.
-  if (survivingDir && existsSync(join(survivingDir, 'audit.key'))) entries ??= [];
+  // (With operator-supplied keys there is no audit.key to find, so the surviving chains themselves show the directory is a service's.)
+  if (survivingDir && (existsSync(join(survivingDir, 'audit.key')) || surviving.length)) entries ??= [];
   return entries;
 }
 

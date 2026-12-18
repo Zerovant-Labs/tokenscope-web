@@ -22,6 +22,7 @@ import { consentActive, decide, reviewable, roleIn } from './authorization.mjs';
 import { AuthError, createIdentity, newId, POLICY } from './identity.mjs';
 import { connect as connectPostgres } from './postgres.mjs';
 import { postgresRecordStore } from './record-store.mjs';
+import { shipDatabaseBackup } from './db-backup.mjs';
 import { countRecords, deleteEngagement, dueForDeletion, exportOrganization, retentionPolicy } from './retention.mjs';
 
 export { abandonInterruptedRestore };
@@ -1136,20 +1137,29 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   // An issuer marked "discover" has its keys read from its own discovery document (Keycloak or any OpenID provider).
   const oidc = env.CUSTOMER_API_OIDC_CONFIG ? await discoverIssuers(JSON.parse(readFileSync(env.CUSTOMER_API_OIDC_CONFIG, 'utf8')).issuers) : undefined;
   // Durable records: PostgreSQL over TLS, its password from a file kept apart, the data key wrapped by the key service.
-  const recordStore = env.CUSTOMER_API_POSTGRES_HOST ? postgresRecordStore({ keyService, connect: (() => {
+  const pgConnect = env.CUSTOMER_API_POSTGRES_HOST ? (() => {
     const password = secretFile(env.CUSTOMER_API_POSTGRES_PASSWORD_FILE, { apart, what: 'the PostgreSQL password file' }).toString('utf8').trim();
     const ca = env.CUSTOMER_API_POSTGRES_CA_FILE ? readFileSync(env.CUSTOMER_API_POSTGRES_CA_FILE) : null;
     return () => connectPostgres({ host: env.CUSTOMER_API_POSTGRES_HOST, port: Number(env.CUSTOMER_API_POSTGRES_PORT || 5432), user: env.CUSTOMER_API_POSTGRES_USER,
       password, database: env.CUSTOMER_API_POSTGRES_DATABASE, development: env.CUSTOMER_API_POSTGRES_DEV === '1',
       ...(ca && { tls: { ca, servername: env.CUSTOMER_API_POSTGRES_SERVERNAME || env.CUSTOMER_API_POSTGRES_HOST } }) });
-  })() }) : undefined;
-  const service = createService({
+  })() : null;
+  const recordStore = pgConnect ? postgresRecordStore({ keyService, connect: pgConnect }) : undefined;
+  const backupKey = provided ? provided.backup : Buffer.from(env.CUSTOMER_API_BACKUP_KEY || '', 'hex');
+  // The place backups are written to and, with CUSTOMER_API_RECOVER, read from.
+  const s3Of = prefix => s3Sink({ endpoint: env.CUSTOMER_API_BACKUP_S3_ENDPOINT, bucket: env.CUSTOMER_API_BACKUP_S3_BUCKET, prefix,
+    region: env.CUSTOMER_API_BACKUP_S3_REGION, development: env.CUSTOMER_API_BACKUP_S3_DEV === '1', ...s3CredentialsFromFile(env.CUSTOMER_API_BACKUP_S3_CREDENTIALS, apart) });
+  const sinkOf = () => env.CUSTOMER_API_BACKUP_S3_ENDPOINT ? s3Of(env.CUSTOMER_API_BACKUP_S3_PREFIX) : directorySink(env.CUSTOMER_API_BACKUP_SINK, { dataDir });
+  // The database's own backups sit beside the service's, under database/ (a folder of the sink or a prefix of the bucket).
+  const databaseSinkOf = () => env.CUSTOMER_API_BACKUP_S3_ENDPOINT ? s3Of(`${env.CUSTOMER_API_BACKUP_S3_PREFIX ?? ''}database/`)
+    : directorySink(join(env.CUSTOMER_API_BACKUP_SINK, 'database'), { dataDir });
+  const options = {
     dataDir, oidc, keyService, recordStore,
     audit: { ...(provided ? provided.audit : auditKeysFromEnvironment(env)),
       anchorFile: env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
-  });
-  // A stored file whose key cannot be unwrapped stops the start: nothing is served half restored.
+  };
+  // Before anything is wrapped under it: a misspelled Transit key name would otherwise be created by the first wrap.
   if (keyService) {
     try {
       await keyService.verify();
@@ -1157,6 +1167,24 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       console.error(`Not started. ${error.message}.`);
       process.exit(1);
     }
+  }
+  let service;
+  if (env.CUSTOMER_API_RECOVER === 'latest') {
+    // A new host: the newest backup is restored into the empty data directory, and what was withdrawn since is applied from the old ledger.
+    try {
+      const recovered = await recoverFromSink({ sink: sinkOf(), key: backupKey, createService, options, survivingDataDir: env.CUSTOMER_API_SURVIVING_DATA_DIR,
+        acceptWithoutLedger: env.CUSTOMER_API_RECOVER_WITHOUT_LEDGER === '1' });
+      service = recovered.service;
+      console.log(`Recovered from ${recovered.report.backup}: ${recovered.report.organizations} organization(s), ${recovered.report.files} file(s); ${recovered.report.accounts_awaiting} account(s) await reauthorization.`);
+    } catch (error) {
+      console.error(`Not started. ${error.message}.`);
+      process.exit(1);
+    }
+  } else {
+    service = createService(options);
+  }
+  // A stored file whose key cannot be unwrapped stops the start: nothing is served half restored.
+  if (keyService) {
     if (recordStore) {
       try {
         const loaded = await service.loadRecords();
@@ -1172,7 +1200,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       process.exit(1);
     }
   }
-  const backupKey = provided ? provided.backup : Buffer.from(env.CUSTOMER_API_BACKUP_KEY || '', 'hex');
   const interval = period('CUSTOMER_API_BACKUP_MS') ?? DEFAULT_BACKUP_MS;
   if (env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_S3_ENDPOINT) {
     const sink = sinkOf();
@@ -1185,9 +1212,17 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     take();
     setInterval(take, interval).unref();
   }
+  // The record database is backed up on the same interval, sealed under the same backup key, beside the service's own backups.
+  if (recordStore && (env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_S3_ENDPOINT)) {
+    const sink = databaseSinkOf();
+    const take = () => shipDatabaseBackup({ connect: pgConnect, key: backupKey, sink, at: Date.now() });
+    await take();
+    setInterval(() => take().catch(error => console.error(`Database backup failed: ${error.message}`)), interval).unref();
+  }
   const tls = env.CUSTOMER_API_TLS_CERT || env.CUSTOMER_API_TLS_KEY
     ? tlsOptions({ cert: env.CUSTOMER_API_TLS_CERT, key: env.CUSTOMER_API_TLS_KEY, dataDir, backupDir: env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_DIR }) : undefined;
-  createHttpServer(service, { tls }).listen(41901, LOOPBACK,
-    () => console.log(`Synthetic customer API on ${tls ? 'https' : 'http'}://${LOOPBACK}:41901. No accounts exist; no invitation is delivered.`));
+  const port = Number(env.CUSTOMER_API_PORT || 41901);
+  createHttpServer(service, { tls }).listen(port, LOOPBACK,
+    () => console.log(`Synthetic customer API on ${tls ? 'https' : 'http'}://${LOOPBACK}:${port}. No accounts exist; no invitation is delivered.`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await service.settle().catch(() => {}); service.close(); process.exit(0); });
 }
