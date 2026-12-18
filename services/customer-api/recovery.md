@@ -170,3 +170,42 @@ Keycloak 26.8.3 in `start-dev` mode over http, 5 of 5 passed (11 of 11 with the 
 carries `acr` "1" after a password and "2" after the OTP step-up, no `amr`; a user without an OTP cannot reach level 2. Not
 shown by this run: TLS to Keycloak, a production realm, brute-force detection or session limits, a token whose session was
 revoked after issue (the adapter does not ask the realm, so an ID token verifies until it expires, about five minutes).
+
+## Durable records (PostgreSQL)
+
+Records, accounts and deletion records can be written through to PostgreSQL. It is off unless `CUSTOMER_API_POSTGRES_HOST` is set;
+without it the service is exactly as before (records in memory, gone on restart, recovered only from a backup).
+
+- **Interface.** `src/record-store.mjs`: `open()`, `load()`, `save({ upserts, removals, ledger_position, saved_at })`, `close()`. One save is
+  one atomic change. `memoryRecordStore()` is the reference implementation the PostgreSQL store is held to; the service's own working
+  copy stays in memory either way and the store is written through to.
+- **When it is written.** After every request that is not a read (and after a read that expired something), before the caller is answered.
+  An answer that says "done" is in the database. If the database cannot be written the caller gets 503; the change is still in
+  memory and the next save sends it again; a restart before that loses it, and a withdrawal in that window is applied again from the ledger (below).
+  Each save looks at the organization in the request path (everything, for requests outside one), so its cost grows with that organization's records.
+- **What is not in it.** Sessions, invitations and pending enrollments (memory only, as ever), the audit trail and the stored files (their own
+  files under the data directory, backed up by the sink as before). A new host needs those too: `CUSTOMER_API_RECOVER=latest` or a surviving data directory.
+- **Customer-data boundary.** Every record is sealed with AES-256-GCM under a data key, bound to its own organization, kind, id, revision and
+  key version, so a row moved, edited or rolled back is refused. The data key is stored only wrapped by the OpenBao Transit key
+  (`CUSTOMER_API_OPENBAO_TRANSIT_KEY`); the database alone opens nothing. Identifiers (organization, kind, id) are in the clear; content is not.
+  `rotateKey()` adds a key version and seals every row again in one transaction.
+- **One writer.** Each save moves a generation counter; a second service on the same database is refused on its first save. A save whose
+  outcome is unknown (connection lost at commit) is resolved by a token the save wrote.
+- **Starting.** The service loads the rows, then reads the audit ledger: entries newer than the store's `ledger_position` are applied again
+  (consent revoked, membership revoked, deletions). If the audit trail is missing or does not continue the store's, nothing later is known:
+  every account waits for an operator to reauthorize it, as after any restore without a ledger.
+- **Schema and migrations.** `migrations/NNN_name.sql`, applied once each in order under an advisory lock by `src/migrate.mjs` when the service
+  starts; a migration changed after it was applied, or one the build does not know, stops the start. Migrations are forward-only.
+- **Connection.** `src/postgres.mjs` is a small client written to the protocol documentation (SCRAM-SHA-256 only, extended queries, TLS by
+  SSLRequest with the server certificate verified, TLS 1.2 minimum). Plain TCP is only for loopback with `CUSTOMER_API_POSTGRES_DEV=1`, never in production.
+  Settings: `CUSTOMER_API_POSTGRES_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD_FILE` (owner-only, outside the data directory), `_CA_FILE`, `_SERVERNAME`, `_DEV`;
+  the key service settings are required with them.
+
+Run against a real PostgreSQL 17.12 (Homebrew bottle; its source tarball's SHA-256 matches postgresql.org's published value, but the
+binary was not rebuilt from it), loopback, throwaway cluster, `npm run test:real`: SCRAM login and a wrong password; TLS with a throwaway
+self-signed certificate (verified, TLS 1.2+, untrusted and wrong-name certificates refused); migrations applied, repeated, drifted and run by two starters at
+once; sealed rows (no content in the clear, a swapped, re-revisioned or foreign-keyed row refused); an atomic save and a refused second writer;
+key rotation; the key wrapped by the real OpenBao Transit; a service restarted from the database, then the database killed with SIGKILL and
+recovered from its write-ahead log, with every acknowledged write present and every cross-record reference intact; a withdrawal made while
+the database was down applied again on restart. Not shown: a production PostgreSQL, TLS between the service and a production-issued certificate,
+replication or failover, volumes beyond a few dozen rows, and a loss of the data directory with the database intact (the trail then does not continue, and accounts are held for reauthorization).
