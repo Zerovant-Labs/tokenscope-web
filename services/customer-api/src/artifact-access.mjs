@@ -150,8 +150,13 @@ export function createArtifactStore({ dir, now, maxOrganizationBytes = MAX_ORGAN
     },
     // Evidence whose content was stored at or before the given time.
     storedBy: (organizationId, time) => [...held].filter(([, a]) => a.organizationId === organizationId && a.storedAt <= time).map(([id]) => id),
+    // Destroys every file held (a store in a temporary directory, which is removed anyway).
     close() {
       for (const id of [...held.keys()]) destroy(id);
+    },
+    // Lets go of the keys held in memory and leaves the files and their wrapped keys where they are, so the next start finds them.
+    release() {
+      held.clear();
     },
   };
 }

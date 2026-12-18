@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createOidcBoundary, OidcError } from './oidc.mjs';
-import { directorySink, fileKeyProvider, recoverFromSink, resolveKeys, secretFile, shipBackup, tlsOptions, validateConfiguration } from './production.mjs';
+import { directorySink, fileKeyProvider, outboxDelivery, recoverFromSink, resolveKeys, secretFile, shipBackup, tlsOptions, validateConfiguration } from './production.mjs';
 import { openBaoKeyProvider, openBaoTransit, tokenFromFile } from './key-service.mjs';
 import { s3CredentialsFromFile, s3Sink } from './s3-sink.mjs';
 import { discoverIssuers } from './keycloak.mjs';
@@ -879,6 +879,42 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     return result;
   }
 
+  /* ---- Operator paths for development and staging ------------------------ */
+  // Neither has an HTTP route, and the entry point refuses both under the production profile. They exist because a
+  // started service otherwise has no way to get its first staff account or to tie a federated identity to an account.
+  // First staff invitation: only while no staff account has enrolled. Delivery is whatever `deliver` is (the outbox file).
+  function bootstrapStaff(entries) {
+    if (identity.enrolledStaff() > 0) return { invited: 0, skipped: 'a staff account already exists' };
+    let invited = 0;
+    for (const { email, role = 'staff_admin' } of entries) {
+      if (typeof email !== 'string' || !/^[^\s@]{1,64}@[^\s@]{1,190}$/.test(email) || role !== 'staff_admin') throw new RecoveryError('a bootstrap entry is an email address and the role staff_admin');
+      if (identity.invite({ email, staffRole: role })) invited += 1;
+    }
+    record('system', { realm: 'system', action: 'create', type: 'bootstrap', outcome: 'allowed', count: Math.max(1, invited) });
+    return { invited };
+  }
+  // Ties an issuer's subject to an account that already exists, found by organization and email. It never makes an account
+  // and never changes what one may do. A configured issuer, an existing account and an unused subject are all required.
+  function linkIdentities(entries) {
+    const seen = new Set();
+    for (const { issuer, subject, organization_id: organizationId = null, email } of entries) {
+      const key = `${issuer}\n${subject}`;
+      if (!oidc?.issuers || !Object.hasOwn(oidc.issuers, issuer)) throw new RecoveryError('a link names an issuer that is not configured');
+      if (seen.has(key)) throw new RecoveryError('a subject is listed twice');
+      seen.add(key);
+      const account = identity.find(organizationId, email);
+      if (!account) throw new RecoveryError('a link names an account that does not exist');
+      if (account.status === 'invited' || account.status === 'disabled') throw new RecoveryError('a link names an account that is not active');
+      try {
+        identity.link(account.id, issuer, subject);
+      } catch {
+        throw new RecoveryError('a subject is already linked to another account');
+      }
+    }
+    record('system', { realm: 'system', action: 'update', type: 'link', outcome: 'allowed', count: Math.max(1, entries.length) });
+    return { linked: entries.length };
+  }
+
   /* ---- Routing ------------------------------------------------------- */
   const PUBLIC = {
     '/v1/sessions': ['session_create', async (b, source) => {
@@ -1014,7 +1050,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
 
   function close() {
     if (!unrecorded) flush();
-    artifacts.close();
+    // A data directory the operator named is theirs: stopping must not delete what is stored in it.
+    if (dataDir) artifacts.release(); else artifacts.close();
     if (!dataDir) rmSync(directory, { recursive: true, force: true });
   }
 
@@ -1023,7 +1060,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     rmSync(marker, { force: true }); // only a restore that finished leaves the directory unmarked
   }
 
-  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, rotateArtifactKeysDurable, persistArtifactKeys, reloadArtifacts, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory, loadRecords, settle };
+  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, rotateArtifactKeysDurable, persistArtifactKeys, reloadArtifacts, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory, loadRecords, settle, bootstrapStaff, linkIdentities };
 }
 
 /* ---- HTTP ------------------------------------------------------------ */
@@ -1153,8 +1190,18 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   // The database's own backups sit beside the service's, under database/ (a folder of the sink or a prefix of the bucket).
   const databaseSinkOf = () => env.CUSTOMER_API_BACKUP_S3_ENDPOINT ? s3Of(`${env.CUSTOMER_API_BACKUP_S3_PREFIX ?? ''}database/`)
     : directorySink(join(env.CUSTOMER_API_BACKUP_SINK, 'database'), { dataDir });
+  // Development and staging only (refused under the production profile): invitations go to an owner-only file.
+  let deliver;
+  if (env.CUSTOMER_API_OUTBOX_FILE) {
+    try {
+      deliver = outboxDelivery(env.CUSTOMER_API_OUTBOX_FILE, { apart });
+    } catch (error) {
+      console.error(`Not started. ${error.message}.`);
+      process.exit(1);
+    }
+  }
   const options = {
-    dataDir, oidc, keyService, recordStore,
+    dataDir, oidc, keyService, recordStore, deliver,
     audit: { ...(provided ? provided.audit : auditKeysFromEnvironment(env)),
       anchorFile: env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
@@ -1199,6 +1246,23 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       console.error(`Not started. ${reloaded.failed.length} stored file key${reloaded.failed.length === 1 ? '' : 's'} could not be unwrapped by the key service.`);
       process.exit(1);
     }
+  }
+  // Operator lists, applied once the stored records are loaded. A list that does not apply stops the start.
+  const listOf = (file, name) => {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    if (!Array.isArray(parsed?.[name])) throw new RecoveryError(`${file} holds a list called ${name}`);
+    return parsed[name];
+  };
+  try {
+    if (env.CUSTOMER_API_BOOTSTRAP_STAFF) {
+      const done = service.bootstrapStaff(listOf(env.CUSTOMER_API_BOOTSTRAP_STAFF, 'staff'));
+      console.log(done.skipped ? `Bootstrap not applied: ${done.skipped}.` : `Bootstrap: ${done.invited} staff invitation(s) written to the outbox.`);
+    }
+    if (env.CUSTOMER_API_OIDC_LINKS) console.log(`Identity links: ${service.linkIdentities(listOf(env.CUSTOMER_API_OIDC_LINKS, 'links')).linked} applied.`);
+    await service.settle();
+  } catch (error) {
+    console.error(`Not started. ${error.message}.`);
+    process.exit(1);
   }
   const interval = period('CUSTOMER_API_BACKUP_MS') ?? DEFAULT_BACKUP_MS;
   if (env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_S3_ENDPOINT) {

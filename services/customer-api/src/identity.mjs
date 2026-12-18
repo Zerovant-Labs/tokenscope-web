@@ -293,6 +293,13 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       if (links.has(key) && links.get(key) !== accountId) throw new Error('that identity is linked to another account');
       links.set(key, accountId);
     },
+    // What an operator-supplied list may be matched against: an account by organization and email, never created by it.
+    find(organizationId, email) {
+      const account = accounts.get(logins.get(loginKey(organizationId ?? null, email)));
+      return account && { id: account.id, status: account.status, realm: account.realm };
+    },
+    // Staff who have enrolled (an invitation not yet accepted does not count).
+    enrolledStaff: () => [...accounts.values()].filter(a => a.realm === 'staff' && a.status !== 'invited').length,
     // Operator action: end a federated identity's tie to an account, and with it every session that tie made.
     unlink(accountId, issuer, subject) {
       const key = `${issuer}\n${subject}`;
