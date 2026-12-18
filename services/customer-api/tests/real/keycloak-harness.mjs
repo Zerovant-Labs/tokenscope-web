@@ -18,7 +18,9 @@ export function totp(secret, at = Date.now()) {
   return String(((mac.readUInt32BE(o) & 0x7fffffff) % 1_000_000)).padStart(6, '0');
 }
 
-export async function startRealm({ url, envFile }) {
+// `name` fixes the realm's name (default: a random one); `existing` is the users of a realm that is already there (its passwords and
+// OTP secrets), in which case nothing is created and only the sign-in helpers are returned.
+export async function startRealm({ url, envFile, name, existing }) {
   const env = Object.fromEntries(readFileSync(envFile, 'utf8').split('\n').filter(l => l.includes('=')).map(l => {
     const i = l.indexOf('=');
     return [l.slice(0, i).trim().replace(/^export /, ''), l.slice(i + 1).trim().replace(/^['"]|['"]$/g, '')];
@@ -27,7 +29,7 @@ export async function startRealm({ url, envFile }) {
     body: new URLSearchParams({ grant_type: 'password', client_id: 'admin-cli', username: env.KC_ADMIN, password: env.KC_ADMIN_PW }) });
   if (!grant.ok) throw new Error(`the admin sign-in was refused (status ${grant.status})`);
   const admin = (await grant.json()).access_token;
-  const realm = `tokenscope-${hex(4)}`;
+  const realm = name ?? `tokenscope-${hex(4)}`;
   const api = async (method, path, body) => {
     const r = await fetch(`${url}/admin/realms${path}`, { method, headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
     const text = await r.text();
@@ -36,7 +38,7 @@ export async function startRealm({ url, envFile }) {
     if (!r.ok) throw new Error(`${method} ${path.replace(realm, '<realm>')} -> ${r.status} ${typeof data?.errorMessage === 'string' ? data.errorMessage : ''}`);
     return { data, location: r.headers.get('location') };
   };
-  await api('POST', '', { realm, enabled: true, accessTokenLifespan: 300, ssoSessionIdleTimeout: 1800 });
+  if (!existing) await api('POST', '', { realm, enabled: true, accessTokenLifespan: 300, ssoSessionIdleTimeout: 1800 });
   const flows = `/${realm}/authentication/flows`;
   const executions = async alias => (await api('GET', `${flows}/${encodeURIComponent(alias)}/executions`)).data;
   const add = async (alias, provider) => { await api('POST', `${flows}/${encodeURIComponent(alias)}/executions/execution`, { provider }); return (await executions(alias)).filter(e => e.providerId === provider).at(-1); };
@@ -44,25 +46,29 @@ export async function startRealm({ url, envFile }) {
   const require = (alias, execution, requirement) => api('PUT', `${flows}/${encodeURIComponent(alias)}/executions`, { ...execution, requirement });
   const configure = (execution, level, maxAge) => api('POST', `/${realm}/authentication/executions/${execution.id}/config`, { alias: `loa-${hex(3)}`, config: { 'loa-condition-level': String(level), 'loa-max-age': String(maxAge) } });
 
-  // Cookie (single sign-on) or a form flow; in the form flow level 1 asks for the password and level 2 for the OTP.
-  await api('POST', flows, { alias: 'stepup', providerId: 'basic-flow', topLevel: true, builtIn: false, description: 'password, then OTP at level 2' });
-  await require('stepup', await add('stepup', 'auth-cookie'), 'ALTERNATIVE');
-  await require('stepup', await sub('stepup', 'stepup-forms'), 'ALTERNATIVE');
-  await require('stepup-forms', await sub('stepup-forms', 'level-1'), 'CONDITIONAL');
-  await require('level-1', await add('level-1', 'conditional-level-of-authentication').then(async e => { await configure(e, 1, 36000); return e; }), 'REQUIRED');
-  await require('level-1', await add('level-1', 'auth-username-password-form'), 'REQUIRED');
-  await require('stepup-forms', await sub('stepup-forms', 'level-2'), 'CONDITIONAL');
-  await require('level-2', await add('level-2', 'conditional-level-of-authentication').then(async e => { await configure(e, 2, 0); return e; }), 'REQUIRED');
-  await require('level-2', await add('level-2', 'auth-otp-form'), 'REQUIRED');
-  await api('PUT', `/${realm}`, { realm, enabled: true, browserFlow: 'stepup' });
-
   const redirect = 'http://127.0.0.1:41999/callback';
-  const client = async clientId => { await api('POST', `/${realm}/clients`, { clientId, enabled: true, publicClient: true, standardFlowEnabled: true,
-    directAccessGrantsEnabled: false, redirectUris: [redirect], attributes: { 'pkce.code.challenge.method': 'S256' } }); return clientId; };
-  const CLIENT = await client('tokenscope-customer');
-  const OTHER = await client('tokenscope-other');
+  const CLIENT = 'tokenscope-customer';
+  const OTHER = 'tokenscope-other';
+  if (!existing) {
+    // Cookie (single sign-on) or a form flow; in the form flow level 1 asks for the password and level 2 for the OTP.
+    await api('POST', flows, { alias: 'stepup', providerId: 'basic-flow', topLevel: true, builtIn: false, description: 'password, then OTP at level 2' });
+    await require('stepup', await add('stepup', 'auth-cookie'), 'ALTERNATIVE');
+    await require('stepup', await sub('stepup', 'stepup-forms'), 'ALTERNATIVE');
+    await require('stepup-forms', await sub('stepup-forms', 'level-1'), 'CONDITIONAL');
+    await require('level-1', await add('level-1', 'conditional-level-of-authentication').then(async e => { await configure(e, 1, 36000); return e; }), 'REQUIRED');
+    await require('level-1', await add('level-1', 'auth-username-password-form'), 'REQUIRED');
+    await require('stepup-forms', await sub('stepup-forms', 'level-2'), 'CONDITIONAL');
+    await require('level-2', await add('level-2', 'conditional-level-of-authentication').then(async e => { await configure(e, 2, 0); return e; }), 'REQUIRED');
+    await require('level-2', await add('level-2', 'auth-otp-form'), 'REQUIRED');
+    await api('PUT', `/${realm}`, { realm, enabled: true, browserFlow: 'stepup' });
 
-  const users = {};
+    const client = async clientId => { await api('POST', `/${realm}/clients`, { clientId, enabled: true, publicClient: true, standardFlowEnabled: true,
+      directAccessGrantsEnabled: false, redirectUris: [redirect], attributes: { 'pkce.code.challenge.method': 'S256' } }); return clientId; };
+    await client(CLIENT);
+    await client(OTHER);
+  }
+
+  const users = existing ? { ...existing } : {};
   async function user(name, { otpSecret } = {}) {
     const password = hex(12);
     const created = await api('POST', `/${realm}/users`, { username: name, enabled: true, email: `${name}@synthetic.test`, emailVerified: true, firstName: 'Synthetic', lastName: name,
