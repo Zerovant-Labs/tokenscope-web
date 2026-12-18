@@ -184,6 +184,12 @@ export function postgresRecordStore({ connect, keyService, migrations }) {
       return { version };
     },
 
+    // Reachable and writable: a primary that accepts writes (not a replica, not read-only). Used by the readiness probe.
+    async check() {
+      const c = await db();
+      const { ro, recovery } = (await c.query("SELECT current_setting('transaction_read_only') AS ro, pg_is_in_recovery() AS recovery")).rows[0];
+      return ro === 'off' && recovery === false;
+    },
     get lastToken() { return lastToken; },
     async close() { await client?.close(); client = null; },
   };

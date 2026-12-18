@@ -34,6 +34,7 @@ export function stagingFiles({ dir, dataDir, port, bao, minio, pg, keycloak = nu
     CUSTOMER_API_POSTGRES_SERVERNAME: 'localhost',
     // Development and staging operator paths (no HTTP route; refused under the production profile).
     CUSTOMER_API_OUTBOX_FILE: join(dir, 'outbox.jsonl'),
+    CUSTOMER_API_METRICS_TOKEN_FILE: file('metrics.token', 'staging-metrics-token-0123456789'),
     CUSTOMER_API_BOOTSTRAP_STAFF: file('bootstrap.json', JSON.stringify({ staff: bootstrap })),
   };
   if (keycloak) {
