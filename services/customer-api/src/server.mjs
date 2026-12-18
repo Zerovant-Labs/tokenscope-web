@@ -1022,6 +1022,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   });
   // A stored file whose key cannot be unwrapped stops the start: nothing is served half restored.
   if (keyService) {
+    try {
+      await keyService.verify();
+    } catch (error) {
+      console.error(`Not started. ${error.message}.`);
+      process.exit(1);
+    }
     const reloaded = await service.reloadArtifacts();
     if (reloaded.failed.length) {
       console.error(`Not started. ${reloaded.failed.length} stored file key${reloaded.failed.length === 1 ? '' : 's'} could not be unwrapped by the key service.`);

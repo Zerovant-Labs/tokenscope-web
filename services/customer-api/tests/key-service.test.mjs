@@ -64,7 +64,9 @@ test('an artifact key survives a restart wrapped, is bound to its file, and goes
   assert.match(wrapped, /^vault:v1:/);
   assert.equal((await keyService.unwrap(wrapped)).toString(), 'secret data key');
   await assert.rejects(keyService.unwrap('vault:v1:AAAA'), KeyServiceError);
-  await assert.rejects(openBaoTransit({ ...connect(bao), keyName: 'absent' }).wrap(Buffer.from('x')), /status 400/);
+  // A missing key is caught by verify(); wrapping under it would create it, as the real server does.
+  assert.equal(await keyService.verify(), true);
+  await assert.rejects(openBaoTransit({ ...connect(bao), keyName: 'absent' }).verify(), /status 404/);
 
   const dir = scratch();
   const bytes = Buffer.from('synthetic artifact bytes');

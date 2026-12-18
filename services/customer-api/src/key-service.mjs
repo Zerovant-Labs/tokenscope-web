@@ -75,6 +75,13 @@ export function openBaoTransit({ mount = 'transit', keyName, ...connection }) {
   const call = client(connection);
   return {
     name: 'openbao-transit',
+    // Encrypting under a name that does not exist makes OpenBao create that key (as its documentation says), so a
+    // misspelled name would quietly wrap file keys under a new key. Reading the key first catches that at start.
+    async verify() {
+      const key = await call('GET', `${mount}/keys/${keyName}`);
+      if (key?.supports_encryption !== true || key?.supports_decryption !== true) throw new KeyServiceError('the transit key cannot both encrypt and decrypt');
+      return true;
+    },
     async wrap(bytes) {
       const out = await call('POST', `${mount}/encrypt/${keyName}`, { plaintext: Buffer.from(bytes).toString('base64') });
       if (typeof out?.ciphertext !== 'string' || !/^vault:v\d+:[A-Za-z0-9+/=]+$/.test(out.ciphertext)) throw new KeyServiceError('the key service returned no usable ciphertext');
