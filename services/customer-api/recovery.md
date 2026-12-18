@@ -89,6 +89,10 @@ A trusted operator, not a customer, does this, on the host, with no HTTP route.
 
 Reauthorization is recorded in the audit trail as a reset.
 
+## A restore that did not finish
+
+If a restore stops part way (the backup loads but the service cannot start), the data directory holds `restore.partial`. Starting another restore there is refused with that reason. Decide that the first attempt is to be discarded, run `abandonInterruptedRestore(dataDir)`, then restore again. It removes only the `audit` and `artifacts` directories a restore wrote, and only where the marker exists. A directory with a live audit trail is never restored into.
+
 ## Limits
 
 - **Without the old directory**, data deleted and records changed since the backup

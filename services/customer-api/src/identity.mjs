@@ -46,6 +46,8 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
   const enrollments = new Map();
   const sessions = new Map();
   const throttled = new Map();
+  // Which issuer subject is which account: set by an operator, never by a token.
+  const links = new Map();
   let swept = now();
   // An account belongs to one organization, or to staff. The same address in two
   // organizations is two unrelated accounts, so neither can affect the other.
@@ -211,10 +213,37 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       return true;
     });
     const token = secretToken();
-    sessions.set(digest(token), { id: newId('ses'), accountId: account.id, created: now(), seen: now() });
+    sessions.set(digest(token), { id: newId('ses'), accountId: account.id, created: now(), seen: now(), assurance: 'mfa' });
     seen('session', account, null, 'allowed');
     return { token, account_id: account.id };
   }
+
+  // A verified OIDC identity becomes a session only if an operator linked that issuer
+  // subject to an active account of the organization asked for (or to staff). The
+  // organization is the caller's request, checked here, never a claim in the token.
+  // Missing assurance is refused, and staff need multi-factor assurance.
+  async function loginOidc({ organizationId = null, issuer, subject, assurance }, source = 'local') {
+    maybeSweep();
+    if (waiting(source)) refuse('session', null, organizationId, { throttled: true });
+    reserve(source, POLICY.sourceFailures);
+    const account = accounts.get(links.get(`${issuer}\n${subject}`));
+    const allowed = account?.status === 'active' && (account.organizationId ?? null) === organizationId
+      && (assurance === 'mfa' || (assurance === 'single' && account.realm === 'customer'));
+    if (!allowed) refuse('session', account ?? null, organizationId);
+    const from = throttled.get(source);
+    if (from) {
+      from.failures -= 1;
+      from.until = now() + delay(from.failures, POLICY.sourceFailures);
+    }
+    const token = secretToken();
+    sessions.set(digest(token), { id: newId('ses'), accountId: account.id, created: now(), seen: now(), assurance });
+    seen('session', account, null, 'allowed');
+    return { token, account_id: account.id };
+  }
+  const refuseOidc = (organizationId, source = 'local') => {
+    reserve(source, POLICY.sourceFailures);
+    refuse('session', null, organizationId);
+  };
 
   // Lost second factor: password and one recovery code start a new enrollment.
   async function recover({ organization_id: organizationId = null, email, password, recovery_code: code }, source = 'local') {
@@ -249,11 +278,19 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       return null;
     }
     session.seen = now();
-    return { accountId: account.id, realm: account.realm, organizationId: account.organizationId, staffRole: account.staffRole };
+    return { accountId: account.id, realm: account.realm, organizationId: account.organizationId, staffRole: account.staffRole,
+      assurance: session.assurance };
   }
 
   return {
-    invite, enroll, confirm, login, recover, operatorReset, authenticate, sweep,
+    invite, enroll, confirm, login, loginOidc, refuseOidc, recover, operatorReset, authenticate, sweep,
+    // Operator action, no HTTP route: tie an issuer's subject to an existing account.
+    link(accountId, issuer, subject) {
+      const key = `${issuer}\n${subject}`;
+      if (!accounts.has(accountId) || typeof issuer !== 'string' || typeof subject !== 'string' || !issuer || !subject) throw new Error('unknown account');
+      if (links.has(key) && links.get(key) !== accountId) throw new Error('that identity is linked to another account');
+      links.set(key, accountId);
+    },
     held: () => ({ invites: invites.size, enrollments: enrollments.size, sessions: sessions.size, throttled: throttled.size }),
     logout(token) {
       const session = sessions.get(digest(token || ''));
@@ -275,6 +312,7 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
         if (account.status === 'disabled') continue;
         endSessions(account.id);
         dropPending(account.id);
+        for (const [k, id] of links) if (id === account.id) links.delete(k);
         Object.assign(account, { status: 'quarantined', passwordHash: undefined, totpSecret: undefined, recovery: new Set() });
       }
     },
@@ -289,6 +327,7 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       const key = loginKey(account.organizationId, account.email);
       if (logins.get(key) === accountId) logins.delete(key);
       for (const held of throttled.keys()) if (held.endsWith(`\n${key}`)) throttled.delete(held);
+      for (const [k, id] of links) if (id === accountId) links.delete(k);
       accounts.delete(accountId);
     },
     // Accounts only. Sessions, invitations and pending enrollments are not kept.

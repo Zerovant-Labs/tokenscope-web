@@ -12,8 +12,9 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 export class IntegrityError extends Error {}
 
 /*
- * Each artifact has its own AES-256-GCM key, held in memory only: destroying the
- * key makes the file unreadable even if a copy of it survives. The additional
+ * Each artifact has its own AES-256-GCM key, held in memory only and versioned: rotating
+ * gives it a new key and destroys the old one. Destroying the key makes the file
+ * unreadable even if a copy of it survives. No key is in a backup or beside a file. The additional
  * data ties a file to its organization, record and digest, so one cannot be
  * passed off as another.
  */
@@ -22,6 +23,16 @@ export function createArtifactStore({ dir, now, maxOrganizationBytes = MAX_ORGAN
   const held = new Map();
   const bound = evidence => Buffer.from([evidence.organization_id, evidence.id, evidence.artifact_sha256, evidence.size_bytes].join('\n'));
 
+  function seal(evidence, bytes) {
+    const key = randomBytes(32);
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    cipher.setAAD(bound(evidence));
+    const sealed = Buffer.concat([cipher.update(bytes), cipher.final()]);
+    const file = join(dir, `${randomBytes(16).toString('hex')}.bin`);
+    writeFileSync(file, sealed, { flag: 'wx', mode: 0o600 });
+    return { file, key, iv, tag: cipher.getAuthTag() };
+  }
   const usage = organizationId => [...held.values()].reduce((sum, a) => sum + (a.organizationId === organizationId ? a.size : 0), 0);
   const matches = (evidence, bytes) => bytes.length === evidence.size_bytes && digest(bytes) === evidence.artifact_sha256;
 
@@ -40,17 +51,32 @@ export function createArtifactStore({ dir, now, maxOrganizationBytes = MAX_ORGAN
     storedAt: evidenceId => held.get(evidenceId)?.storedAt,
     fits: (organizationId, size) => usage(organizationId) + size <= maxOrganizationBytes,
     // Names are random; nothing from a caller reaches the file system path.
-    put(evidence, bytes, storedAt = now()) {
-      const key = randomBytes(32);
-      const iv = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm', key, iv);
-      cipher.setAAD(bound(evidence));
-      const sealed = Buffer.concat([cipher.update(bytes), cipher.final()]);
-      const file = join(dir, `${randomBytes(16).toString('hex')}.bin`);
-      writeFileSync(file, sealed, { flag: 'wx', mode: 0o600 });
-      held.set(evidence.id, { organizationId: evidence.organization_id, file, key, iv, tag: cipher.getAuthTag(),
-        size: bytes.length, storedAt });
+    put(evidence, bytes, storedAt = now(), version = 1) {
+      const sealed = seal(evidence, bytes);
+      held.set(evidence.id, { organizationId: evidence.organization_id, ...sealed, size: bytes.length, storedAt, version });
     },
+    // A new random key for one file: the new file is written and checked before the old key
+    // and file are destroyed, so a failure leaves the file as it was. Returns the new version.
+    rotate(evidence) {
+      const old = held.get(evidence.id);
+      if (!old) return null;
+      const bytes = this.get(evidence); // throws IntegrityError, and nothing changes
+      const sealed = seal(evidence, bytes);
+      const next = { ...old, ...sealed, version: old.version + 1 };
+      held.set(evidence.id, next);
+      try {
+        this.get(evidence);
+      } catch (error) {
+        held.set(evidence.id, old);
+        next.key.fill(0);
+        rmSync(next.file, { force: true });
+        throw error;
+      }
+      old.key.fill(0);
+      rmSync(old.file, { force: true });
+      return next.version;
+    },
+    versionOf: evidenceId => held.get(evidenceId)?.version,
     get(evidence) {
       const artifact = held.get(evidence.id);
       if (!artifact) return null;

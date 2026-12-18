@@ -55,11 +55,18 @@ test.beforeAll(async () => {
     await call('POST', `${base}/memberships`, token, { email: `${role}-monitor@tenant.test`, role });
     users[`${role}Monitor`] = await enroll(outbox.at(-1));
   }
+  await call('POST', `${base}/memberships`, token, { email: 'revoked-ui@tenant.test', role: 'member' });
+  users.revoked = await enroll(outbox.at(-1));
   const engagement = await call('POST', `${base}/engagements`, token, { title: LONG_TITLE, authorization_reference: 'synthetic-auth-1',
     target_program_id: '11111111111111111111111111111111', not_before: Date.now() - 86_400_000, not_after: Date.now() + 86_400_000 });
   await call('PATCH', `${base}/engagements/${engagement.id}`, token, { status: 'active' });
   await call('POST', `${base}/consents`, token, { engagement_id: engagement.id, purpose: 'import_evidence', expires_at: Date.now() + 3_600_000 });
   await call('POST', `${base}/revisions`, token, { engagement_id: engagement.id, source_revision: 'synthetic-r1', elf_sha256: 'a'.repeat(64) });
+
+  // An engagement with nothing recorded under it, to see what an empty one says.
+  const empty = await call('POST', `${base}/engagements`, token, { title: 'Empty synthetic', authorization_reference: 'synthetic-auth-0',
+    target_program_id: '11111111111111111111111111111111', not_before: Date.now() - 1000, not_after: Date.now() + 86_400_000 });
+  await call('PATCH', `${base}/engagements/${empty.id}`, token, { status: 'active' });
 
   // A second, closed engagement with a review, a submitted fix and a withdrawn consent.
   service.identity.invite({ email: 'reviewer@staff.test', staffRole: 'staff_reviewer' });
@@ -84,7 +91,7 @@ test.beforeAll(async () => {
   await call('PATCH', `${base}/engagements/${reviewed.id}`, token, { status: 'closed' });
 
   // Separate accounts for the management tests, since a code signs in once.
-  for (const [role, key] of [['owner', 'manager'], ['member', 'fixer']]) {
+  for (const [role, key] of [['owner', 'manager'], ['member', 'fixer'], ['owner', 'auditor']]) {
     await call('POST', `${base}/memberships`, token, { email: `${key}@tenant.test`, role });
     users[key] = await enroll(outbox.at(-1));
   }
@@ -322,4 +329,41 @@ test('monitoring history is imported, flags a stale report, is acknowledged and 
   await expect(page.getByRole('button', { name: 'Import events' })).toHaveCount(0);
   await expect(page.getByLabel('A tracked value changed')).not.toBeChecked();
   expect(errors).toEqual([]);
+});
+
+// W02 and WEB16 to WEB20 composed: refusals, empty states and revocation, in one pass.
+test('an owner sees the audit trail, a revoked member is cut off mid-session, and empty states promise nothing', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  // A member signs in on their own page.
+  const memberPage = await browser.newPage();
+  await signInAs(memberPage, 'revoked');
+  await memberPage.getByRole('button', { name: 'Empty synthetic (active)' }).click();
+  const view = memberPage.locator('#engagement');
+  // Nothing imported: every empty state says what it does not show.
+  await expect(view).toContainText('No revision is recorded.');
+  await expect(view).toContainText('No evidence has been submitted.');
+  await expect(view).toContainText('No review is recorded. That does not show the evidence was accepted.');
+  await expect(view).toContainText('Not given');
+  await expect(view).toContainText('No monitoring history is imported. That does not show the program is unchanged.');
+  await expect(view).not.toContainText(/all clear|no issues|passed|secure|verified safe/i);
+  await expect(view).not.toContainText('Highest sequence');
+
+  // The owner reads the activity and revokes the member while their page is open.
+  await signInAs(page, 'auditor');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const settings = page.locator('#settings');
+  await expect(settings.getByText('The audit trail verifies.')).toBeVisible();
+  const activity = settings.locator('section', { has: page.getByRole('heading', { name: 'Recent activity' }) });
+  await expect(activity).toContainText('Allowed');
+  await expect(activity).not.toContainText('@');
+  page.on('dialog', dialog => dialog.accept());
+  await settings.getByRole('button', { name: 'Revoke revoked-ui@tenant.test' }).click();
+  await expect(page.getByRole('status')).toHaveText('Membership revoked.');
+  await expect(activity).toContainText('update');
+
+  // The revoked member's next action ends their session rather than showing stale data.
+  await memberPage.getByRole('button', { name: 'Empty synthetic (active)' }).click();
+  await expect(memberPage.getByRole('status')).toHaveText('authentication required');
+  await expect(memberPage.locator('#engagement')).not.toContainText('Empty synthetic');
+  await memberPage.close();
 });

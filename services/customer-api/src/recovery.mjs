@@ -7,14 +7,25 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { sealEntry, verifyChain } from './audit-events.mjs';
+import { keyRing, LEDGER, readEpochs, verifyChain } from './audit-events.mjs';
 
 const MAGIC = Buffer.from('TSCB1');
-const LEDGER = 'ledger';
 export const DEFAULT_BACKUP_MS = 3600_000;
 export const DEFAULT_BACKUPS_KEPT = 24;
 
 export class RecoveryError extends Error {}
+
+// A restore that stopped part way leaves this file, and a directory with half a trail in it.
+export const RESTORE_MARKER = 'restore.partial';
+
+// Clears a directory that a restore began in and did not finish, so it can be tried again.
+// Only a marked directory, and only what a restore writes there: never a live service's data.
+export function abandonInterruptedRestore(dataDir) {
+  if (!existsSync(join(dataDir, RESTORE_MARKER))) throw new RecoveryError('no interrupted restore is recorded here');
+  for (const name of ['audit', 'artifacts']) rmSync(join(dataDir, name), { recursive: true, force: true });
+  rmSync(join(dataDir, RESTORE_MARKER));
+  return true;
+}
 
 const checkKey = key => {
   if (!Buffer.isBuffer(key) || key.length !== 32) throw new RecoveryError('the backup key is 32 bytes');
@@ -58,42 +69,29 @@ const readBase = (dir, chain) => {
     return null;
   }
 };
-const chainFiles = (dir, chain) => ({ text: read(join(dir, `${chain}.jsonl`)), head: readHead(dir, chain), base: readBase(dir, chain) });
+const chainFiles = (dir, chain) => ({ text: read(join(dir, `${chain}.jsonl`)), head: readHead(dir, chain), base: readBase(dir, chain),
+  epochs: readEpochs(dir, chain) });
 const chainNames = dir => existsSync(dir)
   ? [...new Set(readdirSync(dir).filter(f => /\.(jsonl|head)$/.test(f)).map(f => f.replace(/\.(jsonl|head)$/, '')))] : [];
-function writeChain(dir, chain, { text, head, base }) {
+function writeChain(dir, chain, { text, head, base, epochs }) {
   if (text) writeFileSync(join(dir, `${chain}.jsonl`), text, { mode: 0o600 });
   if (head) writeFileSync(join(dir, `${chain}.head`), JSON.stringify(head), { mode: 0o600 });
   if (base) writeFileSync(join(dir, `${chain}.base`), JSON.stringify(base), { mode: 0o600 });
-}
-
-// Changes a restore must not undo: identifiers and new values only.
-export function createLedger(dir, supplied) {
-  const key = () => supplied ?? readFileSync(join(dir, 'audit.key'));
-  let head = readHead(dir, LEDGER);
-  return {
-    add(entry) {
-      const body = { seq: (head?.seq ?? 0) + 1, prev: head?.mac ?? null, ...entry };
-      const mac = sealEntry(key(), LEDGER, body);
-      appendFileSync(join(dir, `${LEDGER}.jsonl`), `${JSON.stringify({ ...body, mac })}\n`, { mode: 0o600, flush: true });
-      head = { seq: body.seq, mac };
-      writeFileSync(join(dir, `${LEDGER}.head`), JSON.stringify(head), { mode: 0o600, flush: true });
-    },
-    position: () => head?.seq ?? 0,
-  };
+  if (epochs) writeFileSync(join(dir, `${chain}.epochs`), JSON.stringify(epochs), { mode: 0o600 });
 }
 
 // The audit directory as a backup carries it. A chain that fails is not copied silently.
 export function dumpTrail(dir, supplied) {
-  const key = supplied ?? readFileSync(join(dir, 'audit.key'));
+  // The generated key is part of the backup; keys the operator supplied never are.
+  const generated = supplied ? null : readFileSync(join(dir, 'audit.key'));
+  const ring = keyRing(supplied ?? generated);
   const chains = {};
   for (const chain of chainNames(dir)) {
     const files = chainFiles(dir, chain);
-    if (!verifyChain(chain, files.text, key, files.head, files.base).integrity.valid) throw new RecoveryError(`the ${chain} chain does not verify`);
+    if (!verifyChain(chain, files.text, ring, files.head, files.base, files.epochs).integrity.valid) throw new RecoveryError(`the ${chain} chain does not verify`);
     chains[chain] = files;
   }
-  // A key the operator supplied is never written into a backup.
-  return { key: supplied ? null : key.toString('base64'), chains };
+  return { key: generated ? generated.toString('base64') : null, chains };
 }
 
 /*
@@ -106,8 +104,9 @@ export function restoreTrail(dir, snapshot, survivingDir, supplied) {
   if (existsSync(dir) && readdirSync(dir).length) throw new RecoveryError('the audit directory is not empty');
   if (!snapshot.key && !supplied) throw new RecoveryError('the backup holds no audit key; supply it');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const key = supplied ?? Buffer.from(snapshot.key, 'base64');
-  if (!supplied) writeFileSync(join(dir, 'audit.key'), key, { flag: 'wx', mode: 0o600 });
+  const generated = supplied ? null : Buffer.from(snapshot.key, 'base64');
+  const key = keyRing(supplied ?? generated);
+  if (generated) writeFileSync(join(dir, 'audit.key'), generated, { flag: 'wx', mode: 0o600 });
   const surviving = survivingDir ? chainNames(survivingDir) : [];
   let entries = null;
   for (const chain of new Set([...Object.keys(snapshot.chains), ...surviving])) {
@@ -115,7 +114,7 @@ export function restoreTrail(dir, snapshot, survivingDir, supplied) {
     let chosen = backed;
     if (surviving.includes(chain)) {
       const current = chainFiles(survivingDir, chain);
-      const { items, integrity } = verifyChain(chain, current.text, key, current.head, current.base);
+      const { items, integrity } = verifyChain(chain, current.text, key, current.head, current.base, current.epochs);
       // The backup's newest event is in the surviving chain, or is exactly its checkpoint.
       // Pruned past it, continuity cannot be shown, so the restore stops.
       const offset = current.base?.seq ?? 0;

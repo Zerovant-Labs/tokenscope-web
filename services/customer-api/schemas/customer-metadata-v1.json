@@ -2556,6 +2556,51 @@
           }
         }
       }
+    },
+    "oidc_session_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id_token",
+        "nonce",
+        "organization_id"
+      ],
+      "properties": {
+        "organization_id": {
+          "type": "string",
+          "pattern": "^org_[0-9a-f]{16}$"
+        },
+        "id_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "nonce": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "oidc_staff_session_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id_token",
+        "nonce"
+      ],
+      "properties": {
+        "id_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "nonce": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
     }
   }
 }
