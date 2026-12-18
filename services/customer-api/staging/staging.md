@@ -4,6 +4,12 @@ One host, everything on loopback, synthetic data only. This wires the customer A
 PostgreSQL. It is a **rehearsal of the wiring**, not a deployment: no real host, certificate, paid service or customer is involved, and nothing here has had external review.
 `staging.env.example` is the environment; `tests/real/staging-config.mjs` builds the same thing for the rehearsal.
 
+## A defect fixed in this change, and what it means for earlier runs
+
+Before this change, stopping the service (`SIGTERM`, or any normal `close()`) **deleted every stored evidence file and its wrapped key** when `CUSTOMER_API_DATA_DIR` was set. It was found by this rehearsal. Any earlier run, rehearsal or demo that used a
+named data directory and was stopped normally could have lost its stored files; records were memory-only before PostgreSQL, so the loss was not noticed. A service with a named data directory now only releases the keys it holds and deletes nothing
+(`tests/stop-keeps-files.test.mjs`). Backups taken earlier still hold the files they were taken with.
+
 ## What each piece does
 
 | Piece | Used for | Setting |
