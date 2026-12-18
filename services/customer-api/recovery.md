@@ -152,3 +152,12 @@ What does exist is recovery of **records, accounts, files and the audit trail to
   service never reaches a running service; each restored file's key is wrapped before start, so the next restart can read it.
 
 Exercised against a fake object store and a fake OpenBao only. Not exercised: a real sink, a real key service, a cold start on another host.
+
+## Real-service runs
+
+`npm run test:real` (on demand; not part of `node --test` or CI) starts `bao server -dev` and `minio server` on
+loopback with random throwaway credentials and temporary directories, runs the OpenBao key provider, Transit wrapping,
+the S3 sink, the corrupted-backup rejection and the combined recovery against them, then stops what it started and
+deletes the directories. It is skipped when a binary is absent. Last run: OpenBao 2.7.4 and MinIO RELEASE.2025-10-15,
+6 of 6 passed. Findings from real servers: OpenBao creates a missing Transit key on encrypt, so `verify()` reads the key
+first and the service refuses to start without it. Keycloak has not been run against a real server.

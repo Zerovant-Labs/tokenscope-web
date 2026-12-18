@@ -24,7 +24,12 @@ export async function fakeOpenBao({ token = 'synthetic-dev-token', secrets = {},
         return value === undefined ? reply(res, 404, { errors: [] })
           : reply(res, 200, { data: { data: value, metadata: { created_time: '2026-01-01T00:00:00Z', deletion_time: '', destroyed: false, version: 1 } } });
       }
+      if (req.method === 'GET' && (match = /^\/v1\/transit\/keys\/([^/]+)$/.exec(req.url))) {
+        return masters.has(match[1]) ? reply(res, 200, { data: { name: match[1], type: 'aes256-gcm96', supports_encryption: true, supports_decryption: true } }) : reply(res, 404, { errors: [] });
+      }
       if (req.method === 'POST' && (match = /^\/v1\/transit\/(encrypt|decrypt)\/([^/]+)$/.exec(req.url))) {
+        // As the real server does: encrypting under an unknown name creates the key; decrypting does not.
+        if (match[1] === 'encrypt' && !masters.has(match[2])) masters.set(match[2], randomBytes(32));
         const master = masters.get(match[2]);
         if (!master) return reply(res, 400, { errors: ['encryption key not found'] });
         try {
