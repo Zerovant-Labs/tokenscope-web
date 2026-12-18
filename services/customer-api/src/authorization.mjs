@@ -20,6 +20,8 @@ export const POLICY = Object.freeze({
   monitorevent: { read: ALL, create: WRITERS },
   acknowledgment: { read: ALL, create: WRITERS },
   preference: { read: ALL, create: ALL, update: ALL },
+  // Scan's pilot report, imported as recorded by whoever may import evidence; reviewers read it like evidence.
+  pilotreport: { read: [...ALL, 'staff_reviewer'], create: WRITERS },
   // Readiness, quota and audit status: counts and identifiers, never content.
   operations: { read: ['staff_admin'] },
   subscription: { read: ['owner', 'staff_admin'], create: ['staff_admin'], update: ['staff_admin'] },

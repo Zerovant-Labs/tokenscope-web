@@ -286,8 +286,23 @@ function writeApiFiles() {
   }
 }
 
-async function startApi() {
+const runningRecord = name => { const rec = readState().pids[name]; return rec && alive(rec.pid) && commandOf(rec.pid).includes(rec.mark) ? rec : null; };
+
+// A process already running keeps its pid and its data: it is only asked whether it is ready (authenticated, as the monitoring
+// stack will ask). A new process is waited for by its start-up log line, which a running one never writes again.
+async function startApi({ waitMs = 120_000 } = {}) {
   writeApiFiles();
+  const existing = runningRecord('api');
+  if (existing) {
+    let last = 'no answer';
+    const ready = async () => {
+      const r = await fetch(`http://127.0.0.1:${PORTS.api}/v1/health/ready`, { headers: { Authorization: `Bearer ${readSecret('metrics.token')}` } }).catch(() => null);
+      last = r ? `status ${r.status}` : 'no answer';
+      return r?.status === 200;
+    };
+    await until(ready, 'the running API', Math.max(1, Math.round(waitMs / 250)), 250).catch(() => { throw new Error(`the API already running (pid ${existing.pid}) is not ready: ${last}`); });
+    return say(`  api: already running (pid ${existing.pid}), ready; its data and process were left alone`);
+  }
   mkdirSync(L.data.api, { recursive: true, mode: 0o700 });
   const log = join(L.run, 'api.log');
   const before = existsSync(log) ? readFileSync(log, 'utf8').length : 0;

@@ -72,10 +72,11 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | `GET /v1/deletions`, `/v1/deletions/{id}/audit` | Staff administrator: what was deleted, and its audit trail |
 | `GET /v1/audit` | Staff administrator: events outside any organization |
 | `GET`, `POST /v1/organizations/{org}/monitorevents`; `acknowledgments`; `preferences` | Monitoring history, acknowledgments and a person's own notice settings (WEB17) |
+| `GET`, `POST /v1/organizations/{org}/pilotreports` | Scan's pilot report, loaded into an engagement and read back with its comparison (WEB22) |
 
 Collections: `memberships`, `engagements`, `consents`, `revisions`, `profiles`,
-`evidence`, `reviews`, `remediations`, `retests`, `subscriptions`, `grants` and
-`audit` (read only).
+`evidence`, `reviews`, `remediations`, `retests`, `subscriptions`, `grants`,
+`pilotreports` and `audit` (read only).
 
 Errors are `{"error": "..."}` with `400`, `401`, `403`, `404`, `409`, `413`,
 `415`, `421` or `500`.
@@ -95,6 +96,7 @@ C is create, R is read, U is update. An empty cell is denied.
 | Review | R | R | R | C R | |
 | Remediation | C R U | C R U | R | R | |
 | Retest decision | R | R | R | C R | |
+| Pilot report | C R | C R | R | R | |
 | Operational status | | | | | R |
 | Subscription | R | | | | C R U |
 | Audit | R | | | | R |
@@ -280,6 +282,40 @@ Not done: legal review of the consent wording, a customer-signed or countersigne
   fix, which the page reports as not retested.
 - Every change to a fix is appended to its history, at most 200 entries; after
   that further changes are refused rather than old ones dropped.
+
+## Pilot review states (WEB22)
+
+Scan's pilot command (`tokenscope-scan-pilot`, Scan PR #32) writes `pilot-report.json`, schema `tokenscope-scan.pilot-report.v1`. This service
+carries one through the engagement records it already has: intake and consent, the report as evidence, a review per finding, remediation, and
+a retest. Nothing here runs a scan, scores, ranks or approves. Fixtures and the scripted walkthrough are in `pilot/` (`pilot/fixtures/README.md`).
+
+**Load** `POST /v1/organizations/{org}/pilotreports` with `{"engagement_id", "document": <the pilot-report.json, as written>}`; owner or member, into an
+open engagement with import consent in force. The body is validated against a closed schema (unknown fields, a score, or a status outside
+`assessed`/`inconclusive`/`unassessed` is `400`). Refused with `409`: a report whose `scope.program_id` is not the engagement's target program; whose saved scan is not
+of the scoped program (`scan_matches_scope` false); with no `observed_program_sha256`; for which no revision with that digest is registered in the engagement
+(register one first); or that is already loaded. The record keeps the report as recorded (Scan's `rendered` text is dropped; it is derived), gives each finding a `key`
+(a hash of its rule, instruction and title, so it survives a changed message or pointer), creates the report's own `evidence` record (`kind: report`, its SHA-256 over the canonical JSON,
+no stored file) and stores a `compare` against the report loaded just before it:
+
+| `compare` field | Meaning |
+| --- | --- |
+| `relation` | `no_previous_report`, `digest_unchanged`, `digest_changed` or `unknown`, from the two observed digests |
+| `prior_matches` | whether this report's pinned prior digest is the previous report's observed digest (`null`: none pinned) |
+| `agrees_with_report` | whether Scan's own `retest` word equals `relation` (`null`: cannot be said) |
+| `findings` | `still_reported`, `no_longer_reported`, `new`: lists of finding keys |
+| `items_changed` | items whose disposition changed between the two |
+
+An item Scan did not assess stays `unassessed` everywhere (the page says "Not assessed"). There is no score, total or percentage in any record or page, and
+**`no_longer_reported` does not mean fixed**: a later report may simply not assess it.
+
+**Review** `POST .../reviews` as before, with optional `pilot_report_id` and `finding_key` (both or neither) and the report's `evidence_id`; the report and finding must exist in the
+engagement (`404`). Dispositions now also include `confirmed_with_qualification` and `rejected_property_or_fixture`. **Remediation** of a review of a pilot finding is refused (`409`) unless its disposition is
+`confirmed` or `confirmed_with_qualification` (a finding not confirmed returns to review). **Retest** (`POST .../retests`, assigned staff reviewer, unchanged) on a remediation of a pilot finding additionally needs
+the fix evidence to be a pilot report loaded after the reviewed one (`409` otherwise), for a different observed program digest (`409`: a retest is a new assessment of a changed build), and `passed` is refused
+(`409`) while that report still lists the finding. The reviewer still decides and gives a rationale; a passed retest says nothing about items the report did not assess.
+
+Not done: the report is not verified against Scan (no signature exists); a staff-side page of its own (reviewers use the workspace forms); notification of any state; legal or customer
+review of the wording; a screen-reader pass; a finding present in neither report is not tracked. The existing `evidence` upload and download routes do not apply to these evidence records (no file is stored).
 
 ## Account settings (WEB19)
 

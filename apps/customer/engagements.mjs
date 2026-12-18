@@ -2,6 +2,7 @@
 // retest status. Every value is rendered as text.
 import { monitoringSection } from './monitoring.mjs';
 import { guard, retentionLines } from './kit.mjs';
+import { pilotSection } from './pilot.mjs';
 import { remediationSection } from './remediation.mjs';
 import { activationSection, consentSection } from './intake.mjs';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -111,6 +112,7 @@ export function engagementView(engagement, records, now, context) {
   keeping.append(element('h3', 'Retention and deletion'));
   for (const line of retentionLines(engagement, context.retention, now, when)) keeping.append(element('p', line));
   view.append(keeping);
+  view.append(pilotSection(engagement, mine, context));
   view.append(remediationSection(engagement, mine, context));
   view.append(monitoringSection(engagement, mine, context));
   return view;

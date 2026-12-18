@@ -24,6 +24,7 @@ import { AuthError, createIdentity, newId, POLICY } from './identity.mjs';
 import { connect as connectPostgres } from './postgres.mjs';
 import { postgresRecordStore } from './record-store.mjs';
 import { shipDatabaseBackup } from './db-backup.mjs';
+import { compare as comparePilot, normalize as normalizePilot } from './pilot-report.mjs';
 import { countRecords, deleteEngagement, dueForDeletion, exportOrganization, retentionPolicy } from './retention.mjs';
 
 export { abandonInterruptedRestore };
@@ -64,9 +65,9 @@ export function valid(node, value) {
 /* ---- Service --------------------------------------------------------- */
 const COLLECTIONS = { memberships: 'membership', engagements: 'engagement', consents: 'consent', revisions: 'revision',
   profiles: 'profile', evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', retests: 'retest',
-  monitorevents: 'monitorevent', acknowledgments: 'acknowledgment', preferences: 'preference', audit: 'audit' };
+  monitorevents: 'monitorevent', acknowledgments: 'acknowledgment', preferences: 'preference', pilotreports: 'pilotreport', audit: 'audit' };
 const PREFIX = { membership: 'mem', engagement: 'eng', consent: 'con', revision: 'rev', profile: 'prf', evidence: 'evd',
-  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts', monitorevent: 'mev', acknowledgment: 'ack', preference: 'ntf' };
+  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts', monitorevent: 'mev', acknowledgment: 'ack', preference: 'ntf', pilotreport: 'plt' };
 const MAX_BODY = 64 * 1024;
 const STEP_UP = new Set(['export.read', 'data.delete', 'membership.create', 'membership.update', 'reviewers.update',
   'subscription.create', 'subscription.update']);
@@ -280,6 +281,20 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     }
   }
 
+  // A retest of a pilot finding is a new assessment: its evidence is a pilot report for a changed program digest, loaded after the
+  // one that was reviewed. It cannot pass while that report still lists the finding. Not listing it is not proof of a fix: that
+  // judgment stays with the reviewer, who gives a rationale.
+  function pilotRetestRules(bucket, fix, body) {
+    const reviewed = bucket.review.get(fix.review_id);
+    if (!reviewed?.finding_key) return;
+    const newer = [...bucket.pilotreport.values()].find(p => p.evidence_id === fix.evidence_id);
+    if (!newer) stop(409, 'a retest of a pilot finding needs a pilot report as the fix evidence');
+    const older = bucket.pilotreport.get(reviewed.pilot_report_id);
+    if (!older || newer.created_at < older.created_at || newer.id === older.id) stop(409, 'the fix evidence must be a pilot report loaded after the one that was reviewed');
+    if (newer.report.observed_program_sha256 === older.report.observed_program_sha256) stop(409, 'the fix evidence is a report for the same program digest; a retest needs a changed one');
+    if (body.decision === 'passed' && newer.report.findings.some(f => f.key === reviewed.finding_key)) stop(409, 'that report still lists the finding, so it cannot pass');
+  }
+
   const PREPARE = {
     membership: invite,
     engagement: (principal, bucket, body) => {
@@ -304,10 +319,19 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       inEngagement(bucket.evidence, body.evidence_id, body.engagement_id);
       // A severity without its reason is not a reviewed severity.
       if (Boolean(body.severity) !== Boolean(body.severity_rationale)) stop(400, 'give a severity and its rationale together');
+      // A review of a finding of a loaded pilot report names both the report and the finding, and the report's own evidence.
+      if (Boolean(body.pilot_report_id) !== Boolean(body.finding_key)) stop(400, 'name the pilot report and the finding together');
+      if (body.pilot_report_id) {
+        const loaded = inEngagement(bucket.pilotreport, body.pilot_report_id, body.engagement_id);
+        if (loaded.evidence_id !== body.evidence_id) stop(400, 'the evidence is not that pilot report\'s');
+        if (!loaded.report.findings.some(f => f.key === body.finding_key)) stop(404, 'the report has no such finding');
+      }
       return { ...body, severity: body.severity ?? null, severity_rationale: body.severity_rationale ?? null, reviewer_id: principal.accountId };
     },
     remediation: (principal, bucket, body) => {
-      inEngagement(bucket.review, body.review_id, body.engagement_id);
+      const reviewed = inEngagement(bucket.review, body.review_id, body.engagement_id);
+      // Only a confirmed finding goes to remediation; one that was not confirmed or needs more evidence returns to review.
+      if (reviewed.finding_key && !['confirmed', 'confirmed_with_qualification'].includes(reviewed.disposition)) stop(409, 'only a confirmed finding is remediated');
       assignable(bucket, body.assignee_id);
       const made = { ...body, assignee_id: body.assignee_id ?? null, evidence_id: null, status: 'open' };
       return { ...made, history: [change(principal, made)] };
@@ -316,6 +340,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       const fix = inEngagement(bucket.remediation, body.remediation_id, body.engagement_id);
       if (fix.status !== 'fix_submitted' || !fix.evidence_id) stop(409, 'no submitted fix with evidence to retest');
       if (fix.history.length >= MAX_HISTORY) stop(409, 'history is full');
+      pilotRetestRules(bucket, fix, body);
       // A failed retest reopens the fix; a passed one closes it.
       const status = { passed: 'closed', failed: 'open' }[body.decision];
       if (status) {
@@ -332,6 +357,28 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       const same = [...bucket.monitorevent.values()].find(m => m.engagement_id === body.engagement_id && m.event.sequence === body.event.sequence);
       if (same) stop(409, isDeepStrictEqual(same.event, body.event) ? 'event already imported' : 'conflicting event for this sequence');
       return { engagement_id: body.engagement_id, imported_by: principal.accountId, event: body.event };
+    },
+    // Scan's pilot report, imported as recorded. Nothing here runs a scan, scores or retests; see src/pilot-report.mjs.
+    pilotreport: (principal, bucket, body) => {
+      const engagement = openEngagement(bucket, body.engagement_id);
+      if (!consentActive(bucket, body.engagement_id, 'import_evidence', now())) stop(409, 'no import consent in force');
+      const { report, digest, error } = normalizePilot(body.document);
+      if (error) stop(400, error);
+      if (report.scope.program_id !== engagement.target_program_id) stop(409, 'the report is for a different program than the engagement');
+      if (!report.scan_matches_scope) stop(409, 'the report\'s saved scan is not of the scoped program');
+      if (!report.observed_program_sha256) stop(409, 'the report has no observed program digest, so it cannot be tied to a registered revision');
+      const revision = [...bucket.revision.values()].find(r => r.engagement_id === engagement.id && r.elf_sha256 === report.observed_program_sha256);
+      if (!revision) stop(409, 'register a revision with the report\'s observed program digest first');
+      const loaded = [...bucket.pilotreport.values()].filter(p => p.engagement_id === engagement.id);
+      if (loaded.some(p => p.report_sha256 === digest)) stop(409, 'this report is already loaded');
+      const previous = loaded.at(-1);
+      // Its own evidence record, so that reviews, fixes and retests refer to it as they do to any evidence.
+      const evidence = { id: newId('evd'), organization_id: bucket.record.id, created_at: now(), engagement_id: engagement.id, revision_id: revision.id,
+        profile_record_id: null, kind: 'report', artifact_sha256: digest, size_bytes: Buffer.byteLength(JSON.stringify(report)) };
+      bucket.evidence.set(evidence.id, evidence);
+      audit(bucket, principal, 'create', 'evidence', evidence.id, 'allowed', engagement.id);
+      return { engagement_id: engagement.id, imported_by: principal.accountId, evidence_id: evidence.id, revision_id: revision.id, report_sha256: digest, report,
+        compare: comparePilot(previous, report) };
     },
     acknowledgment: (principal, bucket, body) => {
       const event = bucket.monitorevent.get(body.monitor_event_id) || notFound();
@@ -1198,7 +1245,7 @@ async function readJson(request) {
 const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', ['main.mjs', 'text/javascript']],
   ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']], ['/app/remediation.mjs', ['remediation.mjs', 'text/javascript']],
   ['/app/monitoring.mjs', ['monitoring.mjs', 'text/javascript']], ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']],
-  ['/app/kit.mjs', ['kit.mjs', 'text/javascript']], ['/app/intake.mjs', ['intake.mjs', 'text/javascript']]]);
+  ['/app/kit.mjs', ['kit.mjs', 'text/javascript']], ['/app/intake.mjs', ['intake.mjs', 'text/javascript']], ['/app/pilot.mjs', ['pilot.mjs', 'text/javascript']]]);
 const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
