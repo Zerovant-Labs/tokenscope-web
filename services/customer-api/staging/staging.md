@@ -43,4 +43,6 @@ Starts real OpenBao (dev), MinIO and PostgreSQL (TLS) with throwaway credentials
 4. The database host lost: a new database restored from the latest database backup in the store, the service started on it; the write made after that backup is gone, everything earlier and the file are intact.
 5. Keycloak (when present): a realm with users, links applied at start, sign-in through the real realm; unlinked and password-only staff refused; staff with the OTP step-up accepted; a password-only customer is single-factor and refused for export.
 
+Last run, 2026-12-18: 5 of 5 passed, including step 5 against Keycloak 26.8.3 (start-dev, loopback http) run by another session; the earlier runs without Keycloak passed 4 of 4.
+
 What it does not show: TLS to the service (the TLS and metrics profile is separate work), a production Keycloak, OpenBao or MinIO (all dev instances), multiple hosts, real DNS or email, load, or any external review.
