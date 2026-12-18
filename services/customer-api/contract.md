@@ -372,3 +372,5 @@ cd services/customer-api && npm test
 ```
 
 Node.js 22 or later, with no dependencies.
+
+A staging configuration and its loopback rehearsal are in [staging/staging.md](staging/staging.md). It is a rehearsal of the wiring on one host with dev instances, not a deployment.

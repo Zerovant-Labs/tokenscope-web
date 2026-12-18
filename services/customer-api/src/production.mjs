@@ -6,7 +6,7 @@
 //  - recovery verification: a backup restored into a scratch directory and compared.
 // Nothing here contacts a service, provisions anything or stores a key beside what it protects.
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { DEFAULT_BACKUP_MAX_AGE_MS, DEFAULT_BACKUPS_KEPT, openBackup, RecoveryError, sealBackup } from './recovery.mjs';
@@ -32,6 +32,22 @@ export function secretFile(file, { apart = [], what }) {
   if (info.mode & 0o077) refuse(`${what} is readable by others; make it owner-only`);
   for (const dir of apart.filter(Boolean)) if (inside(dir, file)) refuse(`${what} is inside ${dir}, which it must be kept apart from`);
   return readFileSync(file);
+}
+
+// Development and staging only: invitations are written here instead of being sent, one JSON line each. The file is
+// owner-only (created that way; an existing one with wider permissions is refused) and outside the data directory, and
+// is the only place an invitation token goes: never a log line, a metric or a response.
+export function outboxDelivery(file, { apart = [] } = {}) {
+  if (typeof file !== 'string' || !isAbsolute(file)) refuse('the outbox file must be an absolute path');
+  for (const dir of apart.filter(Boolean)) if (inside(dir, file)) refuse(`the outbox file is inside ${dir}, which it must be kept apart from`);
+  if (existsSync(file)) {
+    const info = statSync(file);
+    if (!info.isFile()) refuse('the outbox file is not a file');
+    if (info.mode & 0o077) refuse('the outbox file is readable by others; make it owner-only');
+  } else {
+    writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
+  }
+  return message => appendFileSync(file, `${JSON.stringify(message)}\n`, { mode: 0o600 });
 }
 
 /* ---- TLS ----------------------------------------------------------- */
@@ -287,6 +303,13 @@ export function validateConfiguration(env) {
   } else if (['CUSTOMER_API_POSTGRES_PORT', 'CUSTOMER_API_POSTGRES_DATABASE', 'CUSTOMER_API_POSTGRES_USER', 'CUSTOMER_API_POSTGRES_PASSWORD_FILE', 'CUSTOMER_API_POSTGRES_CA_FILE', 'CUSTOMER_API_POSTGRES_SERVERNAME'].some(set)) {
     problems.push('CUSTOMER_API_POSTGRES_HOST is needed for the other CUSTOMER_API_POSTGRES_ variables');
   }
+  // Development and staging mechanisms with no HTTP route: off unless set, and refused outright under the production profile.
+  for (const name of ['CUSTOMER_API_OUTBOX_FILE', 'CUSTOMER_API_BOOTSTRAP_STAFF', 'CUSTOMER_API_OIDC_LINKS']) {
+    absolute(name);
+    if (set(name) && profile === 'production') problems.push(`production does not take ${name}: it is a development and staging mechanism`);
+  }
+  if (set('CUSTOMER_API_BOOTSTRAP_STAFF') && !set('CUSTOMER_API_OUTBOX_FILE')) problems.push('CUSTOMER_API_BOOTSTRAP_STAFF needs CUSTOMER_API_OUTBOX_FILE: the invitation has nowhere else to go');
+  if (set('CUSTOMER_API_OIDC_LINKS') && !set('CUSTOMER_API_OIDC_CONFIG')) problems.push('CUSTOMER_API_OIDC_LINKS needs CUSTOMER_API_OIDC_CONFIG');
   const keyed = set('CUSTOMER_API_KEY_FILE') || bao;
   const backing = set('CUSTOMER_API_BACKUP_SINK') || set('CUSTOMER_API_BACKUP_DIR') || s3;
   if (backing && !keyed && !set('CUSTOMER_API_BACKUP_KEY')) problems.push('backups are on but there is no backup key');
