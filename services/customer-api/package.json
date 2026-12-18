@@ -11,6 +11,7 @@
     "demo": "node src/demo.mjs",
     "test": "node --test",
     "test:real": "node --test tests/real/*.real.mjs",
-    "drill": "DRILL=1 node --test tests/real/drill.real.mjs"
+    "drill": "DRILL=1 node --test tests/real/drill.real.mjs",
+    "staging": "node staging/bringup.mjs"
   }
 }

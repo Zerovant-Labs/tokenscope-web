@@ -1,0 +1,37 @@
+{
+  "note": "Every download is verified against the SHA-256 below before it is unpacked; a mismatch deletes the file and stops. The pins were checked on 2026-12-19 against what each publisher states: Adoptium's API (JDK), the OpenBao release checksums.txt, ftp.postgresql.org's .sha256 file, and Keycloak's .sha1 file (Keycloak publishes no SHA-256, so its SHA-256 is the one computed on that date from a download whose SHA-1 matched). Signatures (gpg/sigstore) are NOT checked: that is a gap, see staging-bringup.md. MinIO is not here: its project is archived and dl.min.io answers 410 Gone, so there is no verifiable source; the bring-up uses the directory backup sink.",
+  "tools": {
+    "jdk": {
+      "version": "21.0.13.1+2",
+      "for": "Keycloak",
+      "kind": "archive",
+      "platforms": {
+        "darwin-arm64": { "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz", "sha256": "48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e16ad0b14", "format": "tar" },
+        "linux-x64": { "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz", "sha256": "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e", "format": "tar" }
+      }
+    },
+    "keycloak": {
+      "version": "26.8.3",
+      "kind": "archive",
+      "platforms": {
+        "any": { "url": "https://github.com/keycloak/keycloak/releases/download/26.8.3/keycloak-26.8.3.zip", "sha256": "288125e5bcb833cd4fee47deeee4a01ede0d5100d2a024cd50f0955df077b726", "format": "zip" }
+      }
+    },
+    "openbao": {
+      "version": "2.7.4",
+      "kind": "archive",
+      "platforms": {
+        "darwin-arm64": { "url": "https://github.com/openbao/openbao/releases/download/v2.7.4/openbao_2.7.4_darwin_arm64.tar.gz", "sha256": "b6eeaff4e61f884b497ce7eaf5324e9689747b93f5138dac9f53fdc915859791", "format": "tar" },
+        "linux-x64": { "url": "https://github.com/openbao/openbao/releases/download/v2.7.4/openbao_2.7.4_linux_amd64.tar.gz", "sha256": "07da74902ea02b35acf06dd5e446e02fd8dd982f82ca06a0ae6c4e27a38d0cd4", "format": "tar" }
+      }
+    },
+    "postgresql": {
+      "version": "17.12",
+      "kind": "source",
+      "note": "Built from the source tarball with OpenSSL (needed for TLS). Needs a C compiler, make and OpenSSL headers on the host.",
+      "platforms": {
+        "any": { "url": "https://ftp.postgresql.org/pub/source/v17.12/postgresql-17.12.tar.bz2", "sha256": "9cf136a703d8ee2f83465c43be4e9e8e7930c82b0bfba13be7e2537be769ac55", "format": "tar" }
+      }
+    }
+  }
+}
