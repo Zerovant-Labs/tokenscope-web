@@ -9,8 +9,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createOidcBoundary } from './oidc.mjs';
+import { createOidcBoundary, OidcError } from './oidc.mjs';
 import { directorySink, fileKeyProvider, resolveKeys, shipBackup, tlsOptions, validateConfiguration } from './production.mjs';
+import { openBaoKeyProvider, openBaoTransit, tokenFromFile } from './key-service.mjs';
+import { s3CredentialsFromFile, s3Sink } from './s3-sink.mjs';
+import { discoverIssuers } from './keycloak.mjs';
 import { createArtifactAccess, createArtifactStore, IntegrityError, MAX_ARTIFACT_BYTES, MAX_ORGANIZATION_BYTES } from './artifact-access.mjs';
 import { createAuditTrail } from './audit-events.mjs';
 import { abandonInterruptedRestore, DEFAULT_BACKUP_MS, RESTORE_MARKER, dumpTrail, openBackup, RecoveryError, restoreTrail, sealBackup, writeBackup } from './recovery.mjs';
@@ -69,7 +72,7 @@ class HttpError extends Error {
 const stop = (status, message) => { throw new HttpError(status, message); };
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {}, oidc,
+export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {}, oidc, keyService,
   providerStatus = { source: 'not connected' } } = {}) {
   const periods = retentionPolicy(retention);
   const directory = dataDir ?? mkdtempSync(join(tmpdir(), 'customer-api-'));
@@ -88,6 +91,18 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     nonces.set(nonce, now() + NONCE_MS);
     return { nonce };
   }
+  const refreshedAt = new Map();
+  async function refreshKeys(token) {
+    const issuer = boundary.issuerOf(token);
+    if (!issuer || !oidc.refresh || now() - (refreshedAt.get(issuer) ?? -Infinity) < 60_000) return false;
+    refreshedAt.set(issuer, now());
+    try {
+      boundary.replaceKeys(issuer, await oidc.refresh(issuer));
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async function oidcSession(body, source, organizationId) {
     if (!boundary) notFound();
     const live = nonces.get(body.nonce) > now();
@@ -95,7 +110,13 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     let who;
     try {
       if (!live) throw new Error('nonce');
-      who = boundary.verifyIdToken(body.id_token, { nonce: body.nonce });
+      try {
+        who = boundary.verifyIdToken(body.id_token, { nonce: body.nonce });
+      } catch (error) {
+        // An issuer that rotated its keys: read them again, at most once a minute each, and try once more.
+        if (!(error instanceof OidcError) || error.message !== 'unknown key' || !(await refreshKeys(body.id_token))) throw error;
+        who = boundary.verifyIdToken(body.id_token, { nonce: body.nonce });
+      }
     } catch {
       return identity.refuseOidc(organizationId, source);
     }
@@ -108,7 +129,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   const organizations = new Map();
 
   const access = createArtifactAccess({ now });
-  const artifacts = createArtifactStore({ dir: join(directory, 'artifacts'), now, maxOrganizationBytes });
+  const artifacts = createArtifactStore({ dir: join(directory, 'artifacts'), now, maxOrganizationBytes, keyService });
   const auditDir = join(directory, 'audit');
   // Restoring writes the trail first, so the service continues it.
   const restored = restore && openBackup(restore.backup, restore.key);
@@ -577,6 +598,26 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     return report;
   }
 
+  // Operator action: rotate every file's key, wrapping each new key before the old file goes.
+  // One that cannot be wrapped is put back as it was.
+  async function rotateArtifactKeysDurable() {
+    const report = rotateArtifactKeys();
+    const failed = [];
+    for (const bucket of organizations.values()) {
+      for (const evidence of bucket.evidence.values()) {
+        try {
+          await artifacts.commit(evidence.id);
+        } catch {
+          artifacts.rollback(evidence.id);
+          failed.push(evidence.id);
+        }
+      }
+    }
+    return { ...report, rotated: report.rotated - failed.length, failed: [...report.failed, ...failed] };
+  }
+  // After a restart: the stored files whose wrapped keys unwrap are readable again.
+  const reloadArtifacts = () => artifacts.reload();
+
   // The trusted recovery process: an operator who has confirmed, outside this service,
   // that the person should still have access. There is no HTTP route for it.
   const pendingReauthorization = () => identity.quarantined();
@@ -807,7 +848,18 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     const type = Object.hasOwn(COLLECTIONS, collection) ? COLLECTIONS[collection] : notFound();
     if (part === '/content') {
       if (type !== 'evidence') notFound();
-      if (method === 'PUT') return [201, upload(principal, bucket, id, body)];
+      if (method === 'PUT') {
+        const stored = upload(principal, bucket, id, body);
+        // With a key service the file's key must be wrapped before the upload counts as stored.
+        try {
+          await artifacts.commit(id);
+        } catch {
+          artifacts.destroy(id);
+          audit(bucket, principal, 'upload', 'content', id, 'rejected', bucket.evidence.get(id)?.engagement_id);
+          stop(503, 'the key service is unavailable; nothing was stored');
+        }
+        return [201, stored];
+      }
       if (method !== 'DELETE') notFound();
       removeContent(principal, bucket, id);
       return [204];
@@ -849,7 +901,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     rmSync(marker, { force: true }); // only a restore that finished leaves the directory unmarked
   }
 
-  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory };
+  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, rotateArtifactKeysDurable, reloadArtifacts, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory };
 }
 
 /* ---- HTTP ------------------------------------------------------------ */
@@ -947,23 +999,42 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const dataDir = env.CUSTOMER_API_DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url));
   // Every integration below is off unless its variable is set. Keys, certificates and backups
   // are kept apart from the data directory, and the service refuses to start if they are not.
+  const apart = [dataDir, env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_DIR];
+  // OpenBao: the same keys kept off the host, and a Transit key that wraps each stored file's key.
+  const bao = env.CUSTOMER_API_OPENBAO_ADDR ? { address: env.CUSTOMER_API_OPENBAO_ADDR, token: tokenFromFile(env.CUSTOMER_API_OPENBAO_TOKEN_FILE, apart),
+    development: env.CUSTOMER_API_KEYSERVICE_DEV === '1' } : null;
+  const keyService = bao && env.CUSTOMER_API_OPENBAO_TRANSIT_KEY ? openBaoTransit({ ...bao, keyName: env.CUSTOMER_API_OPENBAO_TRANSIT_KEY }) : undefined;
   const provided = env.CUSTOMER_API_KEY_FILE
-    ? await resolveKeys(fileKeyProvider({ file: env.CUSTOMER_API_KEY_FILE, dataDir, backupDir: env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_DIR })) : null;
+    ? await resolveKeys(fileKeyProvider({ file: env.CUSTOMER_API_KEY_FILE, dataDir, backupDir: env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_DIR }))
+    : bao ? await resolveKeys(openBaoKeyProvider({ ...bao, mount: env.CUSTOMER_API_OPENBAO_KV_MOUNT, path: env.CUSTOMER_API_OPENBAO_KV_PATH })) : null;
   // Federated sign-in is off unless an issuer file is given; the issuers are checked as the service starts.
-  const oidc = env.CUSTOMER_API_OIDC_CONFIG ? { issuers: JSON.parse(readFileSync(env.CUSTOMER_API_OIDC_CONFIG, 'utf8')).issuers } : undefined;
+  // An issuer marked "discover" has its keys read from its own discovery document (Keycloak or any OpenID provider).
+  const oidc = env.CUSTOMER_API_OIDC_CONFIG ? await discoverIssuers(JSON.parse(readFileSync(env.CUSTOMER_API_OIDC_CONFIG, 'utf8')).issuers) : undefined;
   const service = createService({
-    dataDir, oidc,
+    dataDir, oidc, keyService,
     audit: { ...(provided ? provided.audit : auditKeysFromEnvironment(env)),
       anchorFile: env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
   });
+  // A stored file whose key cannot be unwrapped stops the start: nothing is served half restored.
+  if (keyService) {
+    const reloaded = await service.reloadArtifacts();
+    if (reloaded.failed.length) {
+      console.error(`Not started. ${reloaded.failed.length} stored file key${reloaded.failed.length === 1 ? '' : 's'} could not be unwrapped by the key service.`);
+      process.exit(1);
+    }
+  }
   const backupKey = provided ? provided.backup : Buffer.from(env.CUSTOMER_API_BACKUP_KEY || '', 'hex');
   const interval = period('CUSTOMER_API_BACKUP_MS') ?? DEFAULT_BACKUP_MS;
-  if (env.CUSTOMER_API_BACKUP_SINK) {
-    const sink = directorySink(env.CUSTOMER_API_BACKUP_SINK, { dataDir });
+  if (env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_S3_ENDPOINT) {
+    const sink = env.CUSTOMER_API_BACKUP_S3_ENDPOINT
+      ? s3Sink({ endpoint: env.CUSTOMER_API_BACKUP_S3_ENDPOINT, bucket: env.CUSTOMER_API_BACKUP_S3_BUCKET, prefix: env.CUSTOMER_API_BACKUP_S3_PREFIX,
+        region: env.CUSTOMER_API_BACKUP_S3_REGION, development: env.CUSTOMER_API_BACKUP_S3_DEV === '1', ...s3CredentialsFromFile(env.CUSTOMER_API_BACKUP_S3_CREDENTIALS, apart) })
+      : directorySink(env.CUSTOMER_API_BACKUP_SINK, { dataDir });
     const take = () => shipBackup({ service, key: backupKey, sink, at: Date.now() });
-    take(); // fails at start, not at the first interval, if the sink or key is wrong
-    setInterval(take, interval).unref();
+    await take(); // fails at start, not at the first interval, if the sink or key is wrong
+    // A later failure is reported, never silent; the older backups are untouched by it.
+    setInterval(() => take().catch(error => console.error(`Backup failed: ${error.message}`)), interval).unref();
   } else if (env.CUSTOMER_API_BACKUP_DIR) {
     const take = () => writeBackup(service.backup(backupKey), env.CUSTOMER_API_BACKUP_DIR, Date.now());
     take();

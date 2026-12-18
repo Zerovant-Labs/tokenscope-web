@@ -10,8 +10,12 @@ and production objectives are not decided.
 
 | Objective | Target | How it is met or checked |
 | --- | --- | --- |
-| Recovery point | At most 1 hour of records and files | A scheduled backup every hour by default, when configured |
+| Recovery point | At most 1 hour of records and files | A scheduled backup every hour by default, when configured; the production profile refuses `CUSTOMER_API_BACKUP_MS` above one hour |
 | Recovery time | Under 1 minute for the synthetic test set | `tests/restore.test.mjs` restores two organizations and a 5 MiB file and measures it |
+
+Two further internal targets: restoration within **4 hours** (`RTO_MS`), and availability of
+**99.5%** measured by whoever operates it. Nothing here measures availability, the 4 hours
+is a target never demonstrated at scale, and none of the three is offered to a customer.
 
 The time does not include noticing the failure, finding the key or starting a
 host, and was not measured at any larger size.
@@ -104,3 +108,28 @@ If a restore stops part way (the backup loads but the service cannot start), the
 - There is no off-host copy, key rotation, or restore command; restoring is a
   call made by a developer.
 - Backup of a large data set holds everything in memory at once.
+
+## Off-host target: an S3-compatible object store
+
+`src/s3-sink.mjs` is a sink with the same four members as the directory sink, each returning a
+promise. Set `CUSTOMER_API_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_CREDENTIALS` (an owner-only JSON file of
+`access_key_id` and `secret_access_key`, kept apart from the data) and optionally `_PREFIX` and `_REGION`.
+The endpoint must be https; plain http works only for loopback with `CUSTOMER_API_BACKUP_S3_DEV=1`,
+which production refuses. Backups are sealed with AES-256-GCM under the backup key **before** they
+leave the host, so the store holds nothing readable; the sink adds no keys. Objects are written once
+(`If-None-Match: *`), read back and opened after each write, and trimmed only after that succeeds.
+A corrupted, truncated, replaced or foreign backup fails to open and is never restored.
+
+What was exercised: signing against the published AWS Signature Version 4 `get-vanilla` vector, and the
+sink over real HTTP against an **in-process fake** object store that verifies signatures with its own
+code (`tests/fakes/s3.mjs`, `tests/s3-sink.test.mjs`). **No MinIO or S3 service was run**, so behaviour
+against a real store (addressing, conditional writes, clock skew, large objects) is unverified.
+
+## Keys in an OpenBao key service
+
+`src/key-service.mjs` reads the audit and backup keys from a KV v2 secret (`CUSTOMER_API_OPENBAO_ADDR`,
+`_TOKEN_FILE`, `_KV_PATH`, optional `_KV_MOUNT`), and wraps each stored file's key with a Transit key
+(`_TRANSIT_KEY`), writing it beside the file only in wrapped form. After a restart `reloadArtifacts` makes
+those files readable again; a key that will not unwrap stops the start. Request shapes follow the OpenBao API
+documentation. Exercised only against an **in-process fake** (`tests/fakes/openbao.mjs`); **no OpenBao
+instance was run**. Records are still in memory, so this restores readable files, not records.

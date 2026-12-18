@@ -66,7 +66,7 @@ test('the provider’s keys run a service, rotate it, and a backup shipped under
   const { a } = await w.twoTenants();
   w.service.rotateAuditKey('k2');
   const sink = directorySink(join(root, 'offhost'), { dataDir: w.service.dataDir });
-  const shipped = shipBackup({ service: w.service, key: both.backup, sink, at: 1000 });
+  const shipped = await shipBackup({ service: w.service, key: both.backup, sink, at: 1000 });
   assert.match(shipped.name, /^backup-1000\.bin$/);
   assert.equal(sink.get(shipped.name).length, shipped.bytes);
   // Neither the audit keys nor the backup key are anywhere in the shipped bytes or beside them.
@@ -93,12 +93,12 @@ test('a sink that loses or alters a backup is noticed before older backups are d
   await w.twoTenants();
   const KEY = Buffer.alloc(32, 9);
   const sink = directorySink(join(root, 'sink'));
-  for (const at of [1000, 2000, 3000]) shipBackup({ service: w.service, key: KEY, sink, at, keep: 2, maxAgeMs: 10_000 });
+  for (const at of [1000, 2000, 3000]) await shipBackup({ service: w.service, key: KEY, sink, at, keep: 2, maxAgeMs: 10_000 });
   assert.deepEqual(sink.list().sort(), ['backup-2000.bin', 'backup-3000.bin'], 'count limit');
-  shipBackup({ service: w.service, key: KEY, sink, at: 20_000, keep: 24, maxAgeMs: 10_000 });
+  await shipBackup({ service: w.service, key: KEY, sink, at: 20_000, keep: 24, maxAgeMs: 10_000 });
   assert.deepEqual(sink.list(), ['backup-20000.bin'], 'age limit; the newest always stays');
   const lossy = { ...sink, get: name => { const b = Buffer.from(sink.get(name)); b[b.length - 1] ^= 1; return b; } };
-  assert.throws(() => shipBackup({ service: w.service, key: KEY, sink: lossy, at: 21_000 }), /different bytes/);
+  await assert.rejects(shipBackup({ service: w.service, key: KEY, sink: lossy, at: 21_000 }), /different bytes/);
   assert.ok(sink.list().includes('backup-20000.bin'), 'the earlier backup was not dropped');
   assert.throws(() => sink.get('../../etc/passwd'), /not a backup name/);
   assert.throws(() => sink.put('backup-1.bin.sh', Buffer.alloc(1)), /not a backup name/);
@@ -140,9 +140,9 @@ test('TLS is off by default, refuses an unsafe key file, and serves https from a
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   after(() => { server.closeAllConnections(); server.close(); try { service.close(); } catch { /* directory already removed */ } });
-  const get = path => new Promise((resolve, reject) => {
+  const get = (path, extra = {}) => new Promise((resolve, reject) => {
     let protocol;
-    const req = request({ host: '127.0.0.1', port: server.address().port, path, ca: readFileSync(cert), servername: 'localhost', checkServerIdentity: () => undefined }, res => {
+    const req = request({ host: '127.0.0.1', port: server.address().port, path, ca: readFileSync(cert), servername: 'localhost', checkServerIdentity: () => undefined, ...extra }, res => {
       protocol = res.socket.getProtocol();
       let text = '';
       res.on('data', chunk => { text += chunk; });
@@ -153,7 +153,10 @@ test('TLS is off by default, refuses an unsafe key file, and serves https from a
   });
   const [status, , protocol] = await get('/v1/session');
   assert.equal(status, 401);
-  assert.match(protocol, /^TLSv1\.[23]$/);
+  // 1.3 is what a current client gets; 1.2 is the floor; older is refused.
+  assert.equal(protocol, 'TLSv1.3');
+  assert.equal((await get('/v1/session', { maxVersion: 'TLSv1.2' }))[2], 'TLSv1.2');
+  await assert.rejects(get('/v1/session', { minVersion: 'TLSv1', maxVersion: 'TLSv1.1' }));
   // Plain text to the TLS port gets no answer.
   const plain = await fetch(`http://127.0.0.1:${server.address().port}/v1/session`).then(() => 'answered', () => 'refused');
   assert.equal(plain, 'refused');
@@ -221,4 +224,37 @@ test('the service process refuses to start on a bad or incomplete production con
   const oidc = run({ CUSTOMER_API_DATA_DIR: join(root, 'data3'), CUSTOMER_API_OIDC_CONFIG: join(root, 'oidc.json') });
   assert.notEqual(oidc.status, 0);
   assert.match(oidc.stderr, /issuer/);
+});
+
+test('a key service, an object store and the recovery point objective are configured safely or not at all', () => {
+  const PROD = { CUSTOMER_API_PROFILE: 'production', CUSTOMER_API_DATA_DIR: '/srv/synthetic/data', CUSTOMER_API_TLS_CERT: '/etc/synthetic/c.pem', CUSTOMER_API_TLS_KEY: '/etc/synthetic/k.pem',
+    CUSTOMER_API_AUDIT_ANCHOR: '/mnt/anchor/anchor.json', CUSTOMER_API_OPENBAO_ADDR: 'https://bao.example.test:8200', CUSTOMER_API_OPENBAO_TOKEN_FILE: '/etc/synthetic/token',
+    CUSTOMER_API_OPENBAO_KV_PATH: 'tokenscope/keys', CUSTOMER_API_OPENBAO_TRANSIT_KEY: 'artifacts', CUSTOMER_API_BACKUP_S3_ENDPOINT: 'https://s3.example.test',
+    CUSTOMER_API_BACKUP_S3_BUCKET: 'synthetic-backups', CUSTOMER_API_BACKUP_S3_CREDENTIALS: '/etc/synthetic/s3.json' };
+  assert.deepEqual(validateConfiguration(PROD), []);
+  const only = (changes, pattern) => {
+    const problems = validateConfiguration({ ...PROD, ...changes });
+    assert.ok(problems.some(p => pattern.test(p)), `${JSON.stringify(changes)} -> ${problems}`);
+  };
+  only({ CUSTOMER_API_OPENBAO_ADDR: 'http://bao.example.test:8200' }, /must be https/);
+  only({ CUSTOMER_API_OPENBAO_ADDR: 'http://127.0.0.1:8200', CUSTOMER_API_KEYSERVICE_DEV: '1' }, /production does not take CUSTOMER_API_KEYSERVICE_DEV/);
+  only({ CUSTOMER_API_OPENBAO_TOKEN_FILE: '' }, /CUSTOMER_API_OPENBAO_TOKEN_FILE is needed/);
+  only({ CUSTOMER_API_KEY_FILE: '/etc/synthetic/keys.json' }, /two sources of keys/);
+  only({ CUSTOMER_API_AUDIT_KEY: 'a'.repeat(64) }, /two sources of keys|not CUSTOMER_API_AUDIT_KEY/);
+  only({ CUSTOMER_API_BACKUP_S3_ENDPOINT: 'http://s3.example.test' }, /must be https/);
+  only({ CUSTOMER_API_BACKUP_S3_BUCKET: '' }, /CUSTOMER_API_BACKUP_S3_BUCKET is needed/);
+  only({ CUSTOMER_API_BACKUP_SINK: '/mnt/offhost' }, /alternatives/);
+  only({ CUSTOMER_API_BACKUP_MS: String(3_600_001) }, /one-hour recovery point objective/);
+  assert.deepEqual(validateConfiguration({ ...PROD, CUSTOMER_API_BACKUP_MS: '3600000' }), []);
+  // Without either key source, or without an off-host sink, production does not start.
+  const { CUSTOMER_API_OPENBAO_ADDR: a, CUSTOMER_API_OPENBAO_TOKEN_FILE: b, CUSTOMER_API_OPENBAO_KV_PATH: c, CUSTOMER_API_OPENBAO_TRANSIT_KEY: d, ...noKeys } = PROD;
+  assert.ok(validateConfiguration(noKeys).some(p => /key file .* or a key service/.test(p)) && a && b && c && d);
+  const { CUSTOMER_API_BACKUP_S3_ENDPOINT: e, CUSTOMER_API_BACKUP_S3_BUCKET: f, CUSTOMER_API_BACKUP_S3_CREDENTIALS: g, ...noSink } = PROD;
+  assert.ok(validateConfiguration(noSink).some(p => /off-host backup sink/.test(p)) && e && f && g);
+  // Development may use loopback http for both, only when it says so.
+  const dev = { CUSTOMER_API_OPENBAO_ADDR: 'http://127.0.0.1:8200', CUSTOMER_API_OPENBAO_TOKEN_FILE: '/tmp/t', CUSTOMER_API_OPENBAO_KV_PATH: 'k', CUSTOMER_API_KEYSERVICE_DEV: '1',
+    CUSTOMER_API_BACKUP_S3_ENDPOINT: 'http://127.0.0.1:9000', CUSTOMER_API_BACKUP_S3_BUCKET: 'dev-backups', CUSTOMER_API_BACKUP_S3_CREDENTIALS: '/tmp/c.json', CUSTOMER_API_BACKUP_S3_DEV: '1' };
+  assert.deepEqual(validateConfiguration(dev), []);
+  assert.ok(validateConfiguration({ ...dev, CUSTOMER_API_KEYSERVICE_DEV: '' }).some(p => /must be https/.test(p)));
+  assert.ok(validateConfiguration({ CUSTOMER_API_OPENBAO_KV_PATH: 'k' }).some(p => /CUSTOMER_API_OPENBAO_ADDR is needed/.test(p)));
 });
