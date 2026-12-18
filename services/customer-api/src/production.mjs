@@ -270,6 +270,22 @@ export function validateConfiguration(env) {
   } else if (['CUSTOMER_API_BACKUP_S3_BUCKET', 'CUSTOMER_API_BACKUP_S3_CREDENTIALS', 'CUSTOMER_API_BACKUP_S3_PREFIX', 'CUSTOMER_API_BACKUP_S3_REGION'].some(set)) {
     problems.push('CUSTOMER_API_BACKUP_S3_ENDPOINT is needed for the other CUSTOMER_API_BACKUP_S3_ variables');
   }
+  // Durable records in PostgreSQL: its address, its password in a file kept apart, TLS, and a key service to wrap the data key.
+  const pg = set('CUSTOMER_API_POSTGRES_HOST');
+  if (pg) {
+    for (const name of ['CUSTOMER_API_POSTGRES_DATABASE', 'CUSTOMER_API_POSTGRES_USER', 'CUSTOMER_API_POSTGRES_PASSWORD_FILE']) if (!set(name)) problems.push(`${name} is needed with CUSTOMER_API_POSTGRES_HOST`);
+    absolute('CUSTOMER_API_POSTGRES_PASSWORD_FILE');
+    absolute('CUSTOMER_API_POSTGRES_CA_FILE');
+    if (set('CUSTOMER_API_POSTGRES_PORT') && !(Number.isInteger(Number(env.CUSTOMER_API_POSTGRES_PORT)) && Number(env.CUSTOMER_API_POSTGRES_PORT) > 0 && Number(env.CUSTOMER_API_POSTGRES_PORT) < 65536)) problems.push('CUSTOMER_API_POSTGRES_PORT is a port number');
+    if (!bao || !set('CUSTOMER_API_OPENBAO_TRANSIT_KEY')) problems.push('CUSTOMER_API_POSTGRES_HOST needs the key service (CUSTOMER_API_OPENBAO_ADDR and CUSTOMER_API_OPENBAO_TRANSIT_KEY): the data key is stored only wrapped');
+    const dev = env.CUSTOMER_API_POSTGRES_DEV === '1';
+    const loopback = ['127.0.0.1', '[::1]', '::1', 'localhost'].includes(env.CUSTOMER_API_POSTGRES_HOST);
+    if (!set('CUSTOMER_API_POSTGRES_CA_FILE') && !(dev && loopback)) problems.push('CUSTOMER_API_POSTGRES_CA_FILE is needed: PostgreSQL is reached over TLS (plain only on loopback with CUSTOMER_API_POSTGRES_DEV=1)');
+    if (dev && profile === 'production') problems.push('production does not take CUSTOMER_API_POSTGRES_DEV');
+    if (set('CUSTOMER_API_RECOVER')) problems.push('CUSTOMER_API_RECOVER and CUSTOMER_API_POSTGRES_HOST are two ways to start; choose one');
+  } else if (['CUSTOMER_API_POSTGRES_PORT', 'CUSTOMER_API_POSTGRES_DATABASE', 'CUSTOMER_API_POSTGRES_USER', 'CUSTOMER_API_POSTGRES_PASSWORD_FILE', 'CUSTOMER_API_POSTGRES_CA_FILE', 'CUSTOMER_API_POSTGRES_SERVERNAME'].some(set)) {
+    problems.push('CUSTOMER_API_POSTGRES_HOST is needed for the other CUSTOMER_API_POSTGRES_ variables');
+  }
   const keyed = set('CUSTOMER_API_KEY_FILE') || bao;
   const backing = set('CUSTOMER_API_BACKUP_SINK') || set('CUSTOMER_API_BACKUP_DIR') || s3;
   if (backing && !keyed && !set('CUSTOMER_API_BACKUP_KEY')) problems.push('backups are on but there is no backup key');

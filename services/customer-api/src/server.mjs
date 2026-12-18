@@ -1,8 +1,9 @@
 // A06: the customer control plane. Loopback only, synthetic data only, and it
-// starts no jobs. Records are in memory; encrypted artifacts and the audit trail
-// are files under one local data directory.
+// starts no jobs. Records are in memory unless a record store is given (PostgreSQL,
+// src/record-store.mjs), which they are written through to; encrypted artifacts and
+// the audit trail are files under one local data directory.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -10,7 +11,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createOidcBoundary, OidcError } from './oidc.mjs';
-import { directorySink, fileKeyProvider, recoverFromSink, resolveKeys, shipBackup, tlsOptions, validateConfiguration } from './production.mjs';
+import { directorySink, fileKeyProvider, recoverFromSink, resolveKeys, secretFile, shipBackup, tlsOptions, validateConfiguration } from './production.mjs';
 import { openBaoKeyProvider, openBaoTransit, tokenFromFile } from './key-service.mjs';
 import { s3CredentialsFromFile, s3Sink } from './s3-sink.mjs';
 import { discoverIssuers } from './keycloak.mjs';
@@ -19,6 +20,8 @@ import { createAuditTrail } from './audit-events.mjs';
 import { abandonInterruptedRestore, DEFAULT_BACKUP_MS, RESTORE_MARKER, dumpTrail, openBackup, RecoveryError, restoreTrail, sealBackup, writeBackup } from './recovery.mjs';
 import { consentActive, decide, reviewable, roleIn } from './authorization.mjs';
 import { AuthError, createIdentity, newId, POLICY } from './identity.mjs';
+import { connect as connectPostgres } from './postgres.mjs';
+import { postgresRecordStore } from './record-store.mjs';
 import { countRecords, deleteEngagement, dueForDeletion, exportOrganization, retentionPolicy } from './retention.mjs';
 
 export { abandonInterruptedRestore };
@@ -72,7 +75,7 @@ class HttpError extends Error {
 const stop = (status, message) => { throw new HttpError(status, message); };
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {}, oidc, keyService,
+export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {}, oidc, keyService, recordStore,
   providerStatus = { source: 'not connected' } } = {}) {
   const periods = retentionPolicy(retention);
   const directory = dataDir ?? mkdtempSync(join(tmpdir(), 'customer-api-'));
@@ -527,6 +530,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   }
 
   function tombstone(principal, bucket, scope, engagementId, removed) {
+    touched = true;
     deletions.push({ id: newId('del'), organization_id: bucket.record.id, created_at: now(),
       actor_id: principal?.accountId ?? null, scope, engagement_id: engagementId, removed,
       audit_head: trail.read(bucket.record.id).integrity.head });
@@ -568,6 +572,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   }
 
   function discard(bucket) {
+    touched = true;
     for (const id of bucket.evidence.keys()) artifacts.destroy(id);
     // Revoked members' accounts are removed too.
     for (const member of bucket.membership.values()) identity.remove(member.account_id);
@@ -686,7 +691,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   }
 
   // Download grants are not restored: every one must be asked for again.
-  function load(saved) {
+  function load(saved, withdrawn = replay) {
     identity.load(saved.accounts);
     deletions.push(...saved.deletions);
     for (const { organization, records } of saved.organizations) {
@@ -697,8 +702,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     for (const { evidence_id: id, organization_id: organizationId, stored_at: storedAt, content } of saved.contents) {
       artifacts.put(organizations.get(organizationId).evidence.get(id), Buffer.from(content, 'base64'), storedAt);
     }
-    if (replay) {
-      for (const entry of replay) applyWithdrawal(entry);
+    if (withdrawn) {
+      for (const entry of withdrawn) applyWithdrawal(entry);
     } else {
       // What was withdrawn since is unknown, so access that depends on it is closed,
       // and no account signs in until an operator reauthorizes it (reauthorize below).
@@ -761,6 +766,118 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (now() - flushed >= 60_000) flush();
   }
 
+  /* ---- Durable records: written through to a record store, if there is one --- */
+  // Nothing here runs without a store. With one, every change a request made is saved before the caller is
+  // answered, so an answer that says "done" is in the database. What a save does not cover: sessions, invitations
+  // and pending enrollments (kept in memory only, as ever), the audit trail and stored files (their own files).
+  const RECORD_KINDS = Object.values(COLLECTIONS).filter(type => type !== 'audit' && type !== 'grant');
+  const persisted = new Map(); // coordinates of a row the store holds -> digest of its value
+  const at = (organizationId, kind, id) => `${organizationId}\n${kind}\n${id}`;
+  const digestOf = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  let touched = false;
+  let storeReady = !recordStore;
+  let saving = Promise.resolve();
+  let savedLedger = null;
+  function* rowsOf(only) {
+    yield { organization_id: '', kind: 'accounts', id: 'all', value: identity.snapshot() };
+    yield { organization_id: '', kind: 'deletions', id: 'all', value: deletions };
+    for (const [orgId, bucket] of organizations) {
+      if (only && orgId !== only) continue;
+      yield { organization_id: orgId, kind: 'organization', id: orgId, value: bucket.record };
+      for (const kind of RECORD_KINDS) for (const [id, value] of bucket[kind]) yield { organization_id: orgId, kind, id, value };
+    }
+  }
+  function changes(only) {
+    const upserts = [];
+    const seen = new Set();
+    const digests = new Map();
+    for (const row of rowsOf(only)) {
+      const key = at(row.organization_id, row.kind, row.id);
+      const digest = digestOf(row.value);
+      seen.add(key);
+      if (persisted.get(key) !== digest) { upserts.push(row); digests.set(key, digest); }
+    }
+    const removals = [];
+    for (const key of persisted.keys()) {
+      const [organizationId, kind, id] = key.split('\n');
+      const inScope = only ? organizationId === only : true;
+      if (inScope && organizationId !== '' && !seen.has(key)) removals.push({ organization_id: organizationId, kind, id });
+    }
+    return { upserts, removals, digests };
+  }
+  // Saves what changed, one save at a time. `only` limits the look to one organization (and the service's own rows).
+  function settle(only) {
+    if (!recordStore) return Promise.resolve();
+    const work = saving.then(async () => {
+      if (!storeReady) throw new HttpError(503, 'the record store has not been loaded');
+      const { upserts, removals, digests } = changes(only);
+      const ledgerPosition = trail.ledger.position();
+      if (!upserts.length && !removals.length && ledgerPosition === savedLedger) return;
+      await recordStore.save({ upserts, removals, ledger_position: ledgerPosition, saved_at: now() });
+      for (const [key, digest] of digests) persisted.set(key, digest);
+      for (const { organization_id: o, kind, id } of removals) persisted.delete(at(o, kind, id));
+      savedLedger = ledgerPosition;
+      touched = false;
+    });
+    saving = work.catch(() => {});
+    return work;
+  }
+  // Starts from what the store holds. A store that was written before the audit trail it is read with can be
+  // behind it: withdrawals the ledger recorded since are applied again. A trail that is missing or does not
+  // continue the store's is not trusted, and access that depended on later withdrawals is closed, as in a restore.
+  async function loadRecords() {
+    if (!recordStore) return { rows: 0 };
+    if (restore) throw new RecoveryError('restore from a backup and a record store are two ways to start; use one');
+    const report = await recordStore.open();
+    const stored = await recordStore.load();
+    if (!stored) {
+      storeReady = true;
+      await settle();
+      return { rows: 0, ...report };
+    }
+    const saved = { accounts: [], deletions: [], organizations: [], contents: [] };
+    const byOrganization = new Map();
+    const holder = id => byOrganization.get(id) ?? (byOrganization.set(id, { organization: null, records: {} }), saved.organizations.push(byOrganization.get(id)), byOrganization.get(id));
+    for (const { organization_id: orgId, kind, id, value } of stored.rows) {
+      persisted.set(at(orgId, kind, id), digestOf(value));
+      if (kind === 'accounts') saved.accounts = value;
+      else if (kind === 'deletions') saved.deletions = value;
+      else if (kind === 'organization') holder(orgId).organization = value;
+      else (holder(orgId).records[kind] ??= []).push(value);
+    }
+    savedLedger = stored.ledger_position;
+    const ledger = trail.read('ledger');
+    const everyOrganizationHasHistory = saved.organizations.every(({ organization }) => trail.read(organization.id).integrity.count > 0);
+    const continues = ledger.integrity.valid && trail.ledger.position() >= stored.ledger_position
+      && (stored.ledger_position === 0 || ledger.items[stored.ledger_position - 1]?.seq === stored.ledger_position) && everyOrganizationHasHistory;
+    const withdrawn = continues ? ledger.items.filter(entry => entry.seq > stored.ledger_position) : null;
+    load(saved, withdrawn);
+    storeReady = true;
+    await settle();
+    return { rows: stored.rows.length, replayed: withdrawn?.length ?? null, quarantined: !continues, ...report };
+  }
+  const organizationOf = path => /^\/v1\/organizations\/(org_[0-9a-f]{16})(\/|$)/.exec(path)?.[1];
+  async function handle(request) {
+    if (!recordStore) return handleRequest(request);
+    let result;
+    let failure = null;
+    try {
+      result = await handleRequest(request);
+    } catch (error) {
+      failure = error;
+    }
+    if (storeReady && (request.method !== 'GET' || touched)) {
+      try {
+        await settle(request.method === 'GET' ? undefined : organizationOf(request.path));
+      } catch {
+        // Memory has the change; the store does not yet. The next save sends it again.
+        throw new HttpError(503, 'the record store could not be written');
+      }
+    } else if (!storeReady) throw new HttpError(503, 'the record store has not been loaded');
+    if (failure) throw failure;
+    return result;
+  }
+
   /* ---- Routing ------------------------------------------------------- */
   const PUBLIC = {
     '/v1/sessions': ['session_create', async (b, source) => {
@@ -782,7 +899,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     '/v1/recoveries': ['recovery_create', (b, source) => identity.recover(b, source)],
   };
 
-  async function handle({ method, path, token, body, source }) {
+  async function handleRequest({ method, path, token, body, source }) {
     // `invalid` is set once the caller is known, so a refused body can be recorded.
     let invalid = () => {};
     const checked = name => valid(schema.$defs[name], body) ? body : (invalid(name), stop(400, 'invalid request'));
@@ -905,7 +1022,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     rmSync(marker, { force: true }); // only a restore that finished leaves the directory unmarked
   }
 
-  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, rotateArtifactKeysDurable, persistArtifactKeys, reloadArtifacts, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory };
+  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, rotateArtifactKeysDurable, persistArtifactKeys, reloadArtifacts, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory, loadRecords, settle };
 }
 
 /* ---- HTTP ------------------------------------------------------------ */
@@ -942,7 +1059,11 @@ const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'uns
 
 export function createHttpServer(service, { tls } = {}) {
   // Expiry and cleanup also happen while no request arrives.
-  const timer = setInterval(() => { service.identity.sweep(); service.tick(); }, POLICY.sweepMs).unref();
+  const timer = setInterval(() => {
+    service.identity.sweep();
+    service.tick();
+    service.settle().catch(error => console.error(`Records not saved: ${error.message}`));
+  }, POLICY.sweepMs).unref();
   // TLS is off unless the operator supplies options from tlsOptions(); the listener stays on loopback either way.
   return (tls ? createSecureServer : createServer)({ ...tls, requestTimeout: 10_000, headersTimeout: 10_000 }, async (request, response) => {
     let status;
@@ -1014,8 +1135,16 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   // Federated sign-in is off unless an issuer file is given; the issuers are checked as the service starts.
   // An issuer marked "discover" has its keys read from its own discovery document (Keycloak or any OpenID provider).
   const oidc = env.CUSTOMER_API_OIDC_CONFIG ? await discoverIssuers(JSON.parse(readFileSync(env.CUSTOMER_API_OIDC_CONFIG, 'utf8')).issuers) : undefined;
+  // Durable records: PostgreSQL over TLS, its password from a file kept apart, the data key wrapped by the key service.
+  const recordStore = env.CUSTOMER_API_POSTGRES_HOST ? postgresRecordStore({ keyService, connect: (() => {
+    const password = secretFile(env.CUSTOMER_API_POSTGRES_PASSWORD_FILE, { apart, what: 'the PostgreSQL password file' }).toString('utf8').trim();
+    const ca = env.CUSTOMER_API_POSTGRES_CA_FILE ? readFileSync(env.CUSTOMER_API_POSTGRES_CA_FILE) : null;
+    return () => connectPostgres({ host: env.CUSTOMER_API_POSTGRES_HOST, port: Number(env.CUSTOMER_API_POSTGRES_PORT || 5432), user: env.CUSTOMER_API_POSTGRES_USER,
+      password, database: env.CUSTOMER_API_POSTGRES_DATABASE, development: env.CUSTOMER_API_POSTGRES_DEV === '1',
+      ...(ca && { tls: { ca, servername: env.CUSTOMER_API_POSTGRES_SERVERNAME || env.CUSTOMER_API_POSTGRES_HOST } }) });
+  })() }) : undefined;
   const service = createService({
-    dataDir, oidc, keyService,
+    dataDir, oidc, keyService, recordStore,
     audit: { ...(provided ? provided.audit : auditKeysFromEnvironment(env)),
       anchorFile: env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
@@ -1027,6 +1156,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     } catch (error) {
       console.error(`Not started. ${error.message}.`);
       process.exit(1);
+    }
+    if (recordStore) {
+      try {
+        const loaded = await service.loadRecords();
+        console.log(`Records: ${loaded.rows} loaded from PostgreSQL${loaded.migrated?.length ? `, migrations ${loaded.migrated.join(', ')} applied` : ''}${loaded.quarantined ? '; the audit trail did not continue the store, so every account waits for an operator to reauthorize it' : ''}.`);
+      } catch (error) {
+        console.error(`Not started. ${error.message}.`);
+        process.exit(1);
+      }
     }
     const reloaded = await service.reloadArtifacts();
     if (reloaded.failed.length) {
@@ -1051,5 +1189,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     ? tlsOptions({ cert: env.CUSTOMER_API_TLS_CERT, key: env.CUSTOMER_API_TLS_KEY, dataDir, backupDir: env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_DIR }) : undefined;
   createHttpServer(service, { tls }).listen(41901, LOOPBACK,
     () => console.log(`Synthetic customer API on ${tls ? 'https' : 'http'}://${LOOPBACK}:41901. No accounts exist; no invitation is delivered.`));
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { service.close(); process.exit(0); });
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await service.settle().catch(() => {}); service.close(); process.exit(0); });
 }
