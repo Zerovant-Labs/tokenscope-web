@@ -4,11 +4,13 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createOidcBoundary } from './oidc.mjs';
+import { directorySink, fileKeyProvider, resolveKeys, shipBackup, tlsOptions, validateConfiguration } from './production.mjs';
 import { createArtifactAccess, createArtifactStore, IntegrityError, MAX_ARTIFACT_BYTES, MAX_ORGANIZATION_BYTES } from './artifact-access.mjs';
 import { createAuditTrail } from './audit-events.mjs';
 import { abandonInterruptedRestore, DEFAULT_BACKUP_MS, RESTORE_MARKER, dumpTrail, openBackup, RecoveryError, restoreTrail, sealBackup, writeBackup } from './recovery.mjs';
@@ -97,6 +99,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     } catch {
       return identity.refuseOidc(organizationId, source);
     }
+    // The issuer must be allowed to vouch for this realm and organization, whatever the account is linked to.
+    if (!boundary.permits(who.issuer, { realm: organizationId ? 'customer' : 'staff', organizationId })) return identity.refuseOidc(organizationId, source);
     return identity.loginOidc({ organizationId, ...who }, source);
   }
   // Every record lives in its organization's bucket and is looked up only there,
@@ -679,7 +683,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     record('system', { principal, action: 'read', type: 'operations', outcome: 'allowed' });
     return { generated_at: now(), readiness: { status: invalid.length ? 'attention' : 'ready', audit_writable: !unrecorded },
       capacity: { organizations: tenants.length, bytes_stored: tenants.reduce((sum, t) => sum + t.bytes_stored, 0) }, quotas: tenants,
-      audit_policy: { tamper_evident: true, events_dropped: false, retention_periods_ms: { closed_engagement: periods.closedEngagementMs ?? null,
+      audit_policy: { tamper_evident: true, events_dropped: chains.some(c => c.pruned_before > 0),
+        key_ids: trail.ring.kids(), current_key_id: trail.currentKeyId(), key_supplied: !!(auditOptions.keys || auditOptions.key),
+        anchored: !!auditOptions.anchorFile, retention_periods_ms: { closed_engagement: periods.closedEngagementMs ?? null,
         artifact: periods.artifactMs ?? null } },
       incidents: { invalid_audit_chains: invalid, refused_outside_organizations: refusals },
       backups: { last_taken_at: lastBackup }, provider: providerStatus };
@@ -732,7 +738,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   };
 
   async function handle({ method, path, token, body, source }) {
-    const checked = name => valid(schema.$defs[name], body) ? body : stop(400, 'invalid request');
+    // `invalid` is set once the caller is known, so a refused body can be recorded.
+    let invalid = () => {};
+    const checked = name => valid(schema.$defs[name], body) ? body : (invalid(name), stop(400, 'invalid request'));
     if (unrecorded) stop(503, 'the audit trail cannot be written');
     tick();
     if (method === 'POST' && path === '/v1/oidc/nonces') return [201, newNonce()];
@@ -810,6 +818,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (method === 'GET' && type === 'audit') return [200, id ? notFound() : history(principal, bucket)];
     if (method === 'GET') return [200, id ? read(principal, bucket, type, id) : { items: list(principal, bucket, type) }];
     // Authorization precedes validation, so an outsider learns nothing from either.
+    // Set only here, and used only after authorize() has passed, so a caller with no role in an
+    // organization cannot write to its trail with refused bodies.
+    invalid = () => audit(bucket, principal, method === 'POST' ? 'create' : 'update', type, id ?? null, 'rejected');
     if (method === 'POST' && !id && type !== 'audit') {
       authorize(principal, bucket, type, 'create');
       const input = checked(`${type}_create`);
@@ -871,10 +882,11 @@ const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', [
 const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-export function createHttpServer(service) {
+export function createHttpServer(service, { tls } = {}) {
   // Expiry and cleanup also happen while no request arrives.
   const timer = setInterval(() => { service.identity.sweep(); service.tick(); }, POLICY.sweepMs).unref();
-  return createServer({ requestTimeout: 10_000, headersTimeout: 10_000 }, async (request, response) => {
+  // TLS is off unless the operator supplies options from tlsOptions(); the listener stays on loopback either way.
+  return (tls ? createSecureServer : createServer)({ ...tls, requestTimeout: 10_000, headersTimeout: 10_000 }, async (request, response) => {
     let status;
     let payload;
     try {
@@ -922,21 +934,42 @@ export function auditKeysFromEnvironment(env) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  const period = name => process.env[name] === undefined ? undefined : Number(process.env[name]);
+  const env = process.env;
+  // A configuration that is contradictory, or that lacks what its profile requires, stops here.
+  const problems = validateConfiguration(env);
+  if (problems.length) {
+    console.error(`Not started. The configuration has ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n - ${problems.join('\n - ')}`);
+    process.exit(1);
+  }
+  const period = name => env[name] === undefined ? undefined : Number(env[name]);
+  const dataDir = env.CUSTOMER_API_DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url));
+  // Every integration below is off unless its variable is set. Keys, certificates and backups
+  // are kept apart from the data directory, and the service refuses to start if they are not.
+  const provided = env.CUSTOMER_API_KEY_FILE
+    ? await resolveKeys(fileKeyProvider({ file: env.CUSTOMER_API_KEY_FILE, dataDir, backupDir: env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_DIR })) : null;
+  // Federated sign-in is off unless an issuer file is given; the issuers are checked as the service starts.
+  const oidc = env.CUSTOMER_API_OIDC_CONFIG ? { issuers: JSON.parse(readFileSync(env.CUSTOMER_API_OIDC_CONFIG, 'utf8')).issuers } : undefined;
   const service = createService({
-    dataDir: process.env.CUSTOMER_API_DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url)),
-    audit: { ...auditKeysFromEnvironment(process.env),
-      anchorFile: process.env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
+    dataDir, oidc,
+    audit: { ...(provided ? provided.audit : auditKeysFromEnvironment(env)),
+      anchorFile: env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
   });
-  const { CUSTOMER_API_BACKUP_DIR: backupDir, CUSTOMER_API_BACKUP_KEY: backupKey } = process.env;
-  if (backupDir) {
-    const key = Buffer.from(backupKey || '', 'hex');
-    const take = () => writeBackup(service.backup(key), backupDir, Date.now());
-    take(); // fails at start, not at the first interval, if the key is wrong
-    setInterval(take, period('CUSTOMER_API_BACKUP_MS') ?? DEFAULT_BACKUP_MS).unref();
+  const backupKey = provided ? provided.backup : Buffer.from(env.CUSTOMER_API_BACKUP_KEY || '', 'hex');
+  const interval = period('CUSTOMER_API_BACKUP_MS') ?? DEFAULT_BACKUP_MS;
+  if (env.CUSTOMER_API_BACKUP_SINK) {
+    const sink = directorySink(env.CUSTOMER_API_BACKUP_SINK, { dataDir });
+    const take = () => shipBackup({ service, key: backupKey, sink, at: Date.now() });
+    take(); // fails at start, not at the first interval, if the sink or key is wrong
+    setInterval(take, interval).unref();
+  } else if (env.CUSTOMER_API_BACKUP_DIR) {
+    const take = () => writeBackup(service.backup(backupKey), env.CUSTOMER_API_BACKUP_DIR, Date.now());
+    take();
+    setInterval(take, interval).unref();
   }
-  createHttpServer(service).listen(41901, LOOPBACK,
-    () => console.log(`Synthetic customer API on http://${LOOPBACK}:41901. No accounts exist; no invitation is delivered.`));
+  const tls = env.CUSTOMER_API_TLS_CERT || env.CUSTOMER_API_TLS_KEY
+    ? tlsOptions({ cert: env.CUSTOMER_API_TLS_CERT, key: env.CUSTOMER_API_TLS_KEY, dataDir, backupDir: env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_DIR }) : undefined;
+  createHttpServer(service, { tls }).listen(41901, LOOPBACK,
+    () => console.log(`Synthetic customer API on ${tls ? 'https' : 'http'}://${LOOPBACK}:41901. No accounts exist; no invitation is delivered.`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { service.close(); process.exit(0); });
 }

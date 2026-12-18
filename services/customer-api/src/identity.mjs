@@ -236,7 +236,7 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       from.until = now() + delay(from.failures, POLICY.sourceFailures);
     }
     const token = secretToken();
-    sessions.set(digest(token), { id: newId('ses'), accountId: account.id, created: now(), seen: now(), assurance });
+    sessions.set(digest(token), { id: newId('ses'), accountId: account.id, created: now(), seen: now(), assurance, via: 'oidc' });
     seen('session', account, null, 'allowed');
     return { token, account_id: account.id };
   }
@@ -261,6 +261,8 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
     const account = accounts.get(accountId);
     if (!account || account.status === 'disabled') return false;
     endSessions(accountId);
+    // A reset says the account's old proofs cannot be trusted, and a federated link is one of them.
+    for (const [k, id] of links) if (id === accountId) links.delete(k);
     Object.assign(account, { status: 'invited', passwordHash: undefined, totpSecret: undefined, recovery: new Set(), factorFailures: 0, factorUntil: 0 });
     sendInvite(account);
     observe({ kind: 'reset', accountId, organizationId: account.organizationId, outcome: 'allowed' });
@@ -290,6 +292,14 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       if (!accounts.has(accountId) || typeof issuer !== 'string' || typeof subject !== 'string' || !issuer || !subject) throw new Error('unknown account');
       if (links.has(key) && links.get(key) !== accountId) throw new Error('that identity is linked to another account');
       links.set(key, accountId);
+    },
+    // Operator action: end a federated identity's tie to an account, and with it every session that tie made.
+    unlink(accountId, issuer, subject) {
+      const key = `${issuer}\n${subject}`;
+      if (links.get(key) !== accountId) return false;
+      links.delete(key);
+      for (const [k, session] of sessions) if (session.accountId === accountId && session.via === 'oidc') sessions.delete(k);
+      return true;
     },
     held: () => ({ invites: invites.size, enrollments: enrollments.size, sessions: sessions.size, throttled: throttled.size }),
     logout(token) {

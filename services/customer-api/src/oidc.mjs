@@ -30,9 +30,21 @@ function algorithmOf(jwk) {
 
 export function createOidcBoundary({ issuers, now = Date.now }) {
   const configured = new Map();
-  for (const [issuer, { audience, jwks }] of Object.entries(issuers ?? {})) {
-    if (!audience || !Array.isArray(jwks?.keys) || !jwks.keys.length) throw new Error(`issuer ${issuer} needs an audience and keys`);
-    configured.set(issuer, { audience, keys: jwks.keys.map(jwk => ({ kid: jwk.kid, alg: algorithmOf(jwk), key: createPublicKey({ key: jwk, format: 'jwk' }) })) });
+  for (const [issuer, { audience, jwks, realms = ['customer'], organizations = null }] of Object.entries(issuers ?? {})) {
+    // An issuer is an https origin or path: no query, fragment or credentials, so it names one authority.
+    let url;
+    try {
+      url = new URL(issuer);
+    } catch {
+      throw new Error(`issuer ${issuer} is not a URL`);
+    }
+    if (url.protocol !== 'https:' || url.search || url.hash || url.username || url.password || issuer.endsWith('/')) throw new Error(`issuer ${issuer} must be an https URL without query, fragment or trailing slash`);
+    if (typeof audience !== 'string' || !audience || !Array.isArray(jwks?.keys) || !jwks.keys.length) throw new Error(`issuer ${issuer} needs an audience and keys`);
+    // What an issuer may vouch for is stated, never assumed: customers by default, staff only when listed,
+    // and optionally only for some organizations.
+    if (!Array.isArray(realms) || !realms.length || realms.some(r => !['customer', 'staff'].includes(r))) throw new Error(`issuer ${issuer} has unknown realms`);
+    if (organizations !== null && (!Array.isArray(organizations) || organizations.some(o => !/^org_[0-9a-f]{16}$/.test(o)))) throw new Error(`issuer ${issuer} has a bad organization list`);
+    configured.set(issuer, { audience, realms: new Set(realms), organizations: organizations && new Set(organizations), keys: jwks.keys.map(jwk => ({ kid: jwk.kid, alg: algorithmOf(jwk), key: createPublicKey({ key: jwk, format: 'jwk' }) })) });
   }
   if (!configured.size) throw new Error('no issuer is configured');
 
@@ -62,8 +74,13 @@ export function createOidcBoundary({ issuers, now = Date.now }) {
     if (claims.nbf !== undefined && at < seconds(claims.nbf) - SKEW_MS) bad('token not yet valid');
     const issued = seconds(claims.iat);
     if (issued > at + SKEW_MS || at - issued > MAX_TOKEN_AGE_MS) bad('token not fresh');
+    // A token meant to live longer than a sign-in needs is not one this service takes.
+    if (seconds(claims.exp) - issued > MAX_TOKEN_AGE_MS) bad('token lifetime too long');
     const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
     if (!audiences.includes(issuer.audience)) bad('wrong audience');
+    // OpenID Core 3.1.3.7: with more than one audience, the authorized party must be this one.
+    if (audiences.length > 1 && claims.azp !== issuer.audience) bad('wrong authorized party');
+    if (claims.azp !== undefined && claims.azp !== issuer.audience) bad('wrong authorized party');
     if (typeof nonce !== 'string' || !nonce || claims.nonce !== nonce) bad('wrong nonce');
     if (typeof claims.sub !== 'string' || !/^[\x21-\x7e]{1,255}$/.test(claims.sub)) bad('malformed subject');
 
@@ -72,5 +89,10 @@ export function createOidcBoundary({ issuers, now = Date.now }) {
     const assurance = !Array.isArray(claims.amr) ? 'missing' : claims.amr.includes('mfa') ? 'mfa' : 'single';
     return { issuer: claims.iss, subject: claims.sub, assurance };
   }
-  return { verifyIdToken };
+  // Whether this issuer may vouch for someone in that realm and organization, by the operator's own configuration.
+  function permits(issuerName, { realm, organizationId }) {
+    const issuer = configured.get(issuerName);
+    return !!issuer && issuer.realms.has(realm) && (realm === 'staff' || !issuer.organizations || issuer.organizations.has(organizationId));
+  }
+  return { verifyIdToken, permits };
 }

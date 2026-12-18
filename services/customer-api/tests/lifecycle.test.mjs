@@ -94,3 +94,21 @@ test('the workspace gets its files, its own identity and nothing else without a 
     { account_id: a.viewer.id, email: 'viewer@tenant.test', realm: 'customer', organization_id: a.id, role: 'viewer' });
   assert.equal((await request(reviewer, 'GET', '/session', undefined, 200)).role, 'staff_reviewer');
 });
+
+test('a refused request body is recorded for a caller who may have made it, and for no one else', async () => {
+  const w = world();
+  const { a, b } = await w.twoTenants();
+  const [status] = await w.call('POST', `${a.base}/engagements`, a.owner.token, { title: 'x', unexpected: true });
+  assert.equal(status, 400);
+  const mine = (await w.ok('GET', `${a.base}/audit`, a.owner.token)).items;
+  assert.ok(mine.some(e => e.action === 'create' && e.resource_type === 'engagement' && e.outcome === 'rejected'));
+  // A viewer is refused before the body is read, and a foreign caller is told nothing and writes nothing.
+  const before = (await w.ok('GET', `${a.base}/audit`, a.owner.token)).items.length;
+  assert.equal((await w.call('POST', `${a.base}/engagements`, a.viewer.token, { bad: 1 }))[0], 403);
+  assert.equal((await w.call('POST', `${a.base}/engagements`, b.owner.token, { bad: 1 }))[0], 404);
+  assert.equal((await w.call('PATCH', `${a.base}/engagements/${a.records.engagements.id}`, b.owner.token, { bad: 1 }))[0], 404);
+  const after_ = (await w.ok('GET', `${a.base}/audit`, a.owner.token)).items;
+  const added = after_.slice(before);
+  assert.ok(added.every(e => e.outcome === 'denied' || e.action === 'read' || e.action === 'list'), JSON.stringify(added));
+  assert.ok(!added.some(e => e.outcome === 'rejected'));
+});

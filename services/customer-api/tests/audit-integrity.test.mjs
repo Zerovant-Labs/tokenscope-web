@@ -259,3 +259,35 @@ test('the recovery ledger is anchored too: putting an older one back is refused'
   for (const name of readdirSync(join(root, 'old'))) cpSync(join(root, 'old', name), join(dir, name));
   assert.throws(() => open(dir, { key: KEY, anchorFile }), RollbackError);
 });
+
+test('a crash between an event and its head is repaired, and nothing else is', () => {
+  const root = dirs();
+  const dir = join(root, 'audit');
+  const log = open(dir, { key: KEY });
+  event(log, A, 2);
+  const headFile = join(dir, `${A}.head`);
+  const behind = readFileSync(headFile, 'utf8');
+  event(log, A, 1);
+  // The head is one event behind, as after a crash.
+  writeFileSync(headFile, behind);
+  const again = open(dir, { key: KEY });
+  assert.equal(again.read(A).integrity.valid, true);
+  assert.equal(again.read(A).items.length, 3);
+  event(again, A, 1);
+  assert.equal(again.read(A).integrity.valid, true);
+  // A first event whose head was never written is repaired the same way.
+  event(again, B, 1);
+  rmSync(join(dir, `${B}.head`));
+  assert.equal(open(dir, { key: KEY }).read(B).integrity.valid, true);
+  // Two events behind is not a crash: it is a head put back.
+  event(again, A, 2);
+  writeFileSync(headFile, behind);
+  assert.equal(open(dir, { key: KEY }).read(A).integrity.valid, false);
+  // An event that was added without the key is not accepted as a repair.
+  const forged = open(dirs() + '/audit', { key: KEY });
+  event(forged, A, 1);
+  const text = readFileSync(join(dir, `${B}.jsonl`), 'utf8');
+  const lines = JSON.parse(text.trim().split('\n').at(-1));
+  writeFileSync(join(dir, `${B}.jsonl`), `${text}${JSON.stringify({ ...lines, seq: 2, prev: lines.mac, mac: 'f'.repeat(64) })}\n`);
+  assert.equal(open(dir, { key: KEY }).read(B).integrity.valid, false);
+});
