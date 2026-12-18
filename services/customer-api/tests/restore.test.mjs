@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { performance } from 'node:perf_hooks';
-import { openBackup, RecoveryError, writeBackup } from '../src/recovery.mjs';
+import { abandonInterruptedRestore, openBackup, RecoveryError, RESTORE_MARKER, sealBackup, writeBackup } from '../src/recovery.mjs';
 import { createService } from '../src/server.mjs';
 import { contentOf, PASSWORD, sha256, world } from './helpers.mjs';
 
@@ -226,4 +226,51 @@ test('a restored engagement already past 30 days after closure is expired on the
     assert.equal(readdirSync(join(next.dataDir, 'artifacts')).length, 1); // only the other organization's file remains
     assert.ok(out.audit.items.some(e => e.action === 'purge' && e.resource_type === 'engagement'));
   }
+});
+
+test('a restore that stops part way is recorded, cannot be mistaken for a service, and can be abandoned and retried', async () => {
+  const { w, a, backup, restore, signIn } = await setup();
+  const saved = backup();
+  // A backup that is authentic but cannot be loaded: it names a file for a record that is not there.
+  const snapshot = openBackup(saved, KEY);
+  snapshot.contents.push({ evidence_id: 'evd_0000000000000000', organization_id: a.id, stored_at: 1, content: 'AAAA' });
+  const broken = sealBackup(snapshot, KEY);
+  const dataDir = temporary();
+  assert.throws(() => restore(broken, { dataDir }));
+  assert.ok(existsSync(join(dataDir, RESTORE_MARKER)));
+  // Trying again is refused, with the reason, and nothing is deleted by that.
+  assert.throws(() => restore(saved, { dataDir }), /did not finish/);
+  assert.ok(existsSync(join(dataDir, 'audit')));
+  // Abandoning clears only what the restore wrote, and then the right backup restores.
+  assert.equal(abandonInterruptedRestore(dataDir), true);
+  assert.ok(!existsSync(join(dataDir, RESTORE_MARKER)) && !existsSync(join(dataDir, 'audit')));
+  const { call } = restore(saved, { dataDir });
+  assert.ok(await signIn(call, a.owner));
+  assert.ok(!existsSync(join(dataDir, RESTORE_MARKER)), 'a finished restore leaves no marker');
+  // A service's own directory, or one nothing was restored into, is never cleared.
+  assert.throws(() => abandonInterruptedRestore(dataDir), RecoveryError);
+  assert.throws(() => abandonInterruptedRestore(w.service.dataDir), RecoveryError);
+  assert.ok(existsSync(join(w.service.dataDir, 'audit')));
+  assert.throws(() => restore(saved, { dataDir: w.service.dataDir }), /not empty/);
+  assert.ok(!existsSync(join(w.service.dataDir, RESTORE_MARKER)), 'a refused restore marks nothing');
+});
+
+test('a restored service keeps each tenant apart: no export, path or reference crosses', async () => {
+  const { w, a, b, backup, restore, signIn, records } = await setup();
+  const { call } = restore(backup());
+  const ownerA = await signIn(call, a.owner);
+  const ownerB = await signIn(call, b.owner);
+  const exportA = JSON.stringify(await records(call, a, ownerA));
+  const exportB = JSON.stringify(await records(call, b, ownerB));
+  for (const [text, other] of [[exportA, b], [exportB, a]]) {
+    assert.ok(!text.includes(other.id) && !text.includes(other.records.evidence.id) && !text.includes(other.records.engagements.id));
+  }
+  for (const path of ['', '/engagements', '/evidence', '/export', '/audit', `/evidence/${b.records.evidence.id}`]) {
+    assert.equal((await call('GET', `${b.base}${path}`, ownerA))[0], 404, path);
+    assert.equal((await call('GET', `${a.base}${path.replace(b.records.evidence.id, a.records.evidence.id)}`, ownerB))[0], 404, path);
+  }
+  // A file's own tenant reads it back; another's grant token cannot be redeemed here.
+  const [, grant] = await call('POST', `${a.base}/grants`, ownerA, { evidence_id: a.records.evidence.id });
+  assert.equal((await call('POST', `${b.base}/downloads`, ownerB, { token: grant.token }))[0], 404);
+  assert.equal((await call('POST', `${a.base}/downloads`, ownerA, { token: grant.token }))[0], 200);
 });

@@ -1,19 +1,22 @@
 // A06: the customer control plane. Loopback only, synthetic data only, and it
 // starts no jobs. Records are in memory; encrypted artifacts and the audit trail
 // are files under one local data directory.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createOidcBoundary } from './oidc.mjs';
 import { createArtifactAccess, createArtifactStore, IntegrityError, MAX_ARTIFACT_BYTES, MAX_ORGANIZATION_BYTES } from './artifact-access.mjs';
 import { createAuditTrail } from './audit-events.mjs';
-import { createLedger, DEFAULT_BACKUP_MS, dumpTrail, openBackup, RecoveryError, restoreTrail, sealBackup, writeBackup } from './recovery.mjs';
+import { abandonInterruptedRestore, DEFAULT_BACKUP_MS, RESTORE_MARKER, dumpTrail, openBackup, RecoveryError, restoreTrail, sealBackup, writeBackup } from './recovery.mjs';
 import { consentActive, decide, reviewable, roleIn } from './authorization.mjs';
 import { AuthError, createIdentity, newId, POLICY } from './identity.mjs';
 import { countRecords, deleteEngagement, dueForDeletion, exportOrganization, retentionPolicy } from './retention.mjs';
 
+export { abandonInterruptedRestore };
 export const schema = JSON.parse(readFileSync(new URL('../schemas/customer-metadata-v1.json', import.meta.url), 'utf8'));
 
 /* ---- Schema validation, for the keywords this schema uses ------------ */
@@ -55,6 +58,8 @@ const COLLECTIONS = { memberships: 'membership', engagements: 'engagement', cons
 const PREFIX = { membership: 'mem', engagement: 'eng', consent: 'con', revision: 'rev', profile: 'prf', evidence: 'evd',
   review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts', monitorevent: 'mev', acknowledgment: 'ack', preference: 'ntf' };
 const MAX_BODY = 64 * 1024;
+const STEP_UP = new Set(['export.read', 'data.delete', 'membership.create', 'membership.update', 'reviewers.update',
+  'subscription.create', 'subscription.update']);
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -62,11 +67,38 @@ class HttpError extends Error {
 const stop = (status, message) => { throw new HttpError(status, message); };
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {},
+export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {}, oidc,
   providerStatus = { source: 'not connected' } } = {}) {
   const periods = retentionPolicy(retention);
   const directory = dataDir ?? mkdtempSync(join(tmpdir(), 'customer-api-'));
   const identity = createIdentity({ now, deliver, maxThrottled, observe });
+  // The OIDC boundary exists only when an operator configured issuers. Nonces are ours,
+  // single use and short lived, so a token cannot be replayed or made for another login.
+  const boundary = oidc?.issuers ? createOidcBoundary({ issuers: oidc.issuers, now }) : null;
+  const nonces = new Map();
+  const NONCE_MS = 5 * 60_000;
+  const MAX_NONCES = 1000;
+  function newNonce() {
+    if (!boundary) notFound();
+    for (const [key, expires] of nonces) if (now() >= expires) nonces.delete(key);
+    if (nonces.size >= MAX_NONCES) stop(429, 'too many pending sign-ins');
+    const nonce = randomBytes(24).toString('base64url');
+    nonces.set(nonce, now() + NONCE_MS);
+    return { nonce };
+  }
+  async function oidcSession(body, source, organizationId) {
+    if (!boundary) notFound();
+    const live = nonces.get(body.nonce) > now();
+    nonces.delete(body.nonce); // spent whether or not the token checks out
+    let who;
+    try {
+      if (!live) throw new Error('nonce');
+      who = boundary.verifyIdToken(body.id_token, { nonce: body.nonce });
+    } catch {
+      return identity.refuseOidc(organizationId, source);
+    }
+    return identity.loginOidc({ organizationId, ...who }, source);
+  }
   // Every record lives in its organization's bucket and is looked up only there,
   // so a reference to another organization's record cannot resolve.
   const organizations = new Map();
@@ -77,13 +109,19 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   // Restoring writes the trail first, so the service continues it.
   const restored = restore && openBackup(restore.backup, restore.key);
   let replay = null;
+  const marker = join(directory, RESTORE_MARKER);
   if (restored) {
-    replay = restoreTrail(auditDir, restored.trail, restore.survivingDataDir && join(restore.survivingDataDir, 'audit'), auditOptions.key);
+    // A directory that already holds an audit trail is a live service's: never touched. One
+    // that a restore began in and did not finish is marked, and must be abandoned on purpose.
+    if (existsSync(marker)) throw new RecoveryError('an earlier restore here did not finish; abandon it first');
+    if (existsSync(auditDir) && readdirSync(auditDir).length) throw new RecoveryError('the audit directory is not empty');
+    writeFileSync(marker, 'restore in progress\n', { flag: 'wx', mode: 0o600 });
+    replay = restoreTrail(auditDir, restored.trail, restore.survivingDataDir && join(restore.survivingDataDir, 'audit'), auditOptions.keys ?? auditOptions.key);
     if (!replay && !restore.acceptWithoutLedger) throw new RecoveryError('without the old ledger, later withdrawals are unknown');
   }
   // A restore is an explicit operator act, so it re-anchors the log it restored.
   const trail = createAuditTrail({ dir: auditDir, now, newId, ...auditOptions, resetAnchor: !!restored });
-  const ledger = createLedger(auditDir, auditOptions.key);
+  const ledger = trail.ledger;
   // What was deleted, by identifier and count only. It outlives the organization.
   const deletions = [];
   // Once an event cannot be written, nothing more is done: no unrecorded work.
@@ -142,7 +180,16 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
 
   function authorize(principal, bucket, type, action, engagementId, operation = action) {
     const decision = decide({ principal, bucket, type, action, engagementId, at: now() });
-    if (decision === 'allow') return;
+    if (decision === 'allow') {
+      // Staff, and the customer actions that cannot be undone or that widen access, need
+      // multi-factor assurance. A session without a recorded level is treated as having none.
+      if ((principal.realm === 'staff' || STEP_UP.has(`${type}.${action}`)) && principal.assurance !== 'mfa') {
+        const home = principal.realm === 'customer' ? organizations.get(principal.organizationId) : bucket;
+        if (home) audit(home, principal, operation, type, null, 'denied', known(home, engagementId));
+        stop(403, 'multi-factor assurance required');
+      }
+      return;
+    }
     // A customer's denial is recorded in the customer's own organization, so no
     // account identifier crosses a tenant boundary.
     const home = principal.realm === 'customer' ? organizations.get(principal.organizationId) : bucket;
@@ -162,6 +209,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
 
   function createOrganization(principal, body) {
     if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
+    if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
     const record = { id: newId('org'), created_at: now(), name: body.name };
     const bucket = emptyBucket(record);
     organizations.set(record.id, bucket);
@@ -504,6 +552,27 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   /* ---- O19: backup and restore --------------------------------------- */
   // Operator actions with no HTTP route: a backup holds everything.
   let lastBackup = null;
+  // Operator action, no HTTP route: every stored file under a new key. A file that fails its
+  // integrity check is left as it is and reported, never replaced.
+  function rotateArtifactKeys() {
+    const report = { rotated: 0, failed: [] };
+    for (const bucket of organizations.values()) {
+      for (const evidence of bucket.evidence.values()) {
+        if (!artifacts.has(evidence.id)) continue;
+        try {
+          const version = artifacts.rotate(evidence);
+          record(bucket.record.id, { realm: 'system', action: 'update', type: 'content', id: evidence.id, engagementId: evidence.engagement_id, outcome: 'allowed' });
+          if (version) report.rotated += 1;
+        } catch (error) {
+          if (!(error instanceof IntegrityError)) throw error;
+          record(bucket.record.id, { realm: 'system', action: 'update', type: 'content', id: evidence.id, engagementId: evidence.engagement_id, outcome: 'rejected' });
+          report.failed.push(evidence.id);
+        }
+      }
+    }
+    return report;
+  }
+
   // The trusted recovery process: an operator who has confirmed, outside this service,
   // that the person should still have access. There is no HTTP route for it.
   const pendingReauthorization = () => identity.quarantined();
@@ -537,7 +606,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     const saved = [...organizations.values()].map(({ record: organization, ...collections }) => ({ organization,
       records: Object.fromEntries(Object.entries(collections).filter(([name]) => name !== 'grant').map(([name, map]) => [name, [...map.values()]])) }));
     return sealBackup({ version: 1, taken_at: now(), organizations: saved, accounts: identity.snapshot(), deletions,
-      contents, trail: dumpTrail(auditDir, auditOptions.key) }, key);
+      contents, trail: dumpTrail(auditDir, auditOptions.keys ?? auditOptions.key) }, key);
   }
 
   const emptyBucket = organization => {
@@ -596,6 +665,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   /* ---- WEB20: what a staff administrator may see of the whole service --- */
   function operations(principal) {
     if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
+    if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
     flush();
     const chains = ['system', ...organizations.keys()].map(chain => ({ chain, ...trail.read(chain).integrity }));
     const invalid = chains.filter(c => !c.valid).map(c => c.chain);
@@ -649,6 +719,13 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       return session;
     }],
     '/v1/staff/sessions': ['staff_session_create', (b, source) => identity.login(b, source)],
+    '/v1/sessions/oidc': ['oidc_session_create', async (b, source) => {
+      const session = await oidcSession(b, source, b.organization_id);
+      const bucket = organizations.get(b.organization_id);
+      if (bucket) audit(bucket, { accountId: session.account_id, realm: 'customer' }, 'create', 'session', null, 'allowed');
+      return session;
+    }],
+    '/v1/staff/sessions/oidc': ['oidc_staff_session_create', (b, source) => oidcSession(b, source, null)],
     '/v1/enrollments': ['enrollment_create', b => identity.enroll(b)],
     '/v1/enrollments/confirm': ['enrollment_confirm', b => identity.confirm(b)],
     '/v1/recoveries': ['recovery_create', (b, source) => identity.recover(b, source)],
@@ -658,6 +735,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     const checked = name => valid(schema.$defs[name], body) ? body : stop(400, 'invalid request');
     if (unrecorded) stop(503, 'the audit trail cannot be written');
     tick();
+    if (method === 'POST' && path === '/v1/oidc/nonces') return [201, newNonce()];
     if (method === 'POST' && Object.hasOwn(PUBLIC, path)) {
       const [shape, run] = PUBLIC[path];
       return [201, await run(checked(shape), source)];
@@ -691,6 +769,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     const retained = /^\/v1\/deletions\/(del_[0-9a-f]{16})\/audit$/.exec(path);
     if (method === 'GET' && (path === '/v1/audit' || path === '/v1/deletions' || retained)) {
       if (principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
+      if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
       flush();
       const chain = retained ? (deletions.find(d => d.id === retained[1]) || notFound()).organization_id : 'system';
       const payload = path === '/v1/deletions' ? { items: structuredClone(deletions) } : trail.read(chain);
@@ -753,9 +832,12 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (!dataDir) rmSync(directory, { recursive: true, force: true });
   }
 
-  if (restored) load(restored);
+  if (restored) {
+    load(restored);
+    rmSync(marker, { force: true }); // only a restore that finished leaves the directory unmarked
+  }
 
-  return { identity, handle, purge, tick, close, backup, reauthorize, pendingReauthorization, dataDir: directory };
+  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory };
 }
 
 /* ---- HTTP ------------------------------------------------------------ */
@@ -828,11 +910,22 @@ export function createHttpServer(service) {
 
 export const LOOPBACK = '127.0.0.1';
 
+// CUSTOMER_API_AUDIT_KEY: one key. CUSTOMER_API_AUDIT_KEYS: {"k1": hex, "k2": hex} with
+// CUSTOMER_API_AUDIT_KEY_CURRENT, to rotate. Keys come from the environment, never from files in the repository.
+export function auditKeysFromEnvironment(env) {
+  const hex = value => Buffer.from(value, 'hex');
+  if (env.CUSTOMER_API_AUDIT_KEYS) {
+    return { keys: Object.fromEntries(Object.entries(JSON.parse(env.CUSTOMER_API_AUDIT_KEYS)).map(([kid, value]) => [kid, hex(value)])),
+      current: env.CUSTOMER_API_AUDIT_KEY_CURRENT };
+  }
+  return env.CUSTOMER_API_AUDIT_KEY ? { key: hex(env.CUSTOMER_API_AUDIT_KEY) } : {};
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const period = name => process.env[name] === undefined ? undefined : Number(process.env[name]);
   const service = createService({
     dataDir: process.env.CUSTOMER_API_DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url)),
-    audit: { key: process.env.CUSTOMER_API_AUDIT_KEY ? Buffer.from(process.env.CUSTOMER_API_AUDIT_KEY, 'hex') : undefined,
+    audit: { ...auditKeysFromEnvironment(process.env),
       anchorFile: process.env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },
   });

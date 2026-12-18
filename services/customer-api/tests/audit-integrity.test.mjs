@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { createAuditTrail, RollbackError } from '../src/audit-events.mjs';
+import { createAuditTrail, KeyError, RollbackError } from '../src/audit-events.mjs';
 import { dumpTrail, restoreTrail, writeBackup, RecoveryError } from '../src/recovery.mjs';
 import { createService } from '../src/server.mjs';
 import { world } from './helpers.mjs';
@@ -159,4 +159,103 @@ test('a service restored with a supplied audit key opens its trail and re-anchor
   // Without the key, the same backup cannot be restored.
   assert.throws(() => createService({ now: w.now, deliver: () => {}, dataDir: join(root, 'data2'),
     restore: { backup: saved, key: backupKey, survivingDataDir: w.service.dataDir } }), RecoveryError);
+});
+
+const K1 = Buffer.alloc(32, 1);
+const K2 = Buffer.alloc(32, 2);
+
+test('rotating the audit key keeps one chain that verifies across keys, and needs both while old events remain', () => {
+  const root = dirs();
+  const dir = join(root, 'audit');
+  const anchorFile = join(root, 'anchor.json');
+  const first = open(dir, { keys: { k1: K1 }, current: 'k1', anchorFile });
+  event(first, A, 3);
+  event(first, B, 2);
+  // Restarting with a new current key rotates every chain, sealed by both keys.
+  const log = open(dir, { keys: { k1: K1, k2: K2 }, current: 'k2', anchorFile });
+  event(log, A, 3);
+  event(log, 'org_1111111111111111', 2); // a chain begun under the new key
+  const { items, integrity } = log.read(A);
+  assert.equal(integrity.valid, true);
+  assert.deepEqual(integrity.key_ids, ['k1', 'k2']);
+  assert.equal(items.length, 6);
+  assert.deepEqual(log.read('org_1111111111111111').integrity.key_ids, ['k2']);
+  assert.equal(log.read(B).integrity.valid, true);
+  // Both keys stay needed: with either missing the service does not start, and reads fail.
+  assert.throws(() => open(dir, { keys: { k2: K2 }, current: 'k2', anchorFile }), KeyError);
+  assert.throws(() => open(dir, { keys: { k1: K1 }, current: 'k1', anchorFile }), KeyError);
+  assert.throws(() => open(dir, { keys: { k1: K1, k2: K2 }, current: 'k3' }), KeyError);
+  assert.equal(log.read(A).integrity.valid, true);
+  assert.equal(open(dir, { keys: { k1: K1, k2: K2 }, current: 'k2', anchorFile }).read(A).items.length, 6);
+  // The anchor still holds after the key changed, and can be read by a service that has both keys.
+  const reopened = open(dir, { keys: { k1: K1, k2: K2 }, current: 'k2', anchorFile });
+  assert.equal(reopened.read(A).integrity.valid, true);
+  // Rotating on to a third key, then back to nothing wrong.
+  log.rotate('k2');
+  assert.throws(() => log.rotate('k9'), KeyError);
+});
+
+test('a rotation cannot be forged, moved, dropped or reordered', () => {
+  const root = dirs();
+  const dir = join(root, 'audit');
+  const keys = { k1: K1, k2: K2 };
+  const a = open(dir, { keys: { k1: K1 }, current: 'k1' });
+  event(a, A, 4);
+  const log = open(dir, { keys, current: 'k2' });
+  event(log, A, 4);
+  const epochFile = join(dir, `${A}.epochs`);
+  const good = readFileSync(epochFile, 'utf8');
+  const bad = change => { writeFileSync(epochFile, JSON.stringify(change(JSON.parse(good)))); return log.read(A).integrity.valid; };
+  assert.equal(log.read(A).integrity.valid, true);
+  assert.equal(bad(e => { e[1].link.mac = 'f'.repeat(64); return e; }), false, 'names another event');
+  assert.equal(bad(e => { e[1].from = 3; e[1].link.seq = 2; return e; }), false, 'moved to the wrong place');
+  assert.equal(bad(e => { e[1].link.seal_next = e[1].link.seal_prev; return e; }), false, 'one key sealed both');
+  assert.equal(bad(e => { e[1].link.seal_prev = '0'.repeat(64); return e; }), false, 'old key did not seal');
+  assert.equal(bad(e => { e[1].kid = 'k1'; return e; }), false, 'relabelled');
+  assert.equal(bad(e => e.slice(0, 1)), false, 'the rotation dropped, so later events fail under the old key');
+  rmSync(epochFile);
+  assert.equal(log.read(A).integrity.valid, false);
+  writeFileSync(epochFile, good);
+  assert.equal(log.read(A).integrity.valid, true);
+  // Pruning across the rotation keeps verifying, and the checkpoint names its key.
+  const small = open(dir, { keys, current: 'k2', maxEvents: 3 });
+  event(small, A, 12);
+  const pruned = small.read(A);
+  assert.equal(pruned.integrity.valid, true);
+  assert.ok(pruned.integrity.pruned_before > 4);
+  assert.equal(JSON.parse(readFileSync(join(dir, `${A}.base`), 'utf8')).kid, 'k2');
+});
+
+test('a service rotates its audit key and a restore afterwards still honours later withdrawals', async () => {
+  const root = dirs();
+  const keys = { k1: K1, k2: K2 };
+  const w = world({ audit: { keys, current: 'k1' } });
+  const { a } = await w.twoTenants();
+  w.service.rotateAuditKey('k2');
+  const members = (await w.ok('GET', `${a.base}/memberships`, a.owner.token)).items;
+  const saved = w.service.backup(Buffer.alloc(32, 7));
+  assert.ok(!saved.includes(K1) && !saved.includes(K2));
+  // Withdrawn after the backup and after the rotation: the ledger entry is sealed under k2.
+  await w.ok('PATCH', `${a.base}/memberships/${members.find(m => m.account_id === a.writer.id).id}`, a.owner.token, { status: 'revoked' });
+  const next = createService({ now: w.now, deliver: () => {}, dataDir: join(root, 'data'), audit: { keys, current: 'k2' },
+    restore: { backup: saved, key: Buffer.alloc(32, 7), survivingDataDir: w.service.dataDir } });
+  after(() => { try { next.close(); } catch { /* directory removed */ } });
+  assert.equal(next.identity.isActive(a.writer.id), false, 'the revoked member stays out');
+  assert.equal(next.identity.isActive(a.owner.id), true);
+  // Without the old key the surviving trail cannot be shown to continue the backup.
+  assert.throws(() => createService({ now: w.now, deliver: () => {}, dataDir: join(root, 'data2'), audit: { keys: { k2: K2 }, current: 'k2' },
+    restore: { backup: saved, key: Buffer.alloc(32, 7), survivingDataDir: w.service.dataDir } }), RecoveryError);
+});
+
+test('the recovery ledger is anchored too: putting an older one back is refused', () => {
+  const root = dirs();
+  const dir = join(root, 'audit');
+  const anchorFile = join(root, 'anchor.json');
+  const log = open(dir, { key: KEY, anchorFile });
+  log.ledger.add({ type: 'consent', organization_id: A, id: 'con_0123456789abcdef' });
+  cpSync(dir, join(root, 'old'), { recursive: true });
+  log.ledger.add({ type: 'membership', organization_id: A, id: 'mem_0123456789abcdef', role: 'viewer', status: 'revoked' });
+  assert.equal(log.ledger.position(), 2);
+  for (const name of readdirSync(join(root, 'old'))) cpSync(join(root, 'old', name), join(dir, name));
+  assert.throws(() => open(dir, { key: KEY, anchorFile }), RollbackError);
 });

@@ -131,6 +131,24 @@ C is create, R is read, U is update. An empty cell is denied.
 | Lost password | Operator reset, with no HTTP route |
 | Revocation | Revoking a membership disables the account and ends its sessions |
 
+## Federated sign-in and assurance (O08/O09)
+
+A standards-based OpenID Connect boundary sits beside password and one-time-code sign-in. No identity provider is provisioned: it is configured with synthetic fixtures only, and nothing here contacts an external service.
+
+- `POST /v1/oidc/nonces` returns a server-issued nonce, single use, valid five minutes, at most 1000 outstanding. Unconfigured, it is 404.
+- `POST /v1/sessions/oidc` and `POST /v1/staff/sessions/oidc` take `id_token` and `nonce`. The token is checked for signature (RS256 with a 2048-bit or larger RSA key, or ES256 on P-256; the algorithm is tied to the key, and `none`, HMAC and mixed algorithms are refused), issuer, audience, expiry, issued-at, not-before (60 seconds of skew), nonce, and a 4096-byte limit.
+- The token proves who the person is and how they signed in, and nothing else. Organization, role and group claims are never read. An account must have been linked by an operator (`identity.link`) to that issuer and subject, must be active, and must hold an active membership in the organization asked for; otherwise the answer is the same refusal as a bad token.
+- Assurance comes from `amr`: `mfa`, `single`, or missing. Missing is refused. Staff sessions need `mfa`. Each session carries its assurance; a one-time-code sign-in is `mfa`.
+- Step-up: export, deletion, membership changes, reviewer assignment, subscriptions and all staff actions need an `mfa` session. A single-factor session is refused with 403 and the refusal is audited.
+- Links are held with the account and are removed when the account is removed or quarantined. A restore without the ledger drops them, so every federated user is refused until an operator links them again. This fails closed.
+- Not covered: provisioning or rotating a real identity provider, key discovery over the network (keys are supplied), logout propagation, and human review of the boundary.
+
+## Key rotation and interruption (O15/O17/O19)
+
+- Audit keys have ids. `CUSTOMER_API_AUDIT_KEYS` is `{"k1":"<hex>","k2":"<hex>"}` and `CUSTOMER_API_AUDIT_KEY_CURRENT` names the one in use; `CUSTOMER_API_AUDIT_KEY` alone is key `k1`. Moving the current key writes, per chain, an epoch sealed by both the old and the new key over the last event, so the chain stays one verifiable chain. Every key an epoch names must stay available: if one is missing the service does not start (`KeyError`), and a chain without it does not verify. A rotation that is forged, moved, relabelled, dropped or reordered fails verification. The anchor, the pruning checkpoint and the recovery ledger are sealed and anchored under the same keys. Keys are supplied by the operator and never written beside the log or into a backup.
+- Artifact keys are per file and versioned. `service.rotateArtifactKeys()` (operator, no HTTP route) rewrites every stored file under a new random key, checks it reads back, then destroys the old key and file. A file that fails its integrity check is reported, left as found and not replaced. Each rotation is in the organization's audit trail.
+- A restore that stops part way leaves `restore.partial` in the data directory. A further restore there is refused until `abandonInterruptedRestore(dataDir)` clears what the restore wrote (and only that: it refuses a directory without the marker). A directory that already holds an audit trail is never restored into.
+
 ## Stored files and downloads (O15, partial)
 
 - A file is stored once, into an open engagement with import consent in force,

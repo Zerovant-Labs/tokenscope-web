@@ -58,6 +58,16 @@ export async function settingsView(context) {
   });
   view.append(invite);
 
+  // What happened to this organization's records, as identifiers only, and whether the log still verifies.
+  const trail = await api('GET', `${base}/audit`);
+  view.append(element('h3', 'Activity'));
+  view.append(element('p', trail.integrity.valid ? 'The audit trail verifies.' : 'Warning: the audit trail does not verify. Do not rely on it.',
+    trail.integrity.valid ? {} : { role: 'alert' }));
+  if (trail.integrity.pruned_before > 0) view.append(element('p', `The oldest ${trail.integrity.pruned_before} events were dropped by the trail's size limit.`));
+  view.append(table('Recent activity', ['When', 'Action', 'Record', 'Outcome', 'Account'],
+    trail.items.slice(-25).reverse().map(e => [when(e.created_at), e.action, e.resource_type, e.outcome === 'allowed' ? 'Allowed' : `Refused (${e.outcome})`,
+      e.actor_id ?? 'System']), 'No activity is recorded.'));
+
   view.append(element('h3', 'Data controls'));
   view.append(element('p', 'Deleted data remains in any backup taken before the deletion until that backup is removed.'));
   view.append(action('Export organization data', async () => {

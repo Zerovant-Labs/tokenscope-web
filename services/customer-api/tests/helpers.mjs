@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { after } from 'node:test';
 import { createService } from '../src/server.mjs';
 import { AuthError, totpAt, POLICY } from '../src/identity.mjs';
@@ -12,7 +13,7 @@ const services = [];
 after(() => services.splice(0).forEach(service => service.close()));
 
 // A service with a clock the test moves and an outbox in place of mail.
-export function world(options = {}) {
+export function world({ monitoring = false, ...options } = {}) {
   let time = 1_800_000_000_000;
   const outbox = [];
   const service = createService({ ...options, now: () => time, deliver: message => outbox.push(message) });
@@ -88,6 +89,13 @@ export function world(options = {}) {
     const fix = await post('remediations', writer, { engagement_id, review_id: records.reviews.id, note: 'synthetic fix' });
     records.remediations = await ok('PATCH', `${base}/remediations/${fix.id}`, writer.token, { evidence_id: records.evidence.id, status: 'fix_submitted' });
     records.retests = await post('retests', reviewer, { engagement_id, remediation_id: fix.id, decision: 'inconclusive', rationale: 'synthetic retest' });
+    // WEB17, only when asked for: one of Scan's synthetic events, its acknowledgment, and the owner's notice settings.
+    if (monitoring) {
+      const sample = JSON.parse(readFileSync(new URL('../../../tests/fixtures/monitoring/events.json', import.meta.url), 'utf8')).events[1];
+      records.monitorevents = await post('monitorevents', writer, { engagement_id, event: sample });
+      records.acknowledgments = await post('acknowledgments', writer, { monitor_event_id: records.monitorevents.id });
+      records.preferences = await post('preferences', owner, { engagement_id, kinds: ['metadata_changed'] });
+    }
     records.subscriptions = await post('subscriptions', admin, { plan: 'evaluation' });
     return { id, base, name, owner, writer, viewer, records, reviewConsent };
   }

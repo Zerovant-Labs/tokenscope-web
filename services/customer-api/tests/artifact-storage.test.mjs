@@ -177,3 +177,36 @@ test('no other tenant and no role below owner can delete or replace a stored fil
   assert.deepEqual(files(dir).map(f => readFileSync(f).toString('base64')).sort(), before);
   assert.equal((await w.call('DELETE', path, a.owner.token))[0], 204);
 });
+
+test('rotating artifact keys gives every file a new key and version, keeps it readable, and leaves a damaged one alone', async () => {
+  const { w, a, b, bytes, evidence, upload, dir } = await setup();
+  assert.equal((await upload(a.writer))[0], 201);
+  const before = readdirSync(dir).sort();
+  const firstText = Object.fromEntries(before.map(f => [f, readFileSync(join(dir, f))]));
+  assert.equal(w.service.artifactKeyVersion(evidence.id), 1);
+  const report = w.service.rotateArtifactKeys();
+  assert.deepEqual(report, { rotated: 3, failed: [] }); // the second file here and each tenant's own
+  assert.equal(w.service.artifactKeyVersion(evidence.id), 2);
+  const after_ = readdirSync(dir).sort();
+  assert.equal(after_.length, before.length);
+  assert.ok(after_.every(f => !before.includes(f)), 'every file was rewritten under a new key and name');
+  // Still the same bytes, through a grant and through export, for each tenant.
+  const { token } = await w.ok('POST', `${a.base}/grants`, a.owner.token, { evidence_id: evidence.id });
+  const [status, got] = await w.call('POST', `${a.base}/downloads`, a.owner.token, { token });
+  assert.equal(status, 200);
+  assert.deepEqual(got, bytes);
+  assert.equal((await w.ok('GET', `${b.base}/export`, b.owner.token)).artifacts.length, 1);
+  // The rotation is on record in the tenant's own trail, and not in anyone else's.
+  const mine = (await w.ok('GET', `${a.base}/audit`, a.owner.token)).items;
+  assert.ok(mine.some(e => e.action === 'update' && e.resource_type === 'content' && e.resource_id === evidence.id && e.outcome === 'allowed'));
+  assert.ok(!JSON.stringify((await w.ok('GET', `${b.base}/audit`, b.owner.token)).items).includes(evidence.id));
+  // A changed file fails its rotation, is reported, keeps its version and is not replaced.
+  const target = readdirSync(dir).map(f => join(dir, f)).find(f => readFileSync(f).length);
+  const original = readFileSync(target);
+  writeFileSync(target, Buffer.concat([original.subarray(0, -1), Buffer.from([original.at(-1) ^ 1])]));
+  const second = w.service.rotateArtifactKeys();
+  assert.equal(second.failed.length, 1);
+  assert.equal(second.rotated, 2);
+  assert.deepEqual(readFileSync(target).subarray(0, -1), original.subarray(0, -1), 'the damaged file is left as found');
+  assert.ok(firstText);
+});

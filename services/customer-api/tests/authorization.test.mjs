@@ -5,9 +5,10 @@ import { before, describe, test } from 'node:test';
 import { schema, valid } from '../src/server.mjs';
 import { world } from './helpers.mjs';
 
-const COLLECTIONS = ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations', 'subscriptions', 'grants', 'retests'];
+const COLLECTIONS = ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations', 'subscriptions', 'grants', 'retests',
+  'monitorevents', 'acknowledgments', 'preferences'];
 const UPDATES = { memberships: { role: 'viewer' }, engagements: { status: 'closed' }, consents: { status: 'revoked' },
-  remediations: { status: 'closed' }, subscriptions: { status: 'ended' }, grants: { status: 'revoked' } };
+  remediations: { status: 'closed' }, subscriptions: { status: 'ended' }, grants: { status: 'revoked' }, preferences: { kinds: [] } };
 const createBody = (tenant, collection) => {
   const { engagements, revisions, profiles, evidence, reviews } = tenant.records;
   const engagement_id = engagements.id;
@@ -23,6 +24,9 @@ const createBody = (tenant, collection) => {
     subscriptions: { plan: 'evaluation' },
     grants: { evidence_id: evidence.id },
     retests: { engagement_id, remediation_id: tenant.records.remediations.id, decision: 'passed', rationale: 'n' },
+    monitorevents: { engagement_id, event: { ...structuredClone(tenant.records.monitorevents.event), sequence: 98 } },
+    acknowledgments: { monitor_event_id: tenant.records.monitorevents.id },
+    preferences: { engagement_id, kinds: [] },
   }[collection];
 };
 
@@ -43,7 +47,7 @@ function operations(tenant) {
 describe('tenant isolation', () => {
   let w, admin, reviewer, otherReviewer, a, b;
   before(async () => {
-    w = world();
+    w = world({ monitoring: true });
     ({ admin, reviewer, otherReviewer, a, b } = await w.twoTenants());
   });
   const snapshot = async tenant => {
@@ -57,7 +61,8 @@ describe('tenant isolation', () => {
   test('every record matches its schema and every collection is covered', async () => {
     const records = await snapshot(a);
     const names = { memberships: 'membership', engagements: 'engagement', consents: 'consent', revisions: 'revision', profiles: 'profile',
-      evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', retests: 'retest', audit: 'audit' };
+      evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', retests: 'retest',
+      monitorevents: 'monitorevent', acknowledgments: 'acknowledgment', preferences: 'preference', audit: 'audit' };
     records.audit = (await w.ok('GET', `${a.base}/audit`, a.owner.token)).items;
     for (const [collection, items] of Object.entries(records)) {
       assert.ok(items.length, collection);
@@ -66,8 +71,7 @@ describe('tenant isolation', () => {
     assert.ok(valid(schema.$defs.organization, await w.ok('GET', a.base, a.owner.token)));
     const recorded = Object.keys(schema.$defs).filter(n => !/_(create|update|confirm|delete)$/.test(n));
     // Deletion records are outside any organization; retention.test.mjs checks them.
-    // WEB17's records are checked in monitoring.test.mjs.
-    assert.deepEqual(recorded.sort(), ['acknowledgment', 'deletion', 'monitorevent', 'organization', 'preference', ...Object.values(names)].sort());
+    assert.deepEqual(recorded.sort(), ['deletion', 'organization', ...Object.values(names)].sort());
   });
 
   test('no role of one tenant can reach anything of another', async () => {
@@ -134,13 +138,13 @@ describe('tenant isolation', () => {
       return out;
     };
     const shared = ['engagements', 'consents', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations'];
-    const after = ['retests']; // listed after subscriptions and grants
+    const after = ['retests', 'monitorevents', 'acknowledgments', 'preferences']; // listed after subscriptions and grants
     const work = ['engagements', 'revisions', 'profiles', 'evidence', 'remediations'];
     for (const [who, user, read, create] of [
-      ['owner', a.owner, ['memberships', ...shared, 'subscriptions', 'grants', ...after, 'audit'], ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'remediations', 'grants']],
-      ['member', a.writer, [...shared, ...after], [...work, 'grants']],
-      ['viewer', a.viewer, [...shared, ...after], ['grants']],
-      ['reviewer', reviewer, ['engagements', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations', ...after], ['reviews', 'grants', 'retests']],
+      ['owner', a.owner, ['memberships', ...shared, 'subscriptions', 'grants', ...after, 'audit'], ['memberships', 'engagements', 'consents', 'revisions', 'profiles', 'evidence', 'remediations', 'grants', 'monitorevents', 'acknowledgments', 'preferences']],
+      ['member', a.writer, [...shared, ...after], [...work, 'grants', 'monitorevents', 'acknowledgments', 'preferences']],
+      ['viewer', a.viewer, [...shared, ...after], ['grants', 'preferences']],
+      ['reviewer', reviewer, ['engagements', 'revisions', 'profiles', 'evidence', 'reviews', 'remediations', 'retests'], ['reviews', 'grants', 'retests']],
       ['admin', admin, ['subscriptions', 'audit'], ['memberships', 'subscriptions']],
     ]) {
       assert.deepEqual(await allowed(user, 'GET'), read, `${who} read`);
