@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createOidcBoundary, OidcError } from './oidc.mjs';
-import { directorySink, fileKeyProvider, resolveKeys, shipBackup, tlsOptions, validateConfiguration } from './production.mjs';
+import { directorySink, fileKeyProvider, recoverFromSink, resolveKeys, shipBackup, tlsOptions, validateConfiguration } from './production.mjs';
 import { openBaoKeyProvider, openBaoTransit, tokenFromFile } from './key-service.mjs';
 import { s3CredentialsFromFile, s3Sink } from './s3-sink.mjs';
 import { discoverIssuers } from './keycloak.mjs';
@@ -615,6 +615,10 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     }
     return { ...report, rotated: report.rotated - failed.length, failed: [...report.failed, ...failed] };
   }
+  // After a restore: every restored file's key is wrapped and written, so the files stay readable across the next restart.
+  async function persistArtifactKeys() {
+    for (const bucket of organizations.values()) for (const evidence of bucket.evidence.values()) await artifacts.commit(evidence.id);
+  }
   // After a restart: the stored files whose wrapped keys unwrap are readable again.
   const reloadArtifacts = () => artifacts.reload();
 
@@ -901,7 +905,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     rmSync(marker, { force: true }); // only a restore that finished leaves the directory unmarked
   }
 
-  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, rotateArtifactKeysDurable, reloadArtifacts, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory };
+  return { identity, handle, purge, tick, close, backup, rotateAuditKey: kid => trail.rotate(kid), rotateArtifactKeys, rotateArtifactKeysDurable, persistArtifactKeys, reloadArtifacts, artifactKeyVersion: id => artifacts.versionOf(id), reauthorize, pendingReauthorization, dataDir: directory };
 }
 
 /* ---- HTTP ------------------------------------------------------------ */
@@ -1027,10 +1031,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const backupKey = provided ? provided.backup : Buffer.from(env.CUSTOMER_API_BACKUP_KEY || '', 'hex');
   const interval = period('CUSTOMER_API_BACKUP_MS') ?? DEFAULT_BACKUP_MS;
   if (env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_S3_ENDPOINT) {
-    const sink = env.CUSTOMER_API_BACKUP_S3_ENDPOINT
-      ? s3Sink({ endpoint: env.CUSTOMER_API_BACKUP_S3_ENDPOINT, bucket: env.CUSTOMER_API_BACKUP_S3_BUCKET, prefix: env.CUSTOMER_API_BACKUP_S3_PREFIX,
-        region: env.CUSTOMER_API_BACKUP_S3_REGION, development: env.CUSTOMER_API_BACKUP_S3_DEV === '1', ...s3CredentialsFromFile(env.CUSTOMER_API_BACKUP_S3_CREDENTIALS, apart) })
-      : directorySink(env.CUSTOMER_API_BACKUP_SINK, { dataDir });
+    const sink = sinkOf();
     const take = () => shipBackup({ service, key: backupKey, sink, at: Date.now() });
     await take(); // fails at start, not at the first interval, if the sink or key is wrong
     // A later failure is reported, never silent; the older backups are untouched by it.

@@ -169,6 +169,32 @@ export async function verifyRecovery({ sink, name, key, auditKeys, createService
     files: snapshot.contents.length, checks };
 }
 
+// Starts a service from the newest backup in a sink (or the one named), in an empty data directory.
+// The old directory's ledger, if it survives, replays what was withdrawn after the backup; without it
+// the restore is refused unless the operator accepts that every account then waits for reauthorization.
+// A backup that fails to open, or whose trail does not verify, never reaches a service. With a key
+// service, every restored file's key is wrapped before this returns, so the next restart can read them.
+export async function recoverFromSink({ sink, name, key, createService, options, survivingDataDir, acceptWithoutLedger = false }) {
+  const chosen = name ?? (await sink.list()).sort((a, b) => Number(a.slice(7, -4)) - Number(b.slice(7, -4))).at(-1);
+  if (!chosen) throw new RecoveryError('the sink holds no backup');
+  const backup = await sink.get(chosen);
+  const snapshot = openBackup(backup, key);
+  const audit = options.audit ?? {};
+  const ring = keyRing(audit.keys ?? audit.key);
+  if (!Object.entries(snapshot.trail.chains).every(([chain, f]) => verifyChain(chain, f.text, ring, f.head, f.base, f.epochs).integrity.valid)) {
+    throw new RecoveryError('the backup’s audit trail does not verify');
+  }
+  const service = createService({ ...options, restore: { backup, key, survivingDataDir, acceptWithoutLedger } });
+  try {
+    if (options.keyService) await service.persistArtifactKeys();
+  } catch (error) {
+    service.close();
+    throw new RecoveryError(`restored, but the file keys could not be wrapped: ${error.message}`);
+  }
+  return { service, report: { backup: chosen, taken_at: snapshot.taken_at, organizations: snapshot.organizations.length, files: snapshot.contents.length,
+    accounts_awaiting: service.pendingReauthorization().length } };
+}
+
 /* ---- Configuration -------------------------------------------------- */
 
 // Internal objectives, not a promise to any customer: lose at most one hour of changes, restore within four hours.
@@ -253,6 +279,16 @@ export function validateConfiguration(env) {
   }
   for (const name of ['CUSTOMER_API_BACKUP_SINK', 'CUSTOMER_API_BACKUP_DIR']) {
     if (set(name) && set('CUSTOMER_API_DATA_DIR') && isAbsolute(env[name]) && (inside(env.CUSTOMER_API_DATA_DIR, env[name]) || inside(env[name], env.CUSTOMER_API_DATA_DIR))) problems.push(`${name} and the data directory must not contain each other`);
+  }
+  if (set('CUSTOMER_API_RECOVER')) {
+    if (env.CUSTOMER_API_RECOVER !== 'latest') problems.push('CUSTOMER_API_RECOVER is latest, or unset');
+    if (!(set('CUSTOMER_API_BACKUP_SINK') || s3)) problems.push('CUSTOMER_API_RECOVER needs a backup sink to read from');
+    if (!set('CUSTOMER_API_SURVIVING_DATA_DIR') && env.CUSTOMER_API_RECOVER_WITHOUT_LEDGER !== '1') problems.push('CUSTOMER_API_RECOVER needs the old data directory (CUSTOMER_API_SURVIVING_DATA_DIR) or CUSTOMER_API_RECOVER_WITHOUT_LEDGER=1, which leaves every account waiting for an operator');
+    if (set('CUSTOMER_API_SURVIVING_DATA_DIR') && env.CUSTOMER_API_RECOVER_WITHOUT_LEDGER === '1') problems.push('CUSTOMER_API_SURVIVING_DATA_DIR and CUSTOMER_API_RECOVER_WITHOUT_LEDGER are alternatives');
+    absolute('CUSTOMER_API_SURVIVING_DATA_DIR');
+    if (set('CUSTOMER_API_SURVIVING_DATA_DIR') && set('CUSTOMER_API_DATA_DIR') && env.CUSTOMER_API_SURVIVING_DATA_DIR === env.CUSTOMER_API_DATA_DIR) problems.push('recovery goes to an empty data directory, not the surviving one');
+  } else if (set('CUSTOMER_API_SURVIVING_DATA_DIR') || set('CUSTOMER_API_RECOVER_WITHOUT_LEDGER')) {
+    problems.push('CUSTOMER_API_RECOVER is needed for the other recovery variables');
   }
   if (profile === 'production') {
     const need = [['CUSTOMER_API_DATA_DIR', 'a data directory outside the source tree'], ['CUSTOMER_API_TLS_CERT', 'a TLS certificate'], ['CUSTOMER_API_TLS_KEY', 'a TLS key'],

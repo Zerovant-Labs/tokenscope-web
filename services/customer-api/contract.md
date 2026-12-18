@@ -358,7 +358,7 @@ synthetic, and a test checks that digest.
 | Operational evidence (W02) | **Not accepted.** Nothing is deployed or operated |
 | Workspace review (WEB16 to WEB20) | Tested by the implementer in Chromium only; no screen-reader pass |
 | Production acceptance (WEB18 to WEB20) | **Not met.** WEB19 and WEB20 rest on partial O08 and O09, and WEB20 on partial O18 |
-| Durability | Records survive a restart only by restoring a backup. After a crash, unreadable encrypted files remain on disk |
+| Durability | Records survive a restart only by restoring a backup (`CUSTOMER_API_RECOVER=latest` does this from a sink; see [recovery.md](recovery.md)). After a crash, unreadable encrypted files remain on disk |
 | Abuse limits | The source is the socket's peer address, so behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |
 | Audit limits (O17) | By default the key sits beside the log, so anyone who can read the directory can forge a chain; a supplied key and an anchor on other storage close this only if the operator keeps them out of the same reach. Rollback is detected only with an anchor (which now covers the recovery ledger too). Keys rotate with continuity, but every old key must be kept as long as events under it remain. A crash between an event and its head is repaired only when exactly one sealed event is ahead. Events dropped by the growth limit are gone |
 | Partial requests | An invalid request body is not recorded |
