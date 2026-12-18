@@ -26,7 +26,8 @@ async function setup() {
     const started = performance.now();
     const next = createService({ now: w.now, deliver: message => w.outbox.push(message), dataDir,
       restore: { backup: saved, key: KEY, survivingDataDir: w.service.dataDir, ...options } });
-    after(() => next.close());
+    // Closing writes pending refusal counts, and the directory may be removed by then.
+    after(() => { try { next.close(); } catch { /* directory already removed */ } });
     const call = async (method, path, token, body) => {
       try {
         return await next.handle({ method, path, token, body });
@@ -43,7 +44,18 @@ async function setup() {
     return status === 201 ? payload.token : null;
   }
   const records = async (call, tenant, token) => (await call('GET', `${tenant.base}/export`, token))[1];
-  return { w, ...all, backup, restore, signIn, records };
+  // The trusted recovery process end to end: the operator reauthorizes, the person enrolls and signs in.
+  async function recover(call, next, user) {
+    next.reauthorize(user.id);
+    const message = w.outbox.at(-1);
+    const enrolled = await call('POST', '/v1/enrollments', undefined, { token: message.token, password: PASSWORD });
+    assert.equal(enrolled[0], 201);
+    const confirmed = await call('POST', '/v1/enrollments/confirm', undefined,
+      { enrollment_id: enrolled[1].enrollment_id, totp: w.code(enrolled[1].totp_secret) });
+    assert.equal(confirmed[0], 201);
+    return signIn(call, { ...user, secret: enrolled[1].totp_secret });
+  }
+  return { w, ...all, backup, restore, signIn, records, recover };
 }
 
 test('records, files, accounts and the audit trail come back within the recovery target', async () => {
@@ -105,14 +117,56 @@ test('a credential replaced after the backup is not usable again', async () => {
   assert.equal(await signIn(call, a.owner), null);
 });
 
-test('without the old ledger a restore is refused, or closes consent and review access', async () => {
-  const { a, backup, restore, signIn, records } = await setup();
+test('without the old ledger a restore is refused, or closes consent, review access and every account', async () => {
+  const { w, a, b, reviewer, backup, restore, signIn } = await setup();
   const saved = backup();
   assert.throws(() => restore(saved, { survivingDataDir: undefined }), RecoveryError);
-  const { call } = restore(saved, { survivingDataDir: undefined, acceptWithoutLedger: true });
-  const out = await records(call, a, await signIn(call, a.owner));
+  const { call, next } = restore(saved, { survivingDataDir: undefined, acceptWithoutLedger: true });
+  // Nobody signs in: not the owners, the members, the other organization or staff.
+  for (const user of [a.owner, a.writer, a.viewer, b.owner]) assert.equal(await signIn(call, user), null);
+  assert.equal((await call('POST', '/v1/staff/sessions', undefined, { email: reviewer.email, password: PASSWORD, totp: w.code(reviewer.secret) }))[0], 401);
+  assert.equal(next.pendingReauthorization().length, 9); // two organizations' three members each, admin and two reviewers
+  assert.equal((await call('GET', a.base, a.owner.token))[0], 401);
+});
+
+test('a restored account that was revoked after the backup does not sign in until an operator reauthorizes the person', async () => {
+  const { w, a, b, backup, restore, signIn, records, recover } = await setup();
+  const members = (await w.ok('GET', `${a.base}/memberships`, a.owner.token)).items;
+  const membership = user => members.find(m => m.account_id === user.id);
+  // The exact drill case: revoked after the backup, and no ledger to say so.
+  const saved = backup();
+  await w.ok('PATCH', `${a.base}/memberships/${membership(a.writer).id}`, a.owner.token, { status: 'revoked' });
+  const { call, next } = restore(saved, { survivingDataDir: undefined, acceptWithoutLedger: true });
+  assert.equal(await signIn(call, a.writer), null);
+  // The operator confirms the owner and not the revoked member. Only reauthorized accounts get an invitation.
+  const invitations = w.outbox.length;
+  const token = await recover(call, next, a.owner);
+  assert.equal(w.outbox.length, invitations + 1);
+  assert.equal(w.outbox.at(-1).email, a.owner.email);
+  assert.ok(token, 'legitimate recovery works');
+  assert.equal(await signIn(call, a.owner), null, 'the old password and code no longer work');
+  // Back in, and still held to its own organization, consents and review access.
+  const out = await records(call, a, token);
   assert.ok(out.records.consent.every(c => c.status === 'revoked'));
   assert.ok(out.records.engagement.every(e => e.reviewer_ids.length === 0));
+  assert.equal((await call('GET', `${b.base}/evidence`, token))[0], 404);
+  assert.equal((await call('GET', `${b.base}/export`, token))[0], 404);
+  assert.equal((await call('GET', `${a.base}/evidence`, token))[0], 200);
+  // The member still cannot sign in, and the service will not reauthorize one with no active membership.
+  assert.equal(await signIn(call, a.writer), null);
+  assert.throws(() => next.reauthorize('acc_0000000000000000'), RecoveryError);
+});
+
+test('a membership revoked before the backup stays out, and reauthorization is limited to waiting accounts', async () => {
+  const { w, a, backup, restore, signIn } = await setup();
+  const members = (await w.ok('GET', `${a.base}/memberships`, a.owner.token)).items;
+  await w.ok('PATCH', `${a.base}/memberships/${members.find(m => m.account_id === a.viewer.id).id}`, a.owner.token, { status: 'revoked' });
+  const { call, next } = restore(backup(), { survivingDataDir: undefined, acceptWithoutLedger: true });
+  assert.ok(!next.pendingReauthorization().some(p => p.account_id === a.viewer.id));
+  assert.throws(() => next.reauthorize(a.viewer.id), RecoveryError);
+  assert.equal(await signIn(call, a.viewer), null);
+  next.reauthorize(a.writer.id);
+  assert.throws(() => next.reauthorize(a.writer.id), RecoveryError); // already invited
 });
 
 test('a damaged backup, a wrong key, a changed trail or a used directory stops the restore', async () => {
@@ -152,7 +206,7 @@ test('only the newest backups are kept, and other files are left alone', () => {
 const DAY = 86_400_000;
 
 test('a restored engagement already past 30 days after closure is expired on the first run, with or without the old ledger', async () => {
-  const { w, a, backup, restore, signIn, records } = await setup();
+  const { w, a, backup, restore, signIn, records, recover } = await setup();
   await w.ok('PATCH', `${a.base}/engagements/${a.records.engagements.id}`, a.owner.token, { status: 'closed' });
   const saved = backup();
   // Not yet due: the restored copy keeps it, with its closure time.
@@ -165,7 +219,8 @@ test('a restored engagement already past 30 days after closure is expired on the
   for (const options of [{}, { survivingDataDir: undefined, acceptWithoutLedger: true }]) {
     const { call, next } = restore(saved, options);
     next.purge();
-    const out = await records(call, a, await signIn(call, a.owner));
+    const token = options.acceptWithoutLedger ? await recover(call, next, a.owner) : await signIn(call, a.owner);
+    const out = await records(call, a, token);
     assert.equal(out.records.engagement.length, 0, JSON.stringify(Object.keys(options)));
     assert.deepEqual(out.artifacts, []);
     assert.equal(readdirSync(join(next.dataDir, 'artifacts')).length, 1); // only the other organization's file remains

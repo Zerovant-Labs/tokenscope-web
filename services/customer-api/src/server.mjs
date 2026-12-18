@@ -503,6 +503,22 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   /* ---- O19: backup and restore --------------------------------------- */
   // Operator actions with no HTTP route: a backup holds everything.
   let lastBackup = null;
+  // The trusted recovery process: an operator who has confirmed, outside this service,
+  // that the person should still have access. There is no HTTP route for it.
+  const pendingReauthorization = () => identity.quarantined();
+  function reauthorize(accountId) {
+    const account = identity.quarantined().find(a => a.account_id === accountId);
+    if (!account) throw new RecoveryError('the account is not awaiting reauthorization');
+    if (account.organization_id) {
+      const member = [...(organizations.get(account.organization_id)?.membership.values() ?? [])]
+        .find(m => m.account_id === accountId && m.status === 'active');
+      if (!member) throw new RecoveryError('the account has no active membership');
+    }
+    // A new invitation: the old password, second factor and recovery codes are gone.
+    identity.operatorReset(accountId);
+    return true;
+  }
+
   function backup(key) {
     lastBackup = now();
     flush();
@@ -565,7 +581,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (replay) {
       for (const entry of replay) applyWithdrawal(entry);
     } else {
-      // What was withdrawn since is unknown, so access that depends on it is closed.
+      // What was withdrawn since is unknown, so access that depends on it is closed,
+      // and no account signs in until an operator reauthorizes it (reauthorize below).
+      identity.quarantineAll();
       for (const bucket of organizations.values()) {
         for (const consent of bucket.consent.values()) consent.status = 'revoked';
         for (const engagement of bucket.engagement.values()) engagement.reviewer_ids = [];
@@ -736,7 +754,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
 
   if (restored) load(restored);
 
-  return { identity, handle, purge, tick, close, backup, dataDir: directory };
+  return { identity, handle, purge, tick, close, backup, reauthorize, pendingReauthorization, dataDir: directory };
 }
 
 /* ---- HTTP ------------------------------------------------------------ */

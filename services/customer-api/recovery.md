@@ -56,15 +56,40 @@ again on the first run.
    replaced credentials. A chain that does not verify, or does not continue the
    backup's, stops the restore.
 3. Without it, later withdrawals are unknown. The restore is refused unless
-   `acceptWithoutLedger` is set, and then every consent is revoked and every
-   reviewer unassigned.
-4. Everyone signs in again. Someone whose credentials changed after the backup is
+   `acceptWithoutLedger` is set, and then **it fails closed**: every consent is
+   revoked, every reviewer unassigned, and **every account (customer and staff)
+   is quarantined**. Nobody signs in until an operator reauthorizes them below.
+   Retention keeps applying: closure times are kept, so an engagement already past
+   30 days is removed on the first run.
+4. With the ledger, everyone signs in again. Someone whose credentials changed after the backup is
    sent a new invitation.
+
+## Reauthorizing after a restore without the ledger
+
+A trusted operator, not a customer, does this, on the host, with no HTTP route.
+
+1. `service.pendingReauthorization()` lists the quarantined accounts: account,
+   realm, organization, staff role and address.
+2. Confirm **outside this service** that each person should still have access: ask
+   the organization's owner, or check your own record of who was removed after the
+   backup. Do not reauthorize on the person's say-so alone.
+3. `service.reauthorize(accountId)` for each confirmed account. It refuses a
+   customer with no active membership in the restored records, and an account that
+   is not waiting. It sends one new invitation and discards the old password,
+   second factor and recovery codes, so the old credentials do not work again.
+4. The person enrolls from the invitation and signs in. Consents stay revoked and
+   reviewers stay unassigned until the customer's owner restores them.
+5. A membership revoked after the backup is **not known** here. Only your
+   confirmation in step 2 keeps that person out. An account disabled before the
+   backup stays disabled.
+
+Reauthorization is recorded in the audit trail as a reset.
 
 ## Limits
 
-- **Without the old directory**, memberships revoked, data deleted and
-  credentials replaced since the backup come back.
+- **Without the old directory**, data deleted and records changed since the backup
+  come back (retention removes what is already past its period), but no account
+  signs in until an operator reauthorizes it. A person you wrongly confirm gets in.
 - The ledger and audit key sit beside the data they protect, so whoever can write
   there can forge them.
 - Records created after the backup are lost.

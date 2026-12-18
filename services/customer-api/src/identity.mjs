@@ -100,7 +100,8 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
     if ((organizationId === null) !== STAFF_ROLES.includes(staffRole)) throw new Error('staff and customer accounts are separate');
     const key = loginKey(organizationId, email);
     const existing = accounts.get(logins.get(key));
-    if (existing && existing.status === 'active') return null;
+    // An account restored without its ledger waits for the operator, not for an invitation.
+    if (existing && ['active', 'quarantined'].includes(existing.status)) return null;
     if (existing && existing.status !== 'disabled') {
       sendInvite(existing);
       return existing.id;
@@ -267,6 +268,18 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
       endSessions(accountId);
       dropPending(accountId);
     },
+    // After a restore with no ledger, nothing says who was revoked since the backup, so
+    // no account is trusted until an operator reauthorizes it. Disabled ones stay disabled.
+    quarantineAll() {
+      for (const account of accounts.values()) {
+        if (account.status === 'disabled') continue;
+        endSessions(account.id);
+        dropPending(account.id);
+        Object.assign(account, { status: 'quarantined', passwordHash: undefined, totpSecret: undefined, recovery: new Set() });
+      }
+    },
+    quarantined: () => [...accounts.values()].filter(a => a.status === 'quarantined')
+      .map(a => ({ account_id: a.id, realm: a.realm, organization_id: a.organizationId, staff_role: a.staffRole, email: a.email })),
     // Deletion: the account, its address and everything keyed by it.
     remove(accountId) {
       const account = accounts.get(accountId);
