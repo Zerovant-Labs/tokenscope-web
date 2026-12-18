@@ -209,3 +209,46 @@ key rotation; the key wrapped by the real OpenBao Transit; a service restarted f
 recovered from its write-ahead log, with every acknowledged write present and every cross-record reference intact; a withdrawal made while
 the database was down applied again on restart. Not shown: a production PostgreSQL, TLS between the service and a production-issued certificate,
 replication or failover, volumes beyond a few dozen rows, and a loss of the data directory with the database intact (the trail then does not continue, and accounts are held for reauthorization).
+
+## Database backup and restore (PostgreSQL)
+
+With PostgreSQL records, the service also backs the database up on the same interval as its own backups (`CUSTOMER_API_BACKUP_MS`, at most
+one hour in the production profile): `src/db-backup.mjs` reads every row in one repeatable-read, read-only transaction (a single point in time
+while writes continue), seals the archive under the backup key (AES-256-GCM; the rows inside are already sealed under the data key, and the data key
+is wrapped by Transit), writes it write-once to the S3-compatible sink under `database/` (or `database/` inside a directory sink), reads it back, opens it, and only
+then trims old ones. It does not replace the service backup, which also carries the audit trail and the stored files.
+
+- **Restore** (`restoreDatabase`) writes a backup into an *empty* database, migrating it first, and refuses one that already holds records. It checks that the
+  migrations the backup was made under are the ones this build has. Reading the records afterwards needs the same key service that wrapped the data key; a backup alone opens nothing.
+- **Verify** (`verifyDatabaseBackup`) restores the newest backup into a scratch database and reads every record through the store, which opens every seal.
+- **After a restore** the service starts on the restored database with the data directory that survived; withdrawals the ledger recorded after the backup are applied again.
+  Records written after the last backup are not in the backup and are lost (below). With no surviving trail, accounts wait for reauthorization.
+
+### Drill, 2026-12-18 (`npm run drill`, `tests/real/drill.real.mjs`)
+
+Disaster modelled: the database host is lost with its data (process killed, data directory deleted); the service host and its data directory survive; the last database
+backup in MinIO is all there is of the database. Real PostgreSQL 17.12 (TLS), MinIO RELEASE.2025-10-15 and OpenBao 2.7.4 on loopback, one Apple M2 (8 cores, 16 GiB), Node 22.
+Dataset: 2 organizations, 600 engagements through the API plus 20,000 further sealed rows written to the store, 20,630 rows, 16.6 MB in the table.
+Four runs (the first, then three more):
+
+| Step | Measured |
+| --- | --- |
+| Backup: snapshot, seal, write to MinIO, read back, open (17.06 MB object) | 227–288 ms |
+| Provision an empty TLS database (initdb + start; the variable part) | 2.1 s, then 4.8–4.9 s |
+| Download the backup, open it | 16–18 ms, 26–32 ms |
+| Restore into the new database | 1.75–1.80 s |
+| Service starts: unwrap key, open 20,630 rows, replay the ledger | 278–295 ms |
+| First authenticated read after the restore | 128–141 ms |
+| **Whole recovery, database lost → first read** | **4.3 s, then 7.1–7.2 s** |
+| One write-through request while a tenant grows from 25 to 300 engagements | p50 7 → 9 ms, p95 8 → 15 ms |
+
+Checks that held in every run: 20,630 of 20,630 rows restored; no cross-record reference broken; the consent revoked after the backup was still revoked
+(replayed from the surviving ledger); **all 25 writes made after the backup were missing** — that is what a database-only restore costs, and it is the whole of the recovery point.
+
+What these numbers are and are not:
+- **Local software time only.** They omit detecting the loss, deciding to restore, getting a real host, DNS or load balancer, a certificate, people, and the network
+  between hosts. The 4-hour objective is internal; 7 seconds is not a claim that it is met in production, only that the software steps are not what would consume it at this size.
+- **Small.** 16.6 MB; restore time grows with data (here ~1.8 s per 17 MB, inserted row by row in one transaction). Nothing here shows behavior at gigabytes.
+- **RPO is the backup interval, not these runs.** The disaster came half a second after a backup, so few writes were at risk. A loss just before the next backup loses up to
+  an interval of writes (1 hour at most under the production profile) plus the minutes a backup takes. Writes survive a database *crash* (the write-through save and WAL, shown in `postgres.real.mjs`); the backup is for losing the database.
+- Variation: provisioning ranged 2.1–4.9 s between runs (key generation, `initdb`), the other steps varied by a few percent.

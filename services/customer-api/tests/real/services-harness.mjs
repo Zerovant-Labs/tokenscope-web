@@ -50,6 +50,8 @@ export function createHarness() {
   }
   const harness = {
     tmp, hex,
+    // The data of a database that is being treated as lost with its host.
+    rmCluster(pg) { rmSync(join(pg.dir, 'data'), { recursive: true, force: true }); },
     async stopAll() {
       for (const child of children.splice(0)) await stop(child);
       for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });

@@ -219,6 +219,7 @@ export function validateConfiguration(env) {
   }
   for (const name of ['CUSTOMER_API_DATA_DIR', 'CUSTOMER_API_KEY_FILE', 'CUSTOMER_API_BACKUP_SINK', 'CUSTOMER_API_BACKUP_DIR', 'CUSTOMER_API_AUDIT_ANCHOR',
     'CUSTOMER_API_TLS_CERT', 'CUSTOMER_API_TLS_KEY', 'CUSTOMER_API_OIDC_CONFIG']) absolute(name);
+  if (set('CUSTOMER_API_PORT') && !(Number.isInteger(Number(env.CUSTOMER_API_PORT)) && Number(env.CUSTOMER_API_PORT) > 0 && Number(env.CUSTOMER_API_PORT) < 65536)) problems.push('CUSTOMER_API_PORT is a port number');
   if (set('CUSTOMER_API_TLS_CERT') !== set('CUSTOMER_API_TLS_KEY')) problems.push('CUSTOMER_API_TLS_CERT and CUSTOMER_API_TLS_KEY are set together or not at all');
   const raw = ['CUSTOMER_API_AUDIT_KEY', 'CUSTOMER_API_AUDIT_KEYS', 'CUSTOMER_API_BACKUP_KEY'].filter(set);
   if (set('CUSTOMER_API_KEY_FILE') && raw.length) problems.push(`CUSTOMER_API_KEY_FILE is set, so ${raw.join(', ')} must not be: there would be two sources of keys`);
