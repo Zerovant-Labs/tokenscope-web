@@ -148,3 +148,27 @@ test('only the newest backups are kept, and other files are left alone', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['backup-10.bin', 'backup-3.bin', 'notes.txt']);
   assert.throws(() => openBackup(readFileSync(join(dir, 'backup-3.bin')), KEY), RecoveryError);
 });
+
+const DAY = 86_400_000;
+
+test('a restored engagement already past 30 days after closure is expired on the first run, with or without the old ledger', async () => {
+  const { w, a, backup, restore, signIn, records } = await setup();
+  await w.ok('PATCH', `${a.base}/engagements/${a.records.engagements.id}`, a.owner.token, { status: 'closed' });
+  const saved = backup();
+  // Not yet due: the restored copy keeps it, with its closure time.
+  const early = restore(saved);
+  early.next.purge();
+  assert.equal((await records(early.call, a, await signIn(early.call, a.owner))).records.engagement.length, 1);
+  w.advance(31 * DAY);
+  // The original expires it; a restore from the older backup brings it back, then expires it again.
+  w.service.purge();
+  for (const options of [{}, { survivingDataDir: undefined, acceptWithoutLedger: true }]) {
+    const { call, next } = restore(saved, options);
+    next.purge();
+    const out = await records(call, a, await signIn(call, a.owner));
+    assert.equal(out.records.engagement.length, 0, JSON.stringify(Object.keys(options)));
+    assert.deepEqual(out.artifacts, []);
+    assert.equal(readdirSync(join(next.dataDir, 'artifacts')).length, 1); // only the other organization's file remains
+    assert.ok(out.audit.items.some(e => e.action === 'purge' && e.resource_type === 'engagement'));
+  }
+});

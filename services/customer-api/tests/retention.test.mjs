@@ -64,17 +64,46 @@ test('deleting an organization removes its accounts and addresses and nothing of
   assert.deepEqual((await export_(b.owner)).records, before.records);
 });
 
-test('no retention period applies unless one is configured', async () => {
-  for (const [retention, expected] of [[undefined, 1], [{ closedEngagementMs: 1_000_000 }, 0]]) {
-    const { w, a, close, export_ } = await setup(retention && { retention });
-    await close();
-    w.advance(800_000); // signing in again moves the clock a minute more
-    w.service.purge();
-    await w.signIn(a.owner);
-    assert.equal((await export_(a.owner)).records.engagement.length, 1);
-    w.advance(200_000);
-    w.service.purge();
-    await w.signIn(a.owner);
-    assert.equal((await export_(a.owner)).records.engagement.length, expected);
-  }
+const DAY = 86_400_000;
+
+test('a closed engagement expires 30 days after closure by default, with its files, and is recorded', async () => {
+  const { w, a, b, admin, close, export_, deletions } = await setup();
+  await close();
+  // Signing in again moves the clock a minute, so stay clear of the boundary.
+  w.advance(30 * DAY - 10 * 60_000);
+  w.service.purge();
+  await w.signIn(a.owner);
+  assert.equal((await export_(a.owner)).records.engagement.length, 1, 'still held before day 30');
+  assert.equal((await export_(a.owner)).artifacts.length, 1);
+  w.advance(20 * 60_000);
+  w.service.purge();
+  await w.signIn(a.owner);
+  const after = await export_(a.owner);
+  assert.equal(after.records.engagement.length, 0);
+  assert.equal(after.records.evidence.length, 0);
+  assert.deepEqual(after.artifacts, []);
+  assert.ok(after.audit.items.some(e => e.action === 'purge' && e.resource_type === 'engagement'));
+  await w.signIn(admin);
+  const [tombstone] = await deletions();
+  assert.equal(tombstone.scope, 'engagement');
+  // Another organization's open engagement is untouched.
+  await w.signIn(b.owner);
+  assert.equal((await export_(b.owner)).records.engagement.length, 1);
+});
+
+test('a configured period replaces the default, and an open engagement never expires', async () => {
+  const { w, a, close, export_ } = await setup({ retention: { closedEngagementMs: 1_000_000 } });
+  w.advance(100 * DAY);
+  w.service.purge();
+  await w.signIn(a.owner);
+  assert.equal((await export_(a.owner)).records.engagement.length, 1, 'active, not closed');
+  await close();
+  w.advance(800_000);
+  w.service.purge();
+  await w.signIn(a.owner);
+  assert.equal((await export_(a.owner)).records.engagement.length, 1);
+  w.advance(200_000);
+  w.service.purge();
+  await w.signIn(a.owner);
+  assert.equal((await export_(a.owner)).records.engagement.length, 0);
 });

@@ -596,8 +596,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       backups: { last_taken_at: lastBackup }, provider: providerStatus };
   }
 
-  // Runs before every request and on the server's timer. With no periods
-  // configured, which is the default, it removes nothing.
+  // Runs before every request and on the server's timer. A closed engagement goes
+  // 30 days after closure unless another period is configured; files have no
+  // period of their own by default.
   function purge() {
     const purged = (bucket, type, id, engagementId) =>
       record(bucket.record.id, { realm: 'system', action: 'purge', type, id, engagementId, outcome: 'allowed' });

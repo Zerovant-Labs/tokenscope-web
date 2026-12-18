@@ -14,6 +14,15 @@ later sequencing extensions.
 customer. Nothing here claims customer-service, deployment or isolation
 acceptance, and no customer activation is authorized.
 
+## Operating policy
+
+O23 Gate A is approved for **internal synthetic engineering** only. Under it the
+service, O19 recovery, the W02 lifecycle evidence and the WEB16 to WEB20 workspace
+are accepted as development and test work. That approval does not allow real
+customer data, any external service, a hosted deployment, customer onboarding or
+a public claim about retention. Each of those still needs its own decision, and
+Master accepts operational evidence before any external activation.
+
 ## Boundary
 
 - Separate from the local TokenScope HTTP provider. No route, process, code or
@@ -143,11 +152,18 @@ C is create, R is read, U is update. An empty cell is denied.
   active engagement. Deleting destroys the files with their keys.
 - Deleting an organization removes its records, accounts, addresses and sessions.
   Its audit trail, which holds identifiers only, is **kept**.
-- Two periods can be configured: `closedEngagementMs` removes a closed
-  engagement, `artifactMs` removes a stored file. **Neither is set by default**,
-  and no approved text sets one. Use synthetic test periods only; production
-  retention remains subject to O23. The server reads
-  `CUSTOMER_API_CLOSED_ENGAGEMENT_MS` and `CUSTOMER_API_ARTIFACT_MS`.
+- **Default: 30 days after an engagement is closed** (O23 Gate A, approved for
+  internal synthetic engineering only). The engagement, its records, its stored
+  files and their keys are then removed, a deletion record is kept, and the purge
+  is audited. An engagement that is not closed never expires. Production
+  retention is **not decided**, and nothing here is a promise to any customer.
+- Two periods can be configured: `closedEngagementMs` replaces the 30 days, and
+  `artifactMs` removes a stored file earlier. **No file period is set by
+  default.** The server reads `CUSTOMER_API_CLOSED_ENGAGEMENT_MS` and
+  `CUSTOMER_API_ARTIFACT_MS`.
+- **Restoration.** A restore keeps each engagement's closure time, so one already
+  past its period is removed again on the first run, whether or not the old ledger
+  is available. See [recovery.md](recovery.md) for how long backups hold it.
 - Expiry is applied before every request and once a minute, and is recorded.
 
 ## Audit (O17)
@@ -289,13 +305,13 @@ synthetic, and a test checks that digest.
 | Requirement | State |
 | --- | --- |
 | Reviewed identity provider (O08) | **Not met.** The provider here is local and synthetic. None is selected, reviewed or provisioned |
-| Independent isolation verification (O09) | **Partial.** Independent AI-generated, contract-based tests passed against `b5eeca5`, the metadata-only service (426 assertions, 220 HTTP requests), accepted by the owner as test evidence within the synthetic scope. They do not cover stored files, downloads, the audit chain or concurrent requests, and have not been rerun since. Human review and acceptance remain open |
+| Independent isolation verification (O09) | **Partial.** Independent AI-generated, contract-based tests passed against `b5eeca5`, the metadata-only service (426 assertions, 220 HTTP requests), accepted by the owner as test evidence within the synthetic scope. They do not cover stored files, downloads, the audit chain or concurrent requests, and have not been rerun since. Web's own tests now add interleaved requests across two organizations (`concurrency.test.mjs`); they are agent-written and not independent Human review and acceptance remain open |
 | Security review | Not done |
 | Operating policy | No invitation delivery, no identity check for an operator reset, no staff account lifecycle |
 | Key management (O15) | **Not met.** Keys are in process memory; no key service, rotation or recovery. Stored files cannot be read after a restart |
 | Encryption in transit (O15) | **Not met.** No TLS; loopback only |
 | Records at rest (O15) | Records are not persisted, so only files are encrypted |
-| Contractual retention (O16) | **Not met.** No approved text sets a period |
+| Contractual retention (O16) | **Internal default only.** 30 days after closure is adopted for synthetic data under O23 Gate A. No contract text, customer notice or production period exists |
 | Backup handling (O16, O19) | Local backups only, if configured. No off-host copy, key rotation or restore command; deleted data stays in older backups until they are removed |
 | Recovery objectives (O19) | Internal synthetic targets only, checked at test size |
 | Operational evidence (W02) | **Not accepted.** Nothing is deployed or operated |

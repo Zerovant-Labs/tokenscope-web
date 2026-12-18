@@ -39,7 +39,10 @@ One backup is taken at start, then every `CUSTOMER_API_BACKUP_MS` (default one
 hour). The newest 24 are kept. No HTTP route takes, reads or restores a backup.
 
 **Deleted data stays in older backups** until they are removed: with the
-defaults, up to about a day.
+defaults, up to about a day. An engagement that expires 30 days after closure
+(O16, an internal default) can therefore remain in a backup for about a day more,
+so its worst-case age there is about 31 days. Restoring such a backup removes it
+again on the first run.
 
 ## Restoring
 
