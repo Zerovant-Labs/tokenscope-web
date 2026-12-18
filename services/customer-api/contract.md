@@ -131,6 +131,12 @@ C is create, R is read, U is update. An empty cell is denied.
 | Lost password | Operator reset, with no HTTP route |
 | Revocation | Revoking a membership disables the account and ends its sessions |
 
+## Configuration and production profile (O08, O15, O17, O19)
+
+Every integration is off unless its variable is set. `validateConfiguration` checks the environment before anything starts, and the process exits with each problem listed if it fails: a period that is not a whole positive number; a relative path; a TLS certificate without a key; two sources of keys; a backup without a key, or a sink and a local directory together; a sink, or an anchor, inside the data directory; a key file readable by others or inside the data directory; an issuer that is not an https URL. `CUSTOMER_API_PROFILE=production` additionally refuses to start without a data directory, TLS, a key file, an off-host sink and an anchor, and refuses keys given in the environment. Nothing here provisions any of them, and the service still listens on loopback only.
+
+Issuers (`CUSTOMER_API_OIDC_CONFIG`, a JSON file of `{ "issuers": { "<https issuer>": { "audience", "jwks", "realms", "organizations" } } }`) vouch for customers only unless `staff` is listed in `realms`, and for one set of organizations if `organizations` is given. Tokens must carry an audience, an authorized party that is this service when there are several audiences, and a lifetime of at most ten minutes. Unlinking an account, or an operator reset, ends the sessions that came from federated sign-in.
+
 ## Federated sign-in and assurance (O08/O09)
 
 A standards-based OpenID Connect boundary sits beside password and one-time-code sign-in. No identity provider is provisioned: it is configured with synthetic fixtures only, and nothing here contacts an external service.
@@ -338,21 +344,21 @@ synthetic, and a test checks that digest.
 | Requirement | State |
 | --- | --- |
 | Reviewed identity provider (O08) | **Not met.** The provider here is local and synthetic. None is selected, reviewed or provisioned |
-| Independent isolation verification (O09) | **Partial.** Independent AI-generated, contract-based tests passed against `b5eeca5`, the metadata-only service (426 assertions, 220 HTTP requests), accepted by the owner as test evidence within the synthetic scope. They do not cover stored files, downloads, the audit chain or concurrent requests, and have not been rerun since. Web's own tests now add interleaved requests across two organizations (`concurrency.test.mjs`); they are agent-written and not independent Human review and acceptance remain open |
+| Independent isolation verification (O09) | **Partial.** Independent AI-generated, contract-based tests passed against `b5eeca5` (426 assertions, 220 HTTP requests) and, as reported to Web by the owner, an external sandbox verification passed 787 assertions across 431 HTTP requests at `dc8e4a9`. Both were accepted as test evidence within the synthetic scope. Web holds the first report only ([package](verification/o09/README.md)); what the second covered is as the owner stated it. Everything after `dc8e4a9` (see the package) is covered only by Web's own agent-written tests. Human review and acceptance remain open |
 | Security review | Not done |
 | Operating policy | No invitation delivery, no identity check for an operator reset, no staff account lifecycle |
-| Key management (O15) | **Not met.** Keys are in process memory; no key service, rotation or recovery. Stored files cannot be read after a restart |
-| Encryption in transit (O15) | **Not met.** No TLS; loopback only |
+| Key management (O15) | **Interface only.** Audit keys have ids and rotate with continuity; artifact keys rotate per file; keys can come from an owner-only file kept apart from the data (`CUSTOMER_API_KEY_FILE`), and a key management service needs an adapter with the same `load()` shape. No key service is provisioned. Artifact keys are still in process memory, so stored files cannot be read after a restart except by restoring a backup |
+| Encryption in transit (O15) | **Interface only.** `CUSTOMER_API_TLS_CERT` and `_KEY` turn on TLS 1.2 or later from owner-only files kept outside the data directory; off by default, and the listener stays on loopback. No certificate is provisioned and nothing here proves a deployment's transport |
 | Records at rest (O15) | Records are not persisted, so only files are encrypted |
 | Contractual retention (O16) | **Internal default only.** 30 days after closure is adopted for synthetic data under O23 Gate A. No contract text, customer notice or production period exists |
-| Backup handling (O16, O19) | Local backups only, if configured, kept at most 24 and none older than 2 days. No off-host copy, key rotation or restore command; deleted data stays in older backups until they are removed |
+| Backup handling (O16, O19) | Local backups, or a sink (`CUSTOMER_API_BACKUP_SINK`) that is read back and opened after each write, with at most 24 kept and none older than 2 days. `verifyRecovery` restores one into a scratch directory and compares it. No off-host target is provisioned; deleted data stays in older backups until they are removed |
 | Recovery objectives (O19) | Internal synthetic targets only, checked at test size |
 | Operational evidence (W02) | **Not accepted.** Nothing is deployed or operated |
 | Workspace review (WEB16 to WEB20) | Tested by the implementer in Chromium only; no screen-reader pass |
 | Production acceptance (WEB18 to WEB20) | **Not met.** WEB19 and WEB20 rest on partial O08 and O09, and WEB20 on partial O18 |
 | Durability | Records survive a restart only by restoring a backup. After a crash, unreadable encrypted files remain on disk |
 | Abuse limits | The source is the socket's peer address, so behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |
-| Audit limits (O17) | By default the key sits beside the log, so anyone who can read the directory can forge a chain; a supplied key and an anchor on other storage close this only if the operator keeps them out of the same reach. Rollback is detected only with an anchor, and not for the recovery ledger. A crash between an event and its head reads as tampering. **Key rotation is not implemented**: it needs a decision on who holds old keys and for how long. Events dropped by the growth limit are gone |
+| Audit limits (O17) | By default the key sits beside the log, so anyone who can read the directory can forge a chain; a supplied key and an anchor on other storage close this only if the operator keeps them out of the same reach. Rollback is detected only with an anchor (which now covers the recovery ledger too). Keys rotate with continuity, but every old key must be kept as long as events under it remain. A crash between an event and its head is repaired only when exactly one sealed event is ahead. Events dropped by the growth limit are gone |
 | Partial requests | An invalid request body is not recorded |
 | Transport | No TLS. Loopback only |
 

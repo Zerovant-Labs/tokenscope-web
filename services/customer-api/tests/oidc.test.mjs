@@ -14,7 +14,7 @@ const b64 = value => Buffer.from(typeof value === 'string' ? value : JSON.string
 const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwk = (pair, kid) => ({ ...pair.publicKey.export({ format: 'jwk' }), kid });
-const issuers = { [ISS]: { audience: AUD, jwks: { keys: [jwk(ec, 'ec1'), jwk(rsa, 'rsa1')] } } };
+const issuers = { [ISS]: { audience: AUD, realms: ['customer', 'staff'], jwks: { keys: [jwk(ec, 'ec1'), jwk(rsa, 'rsa1')] } } };
 
 function token(claims = {}, { alg = 'ES256', kid = alg === 'ES256' ? 'ec1' : 'rsa1', pair = alg === 'ES256' ? ec : rsa, header = {}, now = NOW } = {}) {
   const body = { iss: ISS, aud: AUD, sub: 'sub-1', nonce: 'n1', iat: now / 1000 - 5, exp: now / 1000 + 300, amr: ['pwd', 'mfa'], ...claims };
@@ -155,4 +155,59 @@ test('revoking a membership ends OIDC sessions at once, including requests racin
   assert.ok(results.every(r => !r.after || [401, 404].includes(r.status)));
   assert.equal((await w.call('GET', `${a.base}/engagements`, viewer))[0], 401);
   assert.equal((await signInOidc('/v1/sessions/oidc', 'sub-a-viewer', { organization_id: a.id }))[0], 401, 'and it cannot sign in again');
+});
+
+test('an issuer vouches only for what the operator listed', async () => {
+  const keys = { jwks: { keys: [jwk(ec, 'ec1')] }, audience: AUD };
+  // Configuration that is unsafe or unclear is refused when the service starts.
+  for (const bad of [{ 'http://idp.synthetic.test': keys }, { 'https://idp.synthetic.test/': keys }, { 'https://idp.synthetic.test?x=1': keys },
+    { 'https://u:p@idp.synthetic.test': keys }, { [ISS]: { ...keys, realms: ['admin'] } }, { [ISS]: { ...keys, realms: [] } },
+    { [ISS]: { ...keys, organizations: ['not-an-id'] } }, { [ISS]: { ...keys, audience: '' } }, { 'not a url': keys }]) {
+    assert.throws(() => createOidcBoundary({ issuers: bad }), /issuer|audience/, JSON.stringify(Object.keys(bad)));
+  }
+  // By default an issuer is customers-only; a linked staff account is still refused through it.
+  const w = world({ oidc: { issuers: { [ISS]: { ...keys } } } });
+  const all = await w.twoTenants();
+  w.service.identity.link(all.admin.id, ISS, 'sub-admin');
+  w.service.identity.link(all.a.owner.id, ISS, 'sub-a-owner');
+  w.service.identity.link(all.b.owner.id, ISS, 'sub-b-owner');
+  const via = async (path, sub, extra) => {
+    const [, { nonce }] = await w.call('POST', '/v1/oidc/nonces');
+    return w.call('POST', path, undefined, { id_token: token({ sub, nonce, iat: w.now() / 1000 - 5, exp: w.now() / 1000 + 300 }, { now: w.now() }), nonce, ...extra });
+  };
+  assert.equal((await via('/v1/staff/sessions/oidc', 'sub-admin'))[0], 401);
+  assert.equal((await via('/v1/sessions/oidc', 'sub-a-owner', { organization_id: all.a.id }))[0], 201);
+  // A list of organizations narrows it further, though the account is linked.
+  const only = createOidcBoundary({ issuers: { [ISS]: { ...keys, organizations: [all.a.id] } }, now: () => NOW });
+  assert.equal(only.permits(ISS, { realm: 'customer', organizationId: all.a.id }), true);
+  assert.equal(only.permits(ISS, { realm: 'customer', organizationId: all.b.id }), false);
+  assert.equal(only.permits(ISS, { realm: 'staff', organizationId: null }), false);
+  assert.equal(only.permits('https://other.test', { realm: 'customer', organizationId: all.a.id }), false);
+});
+
+test('tokens meant to live long, or addressed to several parties, are refused unless this service is the party', () => {
+  const refused = t => assert.throws(() => check(t), OidcError);
+  refused(token({ iat: NOW / 1000 - 5, exp: NOW / 1000 + 3600 }));
+  refused(token({ aud: [AUD, 'someone-else'] }));
+  refused(token({ aud: [AUD, 'someone-else'], azp: 'someone-else' }));
+  refused(token({ azp: 'someone-else' }));
+  assert.equal(check(token({ aud: [AUD, 'someone-else'], azp: AUD })).assurance, 'mfa');
+});
+
+test('unlinking, resetting or quarantining an account ends federated access at once', async () => {
+  const { w, a, signInOidc } = await setup();
+  const login = () => signInOidc('/v1/sessions/oidc', 'sub-a-owner', { organization_id: a.id });
+  const [, first] = await login();
+  assert.equal((await w.call('GET', a.base, first.token))[0], 200);
+  assert.equal(w.service.identity.unlink(a.owner.id, ISS, 'sub-a-owner'), true);
+  assert.equal(w.service.identity.unlink(a.owner.id, ISS, 'sub-a-owner'), false);
+  assert.equal((await w.call('GET', a.base, first.token))[0], 401, 'the federated session ended with the link');
+  assert.equal((await login())[0], 401);
+  // The owner's password session is a different proof and stays.
+  assert.equal((await w.call('GET', a.base, a.owner.token))[0], 200);
+  // A reset also drops a link, since the reset says old proofs cannot be trusted.
+  w.service.identity.link(a.owner.id, ISS, 'sub-a-owner');
+  assert.equal((await login())[0], 201);
+  w.service.identity.operatorReset(a.owner.id);
+  assert.equal((await login())[0], 401);
 });

@@ -152,13 +152,20 @@ export function createAuditTrail({ dir, now, newId, key: supplied, keys, current
   // Moves a chain to the current key, with the seals that tie the two together.
   function rotateChain(chain) {
     const head = headOf(chain);
+    if (!head) return;
     const eras = erasOf(chain);
+    // An epoch that no event was written under is not an epoch: it is taken back, so rotating
+    // twice with nothing between, or back again, leaves one clear move.
+    const before = eras.length;
+    while (eras.length > 1 && eras.at(-1).from === head.seq + 1) eras.pop();
     const previous = eras.at(-1).kid;
-    if (!head || previous === now_kid) return;
-    const epoch = { kid: now_kid, from: head.seq + 1, link: { seq: head.seq, mac: head.mac } };
-    epoch.link.seal_prev = sealLink(ring.get(previous), chain, previous, epoch);
-    epoch.link.seal_next = sealLink(currentKey(), chain, previous, epoch);
-    atomic(join(dir, `${chain}.epochs`), JSON.stringify([...eras, epoch]));
+    if (previous !== now_kid) {
+      const epoch = { kid: now_kid, from: head.seq + 1, link: { seq: head.seq, mac: head.mac } };
+      epoch.link.seal_prev = sealLink(ring.get(previous), chain, previous, epoch);
+      epoch.link.seal_next = sealLink(currentKey(), chain, previous, epoch);
+      eras.push(epoch);
+    }
+    if (eras.length !== before || previous !== now_kid) atomic(join(dir, `${chain}.epochs`), JSON.stringify(eras));
   }
 
   // The anchor: the newest event of each chain, sealed, in a file the operator keeps elsewhere.
@@ -189,6 +196,26 @@ export function createAuditTrail({ dir, now, newId, key: supplied, keys, current
       if (!integrity.valid || !current_ || current_.seq < pin.seq || !held) throw new RollbackError(`the ${chain} audit chain is older than its anchor`);
     }
   }
+  // A crash between an event and its head leaves the log one event ahead. That one event is
+  // sealed and follows the head's own, so the head is moved on to it. Anything else stays invalid.
+  function repairHead(chain) {
+    const head = readHead(dir, chain);
+    const base = readBase(dir, chain);
+    const epochs = readEpochs(dir, chain);
+    const text = read(file(chain));
+    const last = text.split('\n').filter(Boolean).at(-1);
+    if (!last) return;
+    let candidate;
+    try {
+      const { mac, seq } = JSON.parse(last);
+      candidate = { seq, mac };
+    } catch {
+      return;
+    }
+    if (candidate.seq !== (head?.seq ?? 0) + 1 || (head && head.mac === candidate.mac)) return;
+    if (verifyChain(chain, text, ring, candidate, base, epochs).integrity.valid) atomic(join(dir, `${chain}.head`), JSON.stringify(candidate));
+  }
+  for (const chain of chains()) repairHead(chain);
   checkAnchor();
   for (const chain of chains()) rotateChain(chain);
 
@@ -209,8 +236,13 @@ export function createAuditTrail({ dir, now, newId, key: supplied, keys, current
   // Appends one sealed entry. `make` builds the body from the next sequence number and the previous MAC.
   function append(chain, make) {
     const head = headOf(named(chain));
-    // A new chain under a later key says so from its first event.
-    if (!head && now_kid !== FIRST_KID && !readEpochs(dir, chain)) atomic(join(dir, `${chain}.epochs`), JSON.stringify([{ kid: now_kid, from: 1 }]));
+    // A chain with no events yet begins under the current key, whatever an empty chain once said.
+    // One with events moves to the current key first, if it is not already there.
+    if (!head) {
+      const first = readEpochs(dir, chain);
+      if (now_kid !== FIRST_KID && first?.at(-1)?.kid !== now_kid) atomic(join(dir, `${chain}.epochs`), JSON.stringify([{ kid: now_kid, from: 1 }]));
+      else if (now_kid === FIRST_KID && first) rmSync(join(dir, `${chain}.epochs`));
+    } else rotateChain(chain);
     const body = make((head?.seq ?? 0) + 1, head?.mac ?? null);
     const mac = sealEntry(currentKey(), chain, body);
     appendFileSync(file(chain), `${JSON.stringify({ ...body, mac })}\n`, { mode: 0o600, flush: true });

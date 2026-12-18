@@ -37,7 +37,9 @@ export async function operationsView({ api, announce, refresh }) {
     : ms === DEFAULT ? '30 days after closure (internal default, synthetic data)' : `${ms} ms (configured, synthetic test period)`;
   view.append(table('Audit policy', ['Rule', 'Setting'], [
     ['Tamper evidence', status.audit_policy.tamper_evident ? 'Chained and verified on read' : 'None'],
-    ['Events dropped', status.audit_policy.events_dropped ? 'Yes' : 'Never'],
+    ['Events dropped', status.audit_policy.events_dropped ? 'Yes: the size limit removed the oldest events' : 'None so far'],
+    ['Audit key', status.audit_policy.key_supplied ? `Supplied by the operator, in use: ${status.audit_policy.current_key_id}` : 'Stored beside the log, so anyone who can read the directory can forge it'],
+    ['Audit anchor', status.audit_policy.anchored ? 'Configured: a log put back to an older state is noticed' : 'Not configured: rollback is not detected'],
     ['Closed engagement retention', period(status.audit_policy.retention_periods_ms.closed_engagement)],
     ['Stored file retention', period(status.audit_policy.retention_periods_ms.artifact)],
   ], ''));

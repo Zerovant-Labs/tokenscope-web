@@ -82,3 +82,23 @@ test('operational status is for staff administrators and carries no tenant conte
   for (const secret of ['@', 'synthetic finding', 'synthetic fix', a.records.engagements.id, a.records.evidence.id, a.records.evidence.artifact_sha256,
     'alpha engagement', a.owner.id]) assert.ok(!text.includes(secret), secret);
 });
+
+test('the status does not claim a clean, protected log when events were dropped or the key sits beside it', async () => {
+  const plain = await setup();
+  await plain.w.signIn(plain.admin);
+  const before = (await plain.w.ok('GET', '/v1/operations', plain.admin.token)).audit_policy;
+  assert.equal(before.events_dropped, false);
+  assert.equal(before.key_supplied, false);
+  assert.equal(before.anchored, false);
+  // A tiny limit drops the oldest events; the status says so, and names the key, never its bytes.
+  const K = Buffer.alloc(32, 3);
+  const small = await setup({ audit: { keys: { k1: K }, current: 'k1', maxEvents: 10 } });
+  await small.w.signIn(small.admin);
+  for (let i = 0; i < 40; i += 1) await small.w.call('GET', '/v1/organizations/org_ffffffffffffffff', small.admin.token);
+  for (let i = 0; i < 40; i += 1) await small.w.call('GET', `${small.a.base}/engagements`, small.a.owner.token);
+  const after = (await small.w.ok('GET', '/v1/operations', small.admin.token)).audit_policy;
+  assert.equal(after.events_dropped, true);
+  assert.equal(after.key_supplied, true);
+  assert.deepEqual(after.key_ids, ['k1']);
+  assert.ok(!JSON.stringify(after).includes(K.toString('hex')));
+});
