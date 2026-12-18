@@ -32,7 +32,9 @@ export async function operationsView({ api, announce, refresh }) {
   ], ''));
   view.append(table('Capacity and quotas', ['Organization', 'Organization ID', 'Stored', 'Limit'],
     status.quotas.map(q => [q.name, q.organization_id, size(q.bytes_stored), size(q.byte_limit)]), 'No organization.'));
-  const period = ms => ms === null ? 'Not set' : `${ms} ms (synthetic test period)`;
+  const DEFAULT = 30 * 86_400_000;
+  const period = ms => ms === null ? 'No separate period: files go with their engagement'
+    : ms === DEFAULT ? '30 days after closure (internal default, synthetic data)' : `${ms} ms (configured, synthetic test period)`;
   view.append(table('Audit policy', ['Rule', 'Setting'], [
     ['Tamper evidence', status.audit_policy.tamper_evident ? 'Chained and verified on read' : 'None'],
     ['Events dropped', status.audit_policy.events_dropped ? 'Yes' : 'Never'],

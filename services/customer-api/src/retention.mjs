@@ -1,5 +1,8 @@
-// O16: export, deletion and expiry of synthetic data. No approved text sets a
-// retention period, so none is configured here, and there are no backups.
+// O16: export, deletion and expiry of synthetic data. O23 Gate A approved, for
+// internal synthetic engineering only, a default of 30 days after an engagement
+// is closed. Production retention is not decided. Stored files go with their
+// engagement; no separate file period is set unless configured.
+export const DEFAULT_CLOSED_ENGAGEMENT_MS = 30 * 86_400_000;
 
 // Everything recorded for one organization. Identity secrets are not records.
 export function exportOrganization(bucket, at) {
@@ -35,8 +38,8 @@ export function dueForDeletion(bucket, at, closedEngagementMs) {
     .filter(e => e.status === 'closed' && at - e.closed_at >= closedEngagementMs).map(e => e.id);
 }
 
-// Periods are configured, never assumed: production retention is not decided.
-export function retentionPolicy({ closedEngagementMs, artifactMs, ...unknown } = {}) {
+// A configured period replaces the default; none is ever longer by omission.
+export function retentionPolicy({ closedEngagementMs = DEFAULT_CLOSED_ENGAGEMENT_MS, artifactMs, ...unknown } = {}) {
   const periods = { closedEngagementMs, artifactMs };
   if (Object.keys(unknown).length || Object.values(periods).some(p => p !== undefined && !(Number.isSafeInteger(p) && p > 0))) {
     throw new Error('retention periods are positive whole milliseconds');
