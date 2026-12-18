@@ -3,6 +3,7 @@
 import { monitoringSection } from './monitoring.mjs';
 import { guard, retentionLines } from './kit.mjs';
 import { remediationSection } from './remediation.mjs';
+import { activationSection, consentSection } from './intake.mjs';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 export function element(tag, text, attributes = {}) {
@@ -88,6 +89,10 @@ export function engagementView(engagement, records, now, context) {
     ? [['Staff review', 'In force: this engagement is visible to you only while it is'], ['Importing evidence', 'Not visible to reviewers']]
     : [['import_evidence', 'Importing evidence'], ['staff_review', 'Staff review']]
       .map(([purpose, label]) => [label, consentStatus(newest(mine('consents'), c => c.purpose === purpose), now)]), ''));
+  if (context.session.role !== 'staff_reviewer') {
+    view.append(activationSection(engagement, context));
+    view.append(consentSection(engagement, mine, context, now));
+  }
   view.append(table('Revision inventory', ['Source revision', 'Program ELF SHA-256', 'Recorded'],
     mine('revisions').map(r => [r.source_revision, r.elf_sha256, when(r.created_at)]), 'No revision is recorded.'));
   view.append(table('Evidence submissions', ['Kind', 'Artifact SHA-256', 'Bytes', 'Submitted', 'Revision', 'Review'],

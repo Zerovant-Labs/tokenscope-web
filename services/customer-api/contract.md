@@ -255,7 +255,20 @@ served from this service only, under a content security policy that allows no
 other origin. The session token stays in memory, so a reload signs out. Recorded
 text is shown as text.
 
-It does not enrol accounts or create engagements, consents or revisions.
+It does not enrol accounts. See Intake and consent (WEB21) below.
+
+## Intake and consent (WEB21)
+
+The workspace uses the existing routes; the service, its schema and its access rules are unchanged.
+
+- **Start an engagement** (owner or member): title, authorization reference, target program identifier and a window of UTC dates, the end date's whole day included. It is created as a `draft`. Starting an engagement records no consent.
+- **Activate** (owner only): a draft cannot take evidence. The owner confirms the authorization reference and window in a dialog; activating says so and gives no consent.
+- **Consent** (owner only), per purpose (`import_evidence`, `staff_review`): nothing is pre-selected. The owner must choose how long it lasts (1, 7, 30 or 90 days) and tick that they are authorized to give it for the organization; the page says what the purpose allows and what withdrawing it stops. The consent record lists every consent given (when, expiry, in force, revoked or expired). The service records who took each step in the audit trail, which an owner can read.
+- **Revoke** (owner only), after a confirmation that says what stops at once. Every consent in force for that purpose is revoked, so none is left allowing it. Revoking deletes nothing already imported; deletion is the Settings route once the engagement is closed. A new consent can be recorded afterwards.
+- A member or viewer sees the consent record and is told that only an owner records or revokes consent. A reviewer sees no consent record, as before.
+- **Register a revision** (owner or member, active engagement): source revision and a lower-case SHA-256 of the program ELF.
+
+Not done: legal review of the consent wording, a customer-signed or countersigned consent, an email or notice of consent given or revoked, and a screen-reader pass. All data is synthetic.
 
 ## Remediation and retest (WEB18)
 
