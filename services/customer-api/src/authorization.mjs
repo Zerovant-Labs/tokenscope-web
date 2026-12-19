@@ -22,6 +22,8 @@ export const POLICY = Object.freeze({
   preference: { read: ALL, create: ALL, update: ALL },
   // Scan's pilot report, imported as recorded by whoever may import evidence; reviewers read it like evidence.
   pilotreport: { read: [...ALL, 'staff_reviewer'], create: WRITERS },
+  // A request for help, written by the customer for staff: the one customer-authored record a staff administrator reads, and only this one.
+  supportrequest: { read: [...ALL, 'staff_admin'], create: WRITERS, update: [...WRITERS, 'staff_admin'] },
   // Readiness, quota and audit status: counts and identifiers, never content.
   operations: { read: ['staff_admin'] },
   subscription: { read: ['owner', 'staff_admin'], create: ['staff_admin'], update: ['staff_admin'] },

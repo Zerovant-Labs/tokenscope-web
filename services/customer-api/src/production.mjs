@@ -6,6 +6,7 @@
 //  - recovery verification: a backup restored into a scratch directory and compared.
 // Nothing here contacts a service, provisions anything or stores a key beside what it protects.
 import { createHash } from 'node:crypto';
+import { parseTrusted } from './source.mjs';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -270,6 +271,10 @@ export function validateConfiguration(env) {
     absolute('CUSTOMER_API_OPENBAO_TOKEN_FILE');
   } else if (['CUSTOMER_API_OPENBAO_TOKEN_FILE', 'CUSTOMER_API_OPENBAO_KV_PATH', 'CUSTOMER_API_OPENBAO_TRANSIT_KEY'].some(set)) {
     problems.push('CUSTOMER_API_OPENBAO_ADDR is needed for the other CUSTOMER_API_OPENBAO_ variables');
+  }
+  // Proxies whose X-Forwarded-For is believed: exact addresses and IPv4 ranges.
+  if (set('CUSTOMER_API_TRUSTED_PROXIES')) {
+    try { parseTrusted(env.CUSTOMER_API_TRUSTED_PROXIES); } catch (error) { problems.push(`CUSTOMER_API_TRUSTED_PROXIES: ${error.message}`); }
   }
   // An object store is the other kind of off-host sink.
   const s3 = set('CUSTOMER_API_BACKUP_S3_ENDPOINT');

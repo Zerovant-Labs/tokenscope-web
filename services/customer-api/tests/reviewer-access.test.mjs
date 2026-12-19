@@ -167,4 +167,33 @@ describe('staff reviewer provisioning and access', () => {
     assert.equal((await attempt({}))[0], 400, 'the code is required');
     assert.equal((await w.call('POST', '/v1/staff/sessions', undefined, { email: 'owner@alpha.test', password: 'p'.repeat(24), totp: '000000' }))[0], 401, 'a customer address is not staff');
   });
+
+  test('staff account lifecycle: list, disable, never oneself or the last administrator, sessions end at once', async () => {
+    await w.signIn(admin);
+    const [status, listed] = await call('GET', '/v1/staff/accounts', admin);
+    assert.equal(status, 200);
+    assert.ok(listed.items.some(i => i.email === 'reviewer@staff.test' && i.role === 'staff_reviewer' && i.status === 'active'));
+    assert.ok(!JSON.stringify(listed).match(/password|secret|totp|token|recovery/i), 'only who and where each stands');
+    for (const who of [ownerA, writerA, reviewer]) assert.equal((await call('GET', '/v1/staff/accounts', who))[0], 403);
+    assert.equal((await call('PATCH', `/v1/staff/accounts/${admin.id}`, admin, { status: 'disabled' }))[0], 409, 'not oneself (and not the last administrator)');
+    assert.equal((await call('PATCH', '/v1/staff/accounts/acc_0000000000000000', admin, { status: 'disabled' }))[0], 404);
+    assert.equal((await call('PATCH', `/v1/staff/accounts/${reviewer.id}`, admin, { status: 'enabled' }))[0], 400);
+    assert.equal((await call('PATCH', `/v1/staff/accounts/${reviewer.id}`, reviewer, { status: 'disabled' }))[0], 403);
+    // A customer account is not a staff account, whatever its identifier.
+    const customerId = (await call('GET', '/v1/session', ownerA))[1].account_id;
+    assert.equal((await call('PATCH', `/v1/staff/accounts/${customerId}`, admin, { status: 'disabled' }))[0], 404);
+    await w.signIn(reviewer);
+    assert.equal((await call('GET', '/v1/staff/assignments', reviewer))[0], 200);
+    const [done, made] = await call('PATCH', `/v1/staff/accounts/${reviewer.id}`, admin, { status: 'disabled' });
+    assert.deepEqual([done, made.status], [200, 'disabled']);
+    assert.equal((await call('GET', '/v1/staff/assignments', reviewer))[0], 401, 'the open session ends at once');
+    assert.equal((await w.call('POST', '/v1/staff/sessions', undefined, { email: 'reviewer@staff.test', password: 'synthetic-password-only', totp: w.code(reviewer.secret, 1) }))[0], 401);
+    await w.ok('POST', `${a.base}/consents`, ownerA.token, { engagement_id: a.eng.id, purpose: 'staff_review', expires_at: w.now() + 86_400_000 });
+    assert.equal((await call('PUT', `${a.base}/engagements/${a.eng.id}/reviewers`, admin, { reviewer_ids: [reviewer.id] }))[0], 400, 'a disabled reviewer cannot be assigned');
+    const trail = (await w.ok('GET', '/v1/audit', admin.token)).items;
+    assert.ok(trail.some(e => e.resource_type === 'staffaccount' && e.action === 'update'));
+    const again = await call('POST', '/v1/staff/accounts', admin, { email: 'reviewer@staff.test', role: 'staff_reviewer' });
+    assert.equal(again[0], 201, 'a disabled address is invited afresh, as a new account');
+    assert.notEqual(again[1].account_id, reviewer.id);
+  });
 });

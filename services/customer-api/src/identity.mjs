@@ -380,6 +380,10 @@ export function createIdentity({ now = Date.now, deliver = () => {}, observe = (
     },
     emailOf: accountId => accounts.get(accountId)?.email,
     isActive: accountId => accounts.get(accountId)?.status === 'active',
+    // Staff accounts and where each stands; never a password, factor or token.
+    staffAccounts() {
+      return [...accounts.values()].filter(a => a.realm === 'staff').map(a => ({ account_id: a.id, email: a.email, role: a.staffRole, status: a.status }));
+    },
     isReviewer(accountId) {
       const account = accounts.get(accountId);
       return !!account && account.status === 'active' && account.staffRole === 'staff_reviewer';

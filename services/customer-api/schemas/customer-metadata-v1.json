@@ -2890,6 +2890,74 @@
           ]
         }
       }
+    },
+    "staff_account_update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "disabled"
+          ]
+        }
+      }
+    },
+    "supportrequest_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "subject",
+        "message"
+      ],
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "question",
+            "access",
+            "data_request",
+            "incident"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "engagement_id": {
+          "type": "string",
+          "pattern": "^eng_[0-9a-f]{16}$"
+        }
+      }
+    },
+    "supportrequest_update": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "answered",
+            "closed"
+          ]
+        },
+        "response": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": []
     }
   }
 }
