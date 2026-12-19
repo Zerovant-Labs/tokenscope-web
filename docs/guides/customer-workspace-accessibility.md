@@ -20,7 +20,11 @@ WCAG 2.2 level AA. Status of that claim: **automated and keyboard checks only.**
 
 ## Report preview and printing
 
-The engagement report can be previewed in pages (200 lines, then "Show the remaining N lines") and printed; printing always takes the whole report and hides everything else (`@media print`). Checked on Chromium and WebKit by `tests/customer-workspace.spec.mjs` with `window.print` stubbed. **Firefox could not be launched on the development machine** (profile error at start), so the cross-browser check is not complete and is not claimed. This is an environment limit, not a result.
+The engagement report can be previewed in pages (200 lines, then "Show the remaining N lines") and printed; printing always takes the whole report and hides everything else (`@media print`). Checked on Chromium and WebKit by `tests/customer-workspace.spec.mjs` with `window.print` stubbed. Firefox could not be launched on the development machine (profile error at start), so it was not checked locally. Firefox is covered by the CI `firefox` job, which passed on the merged head of PR 55 (run 50463628205, merge commit ab14392). Chromium and WebKit were run locally.
+
+## Notifications
+
+The Notifications panel lists, across every engagement the person can see, the monitoring events that match their own notice settings and are not acknowledged, and the retest requests waiting for a person. The navigation button carries the count. It is a list inside the workspace: no email or other delivery exists, and nothing runs a retest. An engagement with no settings from the person lists nothing and says so. Checked in `tests/customer-workspace.spec.mjs` (member with settings, viewer without).
 
 ## Not checked
 

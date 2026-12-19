@@ -7,6 +7,7 @@ import { operationsView } from './readiness.mjs';
 import { reportSection } from './report.mjs';
 import { reviewWorkView } from './reviewer.mjs';
 import { settingsView } from './settings.mjs';
+import { countText, loadNotices, notificationsView } from './notifications.mjs';
 import { supportView } from './support.mjs';
 
 const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'monitorevents', 'acknowledgments', 'preferences', 'pilotreports', 'signersets', 'monitorsubscriptions', 'retestrequests'];
@@ -77,7 +78,7 @@ function signedOut(message, { problem = true } = {}) {
   opening += 1;
   $('workspace').hidden = true;
   $('signIn').hidden = false;
-  for (const id of ['engagements', 'intake', 'engagement', 'reviewWork', 'support', 'settings', 'operations', 'navigation']) $(id).replaceChildren();
+  for (const id of ['engagements', 'intake', 'engagement', 'reviewWork', 'notifications', 'support', 'settings', 'operations', 'navigation']) $(id).replaceChildren();
   document.title = 'TokenScope engagement workspace (synthetic data)';
   (problem ? fail : announce)(message);
   // Focus moves only if it was in the workspace that has just gone.
@@ -239,7 +240,7 @@ async function listEngagements() {
   return engagements;
 }
 
-const PANELS = { engagementsPanel: 'Engagements', reviewWork: 'My review work', support: 'Help from staff', settings: 'Settings', operations: 'Operations' };
+const PANELS = { engagementsPanel: 'Engagements', reviewWork: 'My review work', support: 'Help from staff', notifications: 'Notifications', settings: 'Settings', operations: 'Operations' };
 const loading = new Map();
 // Builds a panel's content. The old content stays, marked out of date, if a refresh fails.
 async function loadInto(target, build) {
@@ -292,6 +293,11 @@ async function open(panel, { focus = false } = {}) {
     } }));
     await render();
     heading = $('reviewWork').querySelector('h2');
+  } else if (panel === 'notifications') {
+    const render = () => loadInto($('notifications'), () => notificationsView({ api, base: base(), open: async id => { selected = id; await open('engagementsPanel', { focus: true }); } }));
+    await render();
+    heading = $('notifications').querySelector('h2');
+    refreshBadge();
   } else if (panel === 'support') {
     const render = () => loadInto($('support'), () => supportView({ session, api, base: base(), announce, fail, report, refresh: render }));
     await render();
@@ -323,8 +329,19 @@ async function open(panel, { focus = false } = {}) {
   }
 }
 
+// The count on the Notifications button. Best effort: a failure leaves the plain label, never a wrong number.
+async function refreshBadge() {
+  const button = $('navigation').querySelector('button[data-panel="notifications"]');
+  if (!button) return;
+  try {
+    button.textContent = countText((await loadNotices({ api, base: base() })).notices.length);
+  } catch {
+    button.textContent = PANELS.notifications;
+  }
+}
+
 async function enter() {
-  const panels = session.role === 'staff_admin' ? ['operations'] : session.role === 'staff_reviewer' ? ['engagementsPanel', 'reviewWork'] : ['engagementsPanel', 'support', 'settings'];
+  const panels = session.role === 'staff_admin' ? ['operations'] : session.role === 'staff_reviewer' ? ['engagementsPanel', 'reviewWork'] : ['engagementsPanel', 'notifications', 'support', 'settings'];
   $('navigation').replaceChildren(...panels.map(panel => {
     const button = element('button', PANELS[panel], { type: 'button', 'data-panel': panel });
     button.addEventListener('click', () => open(panel, { focus: true }));
@@ -339,6 +356,7 @@ async function enter() {
   $('workspace').hidden = false;
   $('organization').focus();
   if (session.role === 'staff_reviewer') announce('Enter the organization you were assigned to.');
+  refreshBadge();
   await open(panels[0]);
 }
 

@@ -570,6 +570,18 @@ test('monitoring history is imported, flags a stale report, is acknowledged and 
   await expect(history).toContainText('You,');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
+  // Notifications across engagements, by this member's own settings.
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  await expect(page.getByRole('button', { name: 'Notifications (3)' })).toBeVisible();
+  const notices = page.locator('#notifications');
+  await expect(notices.getByRole('heading', { name: 'Notifications', level: 2 })).toBeFocused();
+  await expect(notices).toContainText('3 items need attention.');
+  await expect(notices).toContainText('A tracked value changed');
+  await expect(notices).toContainText('No email or any other route'.replace('No email or any other route', 'Nothing is sent by email or any other route'));
+  await notices.getByRole('button', { name: `Open ${LONG_TITLE}` }).first().click();
+  await expect(page.getByRole('heading', { name: LONG_TITLE, level: 2 })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
   // A viewer sees the history and the member's settings are not theirs.
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signInAs(page, 'viewerMonitor');
@@ -579,6 +591,9 @@ test('monitoring history is imported, flags a stale report, is acknowledged and 
   await expect(page.getByRole('button', { name: /^Acknowledge event/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Import events' })).toHaveCount(0);
   await expect(page.getByLabel('A tracked value changed')).not.toBeChecked();
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  await expect(page.locator('#notifications')).toContainText('Nothing needs attention.');
+  await expect(page.locator('#notifications')).toContainText('no notice settings from you');
   expect(errors).toEqual([]);
 });
 
