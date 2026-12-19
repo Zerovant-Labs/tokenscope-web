@@ -7,6 +7,7 @@ import { operationsView } from './readiness.mjs';
 import { reportSection } from './report.mjs';
 import { reviewWorkView } from './reviewer.mjs';
 import { settingsView } from './settings.mjs';
+import { begin, finish, providers } from './federated.mjs';
 import { countText, loadNotices, notificationsView } from './notifications.mjs';
 import { supportView } from './support.mjs';
 
@@ -360,6 +361,48 @@ async function enter() {
   await open(panels[0]);
 }
 
+// Sign in through an identity provider, when the operator configured one. The password form stays as it is.
+async function federated() {
+  const here = location.origin + location.pathname;
+  let returned = null;
+  try {
+    returned = await finish({ api, search: location.search, clean: () => history.replaceState(null, '', location.pathname) });
+  } catch (error) {
+    fail(`Not signed in: ${error.message}`);
+  }
+  if (returned) {
+    try {
+      session = { token: returned.token };
+      Object.assign(session, await api('GET', '/session'));
+      return await enter();
+    } catch (error) {
+      if (!error.silent) signedOut(`Not signed in: ${error.message}`);
+      return;
+    }
+  }
+  const list = await providers(api);
+  if (!list.length) return;
+  const box = element('section', null, { 'aria-label': 'Identity provider sign-in' });
+  box.append(element('h3', 'Or sign in through your identity provider'));
+  box.append(element('p', 'You are sent to the provider and back. Choose Staff account above for a staff sign-in; otherwise enter your organization ID first.'));
+  for (const provider of list) {
+    const label = `Continue with ${new URL(provider.issuer).host}`;
+    const button = element('button', label, { type: 'button' });
+    button.addEventListener('click', () => guard(button, async () => {
+      const staff = staffBox.checked;
+      const organization = $('signIn').elements.organization_id.value.trim();
+      if (!staff && !organization) return fail('Enter your organization ID first.');
+      try {
+        await begin({ api, provider, organization, staff, here, go: url => location.assign(url) });
+      } catch (error) {
+        fail(`Not signed in: ${error.message}`);
+      }
+    }));
+    box.append(button, ' ');
+  }
+  $('signIn').after(box);
+}
+
 const staffBox = $('staff');
 staffBox.addEventListener('change', () => {
   const field = $('signIn').elements.organization_id;
@@ -409,3 +452,4 @@ $('signOut').addEventListener('click', event => guard(event.currentTarget, async
   }
   signedOut('Signed out.', { problem: false });
 }));
+federated();

@@ -2626,6 +2626,49 @@
         }
       }
     },
+    "oidc_callback_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "issuer",
+        "code",
+        "code_verifier",
+        "redirect_uri",
+        "nonce"
+      ],
+      "properties": {
+        "organization_id": {
+          "type": "string",
+          "pattern": "^org_[0-9a-f]{16}$"
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "code_verifier": {
+          "type": "string",
+          "minLength": 43,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._~-]+$"
+        },
+        "redirect_uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "nonce": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
     "oidc_staff_session_create": {
       "type": "object",
       "additionalProperties": false,

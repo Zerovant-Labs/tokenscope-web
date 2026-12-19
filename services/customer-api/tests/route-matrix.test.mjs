@@ -39,6 +39,8 @@ const rows = ({ a, b }, ids) => {
     ['federated sign-in, none configured', 'POST', '/v1/sessions/oidc', { organization_id: a.id, id_token: 'a.b.c', nonce: 'n' }, WHO.map(() => 404)],
     ['staff federated sign-in, none configured', 'POST', '/v1/staff/sessions/oidc', { id_token: 'a.b.c', nonce: 'n' }, WHO.map(() => 404)],
     ['nonce, none configured', 'POST', '/v1/oidc/nonces', undefined, WHO.map(() => 404)],
+    ['identity providers, none configured: an empty list, not an error', 'GET', '/v1/oidc/providers', undefined, WHO.map(() => 200)],
+    ['browser sign-in code exchange, none configured', 'POST', '/v1/oidc/callback', { issuer: 'https://idp.test', code: 'c', code_verifier: 'v'.repeat(43), redirect_uri: 'https://app.test/app/', nonce: 'n' }, WHO.map(() => 404)],
     ['an organization that does not exist', 'GET', '/v1/organizations/org_ffffffffffffffff', undefined, WHO.map(w => w === 'anon' ? 401 : 404)],
     ['an unknown collection', 'GET', `${A}/secrets`, undefined, WHO.map(w => w === 'anon' ? 401 : 404)],
     ['a path outside the API', 'GET', '/v1/other', undefined, WHO.map(w => w === 'anon' ? 401 : 404)],

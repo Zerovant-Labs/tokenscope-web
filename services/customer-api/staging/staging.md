@@ -18,7 +18,7 @@ named data directory and was stopped normally could have lost its stored files; 
 | OpenBao Transit | wraps each stored file's key and the record database's data key | `CUSTOMER_API_OPENBAO_TRANSIT_KEY` (the service refuses to start if the key is absent) |
 | S3-compatible store | service backups under `<prefix>`, database backups under `<prefix>database/`, written once, read back, then trimmed | `CUSTOMER_API_BACKUP_S3_*`, `CUSTOMER_API_BACKUP_MS` (at most one hour) |
 | PostgreSQL over TLS | durable records, accounts, deletion records, sealed per row | `CUSTOMER_API_POSTGRES_*` |
-| Keycloak | federated sign-in; `acr` 2 is multi-factor | `CUSTOMER_API_OIDC_CONFIG` (`discover: true`, `mfaAcr: ["2"]`) |
+| Keycloak | federated sign-in; `acr` 2 is multi-factor | `CUSTOMER_API_OIDC_CONFIG` (`discover: true`, `mfaAcr: ["2"]`; `redirect_uris` turns on the workspace's browser sign-in) |
 
 Secrets are owner-only files outside the data directory (the service refuses wider permissions or a file inside the data directory). The loopback
 `*_DEV=1` switches allow plain http to OpenBao and the object store; PostgreSQL is reached over TLS with its certificate verified; none of these switches is accepted by the production profile.

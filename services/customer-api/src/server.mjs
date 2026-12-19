@@ -1298,6 +1298,31 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       return session;
     }],
     '/v1/staff/sessions/oidc': ['oidc_staff_session_create', (b, source) => oidcSession(b, source, null)],
+    // The browser's authorization-code sign-in: this service redeems the code (PKCE) at the issuer's own token endpoint, then treats the
+    // ID token exactly as the two routes above do. Any failure is the same refusal as a bad token.
+    '/v1/oidc/callback': ['oidc_callback_create', async (b, source) => {
+      if (!boundary) notFound();
+      const browser = oidc.issuers?.[b.issuer]?.browser;
+      const entry = oidc.issuers?.[b.issuer];
+      let idToken;
+      try {
+        if (!browser || !browser.redirect_uris.includes(b.redirect_uri)) throw new Error('not configured');
+        const answer = await (oidc.fetch ?? globalThis.fetch)(browser.token_endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+          body: new URLSearchParams({ grant_type: 'authorization_code', code: b.code, code_verifier: b.code_verifier, redirect_uri: b.redirect_uri,
+            client_id: Array.isArray(entry.audience) ? entry.audience[0] : entry.audience }) });
+        if (!answer.ok) throw new Error('refused');
+        idToken = (await answer.json()).id_token;
+        if (typeof idToken !== 'string') throw new Error('no id token');
+      } catch {
+        nonces.delete(b.nonce);
+        return identity.refuseOidc(b.organization_id ?? null, source);
+      }
+      const session = await oidcSession({ id_token: idToken, nonce: b.nonce }, source, b.organization_id ?? null);
+      const bucket = organizations.get(b.organization_id);
+      if (bucket) audit(bucket, { accountId: session.account_id, realm: 'customer' }, 'create', 'session', null, 'allowed');
+      return session;
+    }],
     '/v1/enrollments': ['enrollment_create', b => identity.enroll(b)],
     '/v1/enrollments/confirm': ['enrollment_confirm', b => identity.confirm(b)],
     '/v1/recoveries': ['recovery_create', (b, source) => identity.recover(b, source)],
@@ -1310,6 +1335,12 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (unrecorded) stop(503, 'the audit trail cannot be written');
     tick();
     if (method === 'POST' && path === '/v1/oidc/nonces') return [201, newNonce()];
+    // Which identity providers the browser may send a person to. Public by nature; only addresses the operator configured.
+    if (method === 'GET' && path === '/v1/oidc/providers') {
+      if (!boundary) return [200, { items: [] }];
+      return [200, { items: Object.entries(oidc.issuers).filter(([, e]) => e.browser).map(([issuer, e]) => ({ issuer, authorization_endpoint: e.browser.authorization_endpoint,
+        client_id: Array.isArray(e.audience) ? e.audience[0] : e.audience, redirect_uris: e.browser.redirect_uris, realms: e.realms ?? ['customer'] })) }];
+    }
     if (method === 'POST' && Object.hasOwn(PUBLIC, path)) {
       const [shape, run] = PUBLIC[path];
       return [201, await run(checked(shape), source)];
@@ -1508,7 +1539,7 @@ async function readJson(request) {
 // The workspace is served from the same origin, so no cross-origin access exists.
 const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', ['main.mjs', 'text/javascript']],
   ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']], ['/app/remediation.mjs', ['remediation.mjs', 'text/javascript']],
-  ['/app/monitoring.mjs', ['monitoring.mjs', 'text/javascript']], ['/app/notifications.mjs', ['notifications.mjs', 'text/javascript']], ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']],
+  ['/app/monitoring.mjs', ['monitoring.mjs', 'text/javascript']], ['/app/federated.mjs', ['federated.mjs', 'text/javascript']], ['/app/notifications.mjs', ['notifications.mjs', 'text/javascript']], ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']],
   ['/app/kit.mjs', ['kit.mjs', 'text/javascript']], ['/app/intake.mjs', ['intake.mjs', 'text/javascript']], ['/app/pilot.mjs', ['pilot.mjs', 'text/javascript']], ['/app/reviewer.mjs', ['reviewer.mjs', 'text/javascript']], ['/app/support.mjs', ['support.mjs', 'text/javascript']], ['/app/report.mjs', ['report.mjs', 'text/javascript']]]);
 const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
