@@ -1339,7 +1339,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (method === 'GET' && path === '/v1/oidc/providers') {
       if (!boundary) return [200, { items: [] }];
       return [200, { items: Object.entries(oidc.issuers).filter(([, e]) => e.browser).map(([issuer, e]) => ({ issuer, authorization_endpoint: e.browser.authorization_endpoint,
-        client_id: Array.isArray(e.audience) ? e.audience[0] : e.audience, redirect_uris: e.browser.redirect_uris, realms: e.realms ?? ['customer'] })) }];
+        client_id: Array.isArray(e.audience) ? e.audience[0] : e.audience, redirect_uris: e.browser.redirect_uris, realms: e.realms ?? ['customer'], mfa_acr: e.mfaAcr ?? [] })) }];
     }
     if (method === 'POST' && Object.hasOwn(PUBLIC, path)) {
       const [shape, run] = PUBLIC[path];

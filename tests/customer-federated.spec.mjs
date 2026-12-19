@@ -150,5 +150,5 @@ test('the service refuses a replayed code, an unlisted return address and an unk
   expect((await post({ ...good, code: 'other-code', redirect_uri: 'https://evil.test/app/', nonce: await nonce() })).status, 'a return address the operator did not list').toBe(401);
   expect((await post({ ...good, issuer: 'https://unknown.test', nonce: await nonce() })).status, 'an issuer that is not configured').toBe(401);
   const providers = await (await fetch(`${origin}/v1/oidc/providers`)).json();
-  expect(providers.items).toEqual([{ issuer: idpOrigin, authorization_endpoint: `${idpOrigin}/authorize`, client_id: CLIENT, redirect_uris: [`${origin}/app/`], realms: ['customer'] }]);
+  expect(providers.items).toEqual([{ issuer: idpOrigin, authorization_endpoint: `${idpOrigin}/authorize`, client_id: CLIENT, redirect_uris: [`${origin}/app/`], realms: ['customer'], mfa_acr: [] }]);
 });
