@@ -44,6 +44,10 @@ Record and request shapes are in
 [customer-metadata-v1.json](schemas/customer-metadata-v1.json), which the server
 validates requests against. Times are Unix milliseconds.
 
+## Paging
+
+Every list route (the collections above, `/v1/sessions`, `/v1/staff/accounts`, `/v1/staff/assignments`, `/v1/staff/support`, `/v1/audit`, `/v1/deletions`, and each organization's `/audit`) answers a page: `{items, total, next_after?}`, in the order the records were made. The page is at most **500** records. `?limit=N` (1 to 500) asks for fewer; `?after=<cursor>` continues after the last record of the previous page. `total` is how many records the caller can see; `next_after` is present only when more remain and is the cursor to send next (a record's own id where every record has one, otherwise `o<offset>`). A call with no parameters is unchanged except that it is cut at 500 and says so by `next_after`; other fields of a response (for the audit routes, `integrity`) are kept. A `limit` outside 1 to 500, or an `after` that names nothing the caller can see, is 400. The workspace follows `next_after` for up to 20 pages (10 000 records) per list; beyond that it marks the list `truncated` and says on the screen that not everything is shown.
+
 ## Routes
 
 Bodies are JSON, at most 64 KiB, except file content. Authenticated requests send
@@ -56,6 +60,7 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | `GET`, `DELETE /v1/session` | Who is signed in and in what role; sign out |
 | `GET /v1/sessions`, `DELETE /v1/sessions/{id}` | List and end one’s own sessions |
 | `GET /v1/operations` | Staff administrator: readiness, quotas, audit policy, incident indicators |
+| `POST /v1/operations/data-key` | Staff administrator with a second factor: add a record data key version and seal every stored row again under it, in one transaction on the service's own store and in the same line as its saves. Answers `{version, rotated_at}` and nothing else (never a key). 409 with no durable record store; 503 `the data key was not rotated` if the store refused (no detail is passed on). On the record as `update datakey`, `allowed` or `rejected`. |
 | `GET /app/` | The engagement workspace, without sign-in; its data needs one |
 | `POST /v1/recoveries` | Replace a lost second factor with a recovery code |
 | `POST /v1/organizations` | Staff administrator creates an organization |
@@ -75,6 +80,7 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | `GET`, `POST /v1/organizations/{org}/pilotreports` | Scan's pilot report, loaded into an engagement and read back with its comparison (WEB22) |
 | `GET /v1/organizations/{org}/engagements/{id}/report` | The engagement report: loaded, assessed, unassessed, reviewed, fixed, retested, with its statements of what it is not (WEB25) |
 | `POST /v1/organizations/{org}/supportrequests` | A request for help (WEB24; the staff routes are listed in that section) |
+| `PATCH /v1/organizations/{org}` | An owner renames the organization: `{name}` (1 to 200 characters, trimmed, not blank). Answers the organization record. Nothing else of the organization is editable: its identifier, creation time and retention are fixed, and an account's email is its identity. On the record as `update organization`; a refused attempt is recorded as denied. |
 
 Collections: `memberships`, `engagements`, `consents`, `revisions`, `profiles`,
 `evidence`, `reviews`, `remediations`, `retests`, `subscriptions`, `grants`,

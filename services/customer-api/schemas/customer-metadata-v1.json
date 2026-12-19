@@ -730,6 +730,20 @@
         }
       }
     },
+    "organization_update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
     "membership_create": {
       "type": "object",
       "additionalProperties": false,

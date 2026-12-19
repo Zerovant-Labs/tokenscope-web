@@ -495,6 +495,13 @@ test('an owner manages sessions, members and the organization’s data', async (
   await expect(page.getByRole('status')).toHaveText('Session ended.');
   await expect(service.handle({ method: 'GET', path: '/v1/session', token: earlier })).rejects.toThrow('authentication required');
 
+  // Renaming is an owner's act; the heading and a fresh read follow it.
+  await settings.getByLabel('Name', { exact: true }).fill('  Renamed synthetic organization ');
+  await settings.getByRole('button', { name: 'Save name' }).click();
+  await expect(page.getByRole('status')).toHaveText('Organization renamed.');
+  await expect(page.getByRole('heading', { level: 2, name: 'Renamed synthetic organization' })).toBeVisible();
+  await expect(settings.getByLabel('Name', { exact: true })).toHaveValue('Renamed synthetic organization');
+
   await settings.getByLabel('Email of the new member').fill('joiner@tenant.test');
   await settings.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Invitation recorded.');

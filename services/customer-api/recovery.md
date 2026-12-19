@@ -188,7 +188,7 @@ without it the service is exactly as before (records in memory, gone on restart,
 - **Customer-data boundary.** Every record is sealed with AES-256-GCM under a data key, bound to its own organization, kind, id, revision and
   key version, so a row moved, edited or rolled back is refused. The data key is stored only wrapped by the OpenBao Transit key
   (`CUSTOMER_API_OPENBAO_TRANSIT_KEY`); the database alone opens nothing. Identifiers (organization, kind, id) are in the clear; content is not.
-  `rotateKey()` adds a key version and seals every row again in one transaction.
+  `rotateKey()` adds a key version and seals every row again in one transaction. The operator reaches it through `POST /v1/operations/data-key` (staff administrator, second factor), which runs it in the service's own save line and writes an audit event; there is no offline command, so a rotation is never unrecorded.
 - **One writer.** Each save moves a generation counter; a second service on the same database is refused on its first save. A save whose
   outcome is unknown (connection lost at commit) is resolved by a token the save wrote.
 - **Starting.** The service loads the rows, then reads the audit ledger: entries newer than the store's `ledger_position` are applied again

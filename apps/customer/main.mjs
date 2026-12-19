@@ -34,7 +34,7 @@ const fail = text => { say('status', ''); say('alert', text); };
 // A refusal or failure, unless the session ending has already said so.
 const report = (prefix, error) => { if (!error.silent) fail(`${prefix}${error.message}`); };
 
-async function api(method, path, body, raw) {
+async function api(method, path, body, raw, follow = true) {
   const send = async () => {
     const headers = {};
     if (session) headers.Authorization = `Bearer ${session.token}`;
@@ -64,7 +64,25 @@ async function api(method, path, body, raw) {
   };
   // One change at a time: a second click or a second tab of work cannot repeat it.
   const leaving = method === 'DELETE' && path === '/session';
-  return method === 'GET' || leaving ? send() : exclusive(send);
+  if (method !== 'GET') return leaving ? send() : exclusive(send);
+  const data = await send();
+  return follow ? followPages(data, path) : data;
+}
+
+// A list the service cut into pages is read on, a page at a time, up to 20 pages (10 000 records). A longer one is returned as far as it was
+// read, marked `truncated`, with `total` saying how many exist, and the screen that asked says so; nothing is shown as complete when it is not.
+const MAX_PAGES = 20;
+async function followPages(data, path) {
+  if (!data?.next_after) return data;
+  const items = [...data.items];
+  let next = data.next_after;
+  for (let page = 1; next; page += 1) {
+    if (page >= MAX_PAGES) return { ...data, items, next_after: next, truncated: true };
+    const more = await api('GET', `${path}${path.includes('?') ? '&' : '?'}after=${encodeURIComponent(next)}`, undefined, undefined, false);
+    items.push(...more.items);
+    next = more.next_after;
+  }
+  return { ...data, items, next_after: undefined };
 }
 
 function signedOut(message, { problem = true } = {}) {
@@ -127,9 +145,14 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
   try {
     const engagement = await api('GET', `${base()}/engagements/${engagementId}`);
     // Reviewers do not read consent records; the service checks consent for them.
+    const cutOff = [];
     const skipped = name => ['consents', 'monitorevents', 'acknowledgments', 'preferences', 'signersets', 'monitorsubscriptions', 'retestrequests'].includes(name) && session.role === 'staff_reviewer';
     const [lists, members, retained] = await Promise.all([
-      Promise.all(COLLECTIONS.map(async name => [name, skipped(name) ? [] : (await api('GET', `${base()}/${name}`)).items])),
+      Promise.all(COLLECTIONS.map(async name => {
+        const answer = skipped(name) ? { items: [] } : await api('GET', `${base()}/${name}`);
+        if (answer.truncated) cutOff.push(`${name} (${answer.items.length} of ${answer.total})`);
+        return [name, answer.items];
+      })),
       session.role === 'owner' ? api('GET', `${base()}/memberships`).then(r => r.items) : [],
       retention(),
     ]);
@@ -161,6 +184,7 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
     if (['owner', 'member'].includes(session.role) && engagement.status === 'active' && revisions.length) {
       view.append(submissionForm(engagement, revisions, (record, bytes, problem) => submit(engagement, record, bytes, problem)));
     }
+    if (cutOff.length) view.querySelector('h2').after(element('p', `Not everything is shown: ${cutOff.join(', ')}. The service holds more records of these kinds than this page loads, so counts and statuses here may be incomplete.`, { class: 'stale', role: 'status' }));
     container.dataset.engagement = engagement.id;
     container.replaceChildren(view);
     const heading = view.querySelector('h2');
@@ -282,7 +306,7 @@ async function open(panel, { focus = false } = {}) {
   document.title = `${PANELS[panel]} - TokenScope engagement workspace`;
   let heading = $('engagementsHeading');
   if (panel === 'settings') {
-    const render = () => loadInto($('settings'), () => settingsView({ session, api, base: base(), announce, fail, report, retention, refresh: render, signedOut }));
+    const render = () => loadInto($('settings'), () => settingsView({ session, api, base: base(), announce, fail, report, retention, refresh: render, signedOut, renamed: name => { $('organization').textContent = name; } }));
     await render();
     heading = $('settings').querySelector('h2');
   } else if (panel === 'reviewWork') {

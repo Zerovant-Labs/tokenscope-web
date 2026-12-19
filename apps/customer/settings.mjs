@@ -14,7 +14,7 @@ let lastExport = null;
 
 // context: { session, api, base, announce, refresh, signedOut }
 export async function settingsView(context) {
-  const { session, api, base, announce, fail, report, refresh, signedOut } = context;
+  const { session, api, base, announce, fail, report, refresh, signedOut, renamed } = context;
   const view = element('div');
   const attempt = async (run, done) => {
     try {
@@ -38,6 +38,21 @@ export async function settingsView(context) {
     view.append(element('p', 'Members and data controls belong to the organization’s owners.'));
     return view;
   }
+
+  // The organization's name is the owners' to change; nothing else about it is editable here.
+  const organization = await api('GET', base);
+  const rename = element('form', null, { 'aria-label': 'Organization name' });
+  rename.append(element('h3', 'Organization name'));
+  const nameInput = field(rename, 'Name', element('input', null, { required: '', maxlength: '200', autocomplete: 'off' }));
+  nameInput.value = organization.name;
+  rename.append(element('button', 'Save name'));
+  rename.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = nameInput.value.trim();
+    if (!name) return fail('Enter a name.');
+    guard(rename, () => attempt(async () => { await api('PATCH', base, { name }); renamed?.(name); }, 'Organization renamed.'));
+  });
+  view.append(rename);
 
   const members = (await api('GET', `${base}/memberships`)).items;
   view.append(table('Members', ['Email', 'Role', 'Status', 'Change'], members.map(member => {
@@ -68,6 +83,7 @@ export async function settingsView(context) {
   view.append(element('h3', 'Activity'));
   view.append(element('p', trail.integrity.valid ? 'The audit trail verifies.' : 'Warning: the audit trail does not verify. Do not rely on it.',
     trail.integrity.valid ? {} : { role: 'alert' }));
+  if (trail.truncated) view.append(element('p', `Only the first ${trail.items.length} of ${trail.total} events were loaded, so the newest are not shown here and the count of recent events is incomplete.`, { role: 'alert' }));
   if (trail.integrity.pruned_before > 0) view.append(element('p', `The oldest ${trail.integrity.pruned_before} events were dropped by the trail's size limit.`));
   const activity = element('div');
   const shownOf = trail.items.length;

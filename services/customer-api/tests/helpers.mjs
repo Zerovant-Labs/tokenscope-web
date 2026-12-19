@@ -23,8 +23,10 @@ export function world({ monitoring = false, startAt = 1_800_000_000_000, ...opti
 
   // Returns [status, payload], with thrown errors mapped as the HTTP layer maps them.
   async function call(method, path, token, body) {
+    // A query string in the path is parsed as the HTTP layer parses it.
+    const [bare, search = ''] = path.split('?');
     try {
-      return await service.handle({ method, path, token, body });
+      return await service.handle({ method, path: bare, token, body, query: Object.fromEntries(new URLSearchParams(search)) });
     } catch (error) {
       const status = error instanceof AuthError ? 401 : error.status;
       if (!status) throw error;

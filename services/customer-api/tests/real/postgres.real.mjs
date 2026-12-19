@@ -171,6 +171,33 @@ test('rotating the data key seals every row again, and the old key is not needed
   await raw.close();
 });
 
+test('a staff administrator rotates the data key of a running service: rows are sealed again, the service keeps writing, and a restart reads them', { skip }, async () => {
+  const db = await database();
+  const dataDir = harness.tmp('data-');
+  const keyService = standInKeyService();
+  const first = await started(db, { dataDir, keyService });
+  const all = await first.w.twoTenants();
+  const raw = await db.raw();
+  const before = (await raw.query('SELECT DISTINCT key_version FROM records')).rows.map(r => r.key_version);
+  assert.deepEqual(before, [1]);
+  const rotated = await first.w.ok('POST', '/v1/operations/data-key', all.admin.token);
+  assert.equal(rotated.version, 2);
+  assert.deepEqual((await raw.query('SELECT DISTINCT key_version FROM records')).rows.map(r => r.key_version), [2]);
+  // The same running service writes on, under the new key, with no refused save.
+  const added = await first.w.ok('POST', `${all.a.base}/engagements`, all.a.owner.token, { title: 'after rotation', authorization_reference: 'synthetic-auth-9',
+    target_program_id: '44444444444444444444444444444444', not_before: first.w.now() - 1000, not_after: first.w.now() + 86_400_000 });
+  await first.w.ok('PATCH', all.a.base, all.a.owner.token, { name: 'Renamed after rotation' });
+  assert.deepEqual((await raw.query('SELECT DISTINCT key_version FROM records')).rows.map(r => r.key_version), [2]);
+  // A restart from the database sees both the write and the rename, and the key is on the record, not in it.
+  const second = await started(db, { dataDir, keyService, startAt: first.w.now() + 1000 });
+  await second.w.signIn(all.a.owner);
+  assert.ok((await second.w.ok('GET', `${all.a.base}/engagements`, all.a.owner.token)).items.some(e => e.id === added.id));
+  assert.equal((await second.w.ok('GET', all.a.base, all.a.owner.token)).name, 'Renamed after rotation');
+  const events = (await second.w.ok('GET', '/v1/audit', (await second.w.signIn(all.admin)).token)).items.filter(e => e.resource_type === 'datakey');
+  assert.deepEqual(events.map(e => [e.action, e.outcome]), [['update', 'allowed']]);
+  await raw.close();
+});
+
 // What must hold in any state the store returns: every record's references resolve inside its own organization.
 const stateOf = (service, key = KEY) => {
   const { organizations, accounts, deletions } = openBackup(service.backup(key), key);
