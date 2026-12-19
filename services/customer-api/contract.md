@@ -73,6 +73,7 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | `GET /v1/audit` | Staff administrator: events outside any organization |
 | `GET`, `POST /v1/organizations/{org}/monitorevents`; `acknowledgments`; `preferences` | Monitoring history, acknowledgments and a person's own notice settings (WEB17) |
 | `GET`, `POST /v1/organizations/{org}/pilotreports` | Scan's pilot report, loaded into an engagement and read back with its comparison (WEB22) |
+| `GET /v1/organizations/{org}/engagements/{id}/report` | The engagement report: loaded, assessed, unassessed, reviewed, fixed, retested, with its statements of what it is not (WEB25) |
 | `POST /v1/organizations/{org}/supportrequests` | A request for help (WEB24; the staff routes are listed in that section) |
 
 Collections: `memberships`, `engagements`, `consents`, `revisions`, `profiles`,
@@ -361,6 +362,36 @@ Staff routes added in WEB23 and WEB24:
 
 Not done: a staff invitation e-mail channel (delivery is still out of band), a customer-facing session list for an administrator, SMS or other factors, reviewer removal from assignments when disabled (the assignment stays but the account cannot sign in),
 a human review of the wording shown to customers.
+
+## The customer workspace, complete (WEB25)
+
+How each part of the customer's workspace is met, and where its rules are written:
+
+| Part | Where |
+| --- | --- |
+| Organization management, members, user settings, sessions | Settings (WEB19) |
+| Engagement creation and management; authorized scope; closing | Intake and consent (WEB21) |
+| Program and revision inventory | "Register a revision" and the revision inventory (WEB21); pilot reports must match a registered revision (WEB22) |
+| Consent management | Consent records, grant and withdraw, with their effect on reviewer access (WEB21, WEB24) |
+| Assessment submission | Evidence upload, and Scan's pilot report loaded as recorded (WEB22) |
+| Evidence upload and access | Evidence, download grants (the existing routes) |
+| Findings with severity explanations | Reviews carry a severity and its rationale; the pilot section and the report show both |
+| Remediation tracking and retest requests | A customer submits a fix with its evidence (status `fix_submitted`), which is the request for a retest and is listed to the reviewer as waiting; only the reviewer's retest decision closes it (WEB18, WEB22) |
+| Report exports | `GET .../engagements/{id}/report` (JSON, readable by owner, member and viewer; recorded on the trail) and, in the workspace, "Download report (JSON)" and "(text)"; the whole organization's records remain the owner's `export` |
+| Monitoring subscriptions and notification preferences | Monitoring (WEB17) |
+| Audit history | The owner's activity page |
+
+The report has `schema: tokenscope-customer.engagement-report.v1` and carries engagement, consents, revisions, evidence (digest, size, whether a file is stored), each pilot report (scope, observed digest,
+comparison, items with their disposition, findings) with its `authenticity`, reviews (disposition, severity, rationale), remediations with history, retests, and `statements`: no score; unassessed is not a pass;
+a finding no longer listed is not fixed; pilot reports are unauthenticated; not a certification. It leaves out Scan's rendered text and every credential.
+
+**Authenticity.** Each loaded pilot report has `authenticity: {status, basis}`. Scan defines no signature or provenance for `tokenscope-scan.pilot-report.v1`, so every report is `unauthenticated` and the
+workspace and the report say so. When Scan defines one, a report that verifies will show `authenticated` with its basis; one that fails verification will be refused, never shown as authenticated.
+
+**Waiting on Scan** (recorded, not guessed): the signature and provenance definition, and the final monitor-event schema with its HMAC-signed loopback delivery, idempotency key and acknowledgment of the last sequence.
+The existing monitoring import stays as it is (events are imported by the customer from Scan's file).
+
+Not done: renaming an organization; a notification when anything changes; a printable layout beyond the text download.
 
 ## Account settings (WEB19)
 

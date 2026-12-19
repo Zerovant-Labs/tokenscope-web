@@ -24,6 +24,8 @@ export const POLICY = Object.freeze({
   pilotreport: { read: [...ALL, 'staff_reviewer'], create: WRITERS },
   // A request for help, written by the customer for staff: the one customer-authored record a staff administrator reads, and only this one.
   supportrequest: { read: [...ALL, 'staff_admin'], create: WRITERS, update: [...WRITERS, 'staff_admin'] },
+  // The engagement report assembled from records the caller may already read.
+  report: { read: ALL },
   // Readiness, quota and audit status: counts and identifiers, never content.
   operations: { read: ['staff_admin'] },
   subscription: { read: ['owner', 'staff_admin'], create: ['staff_admin'], update: ['staff_admin'] },

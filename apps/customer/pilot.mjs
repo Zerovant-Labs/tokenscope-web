@@ -42,6 +42,7 @@ function reportBlock(report, index, all, mine, revisions) {
   block.append(element('h3', `Pilot report ${index + 1}, loaded ${when(report.created_at)}`));
   const revision = revisions.find(v => v.id === report.revision_id);
   block.append(table(`Scope and program digest, report ${index + 1}`, ['Item', 'Recorded'], [
+    ['Origin of this report', report.authenticity ? `${report.authenticity.status === 'unauthenticated' ? 'Unauthenticated' : 'Authenticated'}: ${report.authenticity.basis}` : 'Unauthenticated: no signature or provenance'],
     ['Program', r.scope.program_id],
     ['Pinned program digest', r.scope.program_sha256 ?? 'None pinned'],
     ['Observed program digest', r.observed_program_sha256 ?? 'None observed'],

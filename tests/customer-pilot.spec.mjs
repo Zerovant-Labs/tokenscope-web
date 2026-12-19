@@ -229,6 +229,19 @@ test('a pilot report goes from load to review, remediation and a retest on a cha
   // Open this engagement goes to the same engagement page.
   await work.getByRole('button', { name: /^Open engagement/ }).click();
   await expect(staff.getByRole('region', { name: 'Finding: pilot finding review' })).toContainText('Retest passed');
+  // The report: origin shown as unauthenticated, and the downloads carry the same facts without a score.
+  await expect(one.getByRole('row', { name: /Origin of this report/ })).toContainText('Unauthenticated');
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download report (JSON)' }).click()]);
+  const json = JSON.parse(readFileSync(await saved.path(), 'utf8'));
+  expect(json.schema).toBe('tokenscope-customer.engagement-report.v1');
+  expect(json.pilot_reports).toHaveLength(2);
+  expect(json.pilot_reports.every(p => p.authenticity.status === 'unauthenticated')).toBe(true);
+  expect(json.retests.map(r => r.decision)).toEqual(['passed']);
+  const [plain] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download report (text)' }).click()]);
+  const text = readFileSync(await plain.path(), 'utf8');
+  expect(text).toContain('NOT ASSESSED');
+  expect(text).toContain('Origin: unauthenticated');
+  expect(text.split('Consent')[1]).not.toMatch(/\d+%|\bscore\b|\bgrade\b/i);
   await staff.close();
   // The one console line is the browser noting the 400 the service gave the file that is not a pilot report.
   expect(errors).toEqual(['Failed to load resource: the server responded with a status of 400 (Bad Request)']);
