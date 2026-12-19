@@ -46,9 +46,11 @@ export function select(options, chosen) {
 }
 
 // A long table shows its first page and says how many rows are not shown, so a large record stays quick to load and to read.
+// With `more` ({ total, next }) the rows are the first page the service sent and the rest stay on the service: `next()` fetches one more page
+// and answers { rows, total, done }. Without it every row is already here and the button only reveals them.
 export const TABLE_PAGE = 100;
 let tables = 0;
-export function table(title, heads, rows, empty) {
+export function table(title, heads, rows, empty, more) {
   const section = element('section');
   const id = `table${tables += 1}`;
   section.append(element('h3', title, { id }));
@@ -76,16 +78,43 @@ export function table(title, heads, rows, empty) {
   const scroll = element('div', null, { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': title });
   scroll.append(grid);
   section.append(scroll);
-  if (rows.length > TABLE_PAGE) {
-    const note = element('p', `Showing ${TABLE_PAGE} of ${rows.length} rows.`);
-    const more = element('button', `Show the remaining ${rows.length - TABLE_PAGE} rows`, { type: 'button', 'aria-label': `Show the remaining ${rows.length - TABLE_PAGE} rows of ${title}` });
-    more.addEventListener('click', () => {
-      add(rows.slice(TABLE_PAGE));
-      note.textContent = `Showing all ${rows.length} rows.`;
-      more.remove();
-      scroll.focus();
+  let total = more ? more.total : rows.length;
+  let shown = Math.min(rows.length, TABLE_PAGE);
+  let waiting = rows.slice(TABLE_PAGE);
+  if (total > shown) {
+    const note = element('p', `Showing ${shown} of ${total} rows.`, { 'aria-live': 'polite' });
+    const label = () => `Show the remaining ${total - shown} rows`;
+    const button = element('button', label(), { type: 'button', 'aria-label': `${label()} of ${title}` });
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        let added = waiting;
+        waiting = [];
+        if (more && !added.length) {
+          const page = await more.next();
+          added = page.rows;
+          total = page.total;
+          if (page.done || !added.length) total = shown + added.length;
+        }
+        add(added);
+        shown += added.length;
+      } catch (error) {
+        note.textContent = `Showing ${shown} of ${total} rows. The next rows could not be loaded: ${error.message}`;
+        button.disabled = false;
+        return;
+      }
+      if (shown >= total) {
+        note.textContent = `Showing all ${total} rows.`;
+        button.remove();
+        scroll.focus();
+      } else {
+        note.textContent = `Showing ${shown} of ${total} rows.`;
+        button.textContent = label();
+        button.setAttribute('aria-label', `${label()} of ${title}`);
+        button.disabled = false;
+      }
     });
-    section.append(note, more);
+    section.append(note, button);
   }
   return section;
 }
