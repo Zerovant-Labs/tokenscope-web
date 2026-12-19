@@ -3,7 +3,7 @@
 // src/record-store.mjs), which they are written through to; encrypted artifacts and
 // the audit trail are files under one local data directory.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, timingSafeEqual } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
@@ -21,6 +21,8 @@ import { createAuditTrail } from './audit-events.mjs';
 import { abandonInterruptedRestore, DEFAULT_BACKUP_MS, RESTORE_MARKER, dumpTrail, openBackup, RecoveryError, restoreTrail, sealBackup, writeBackup } from './recovery.mjs';
 import { consentActive, decide, reviewable, roleIn } from './authorization.mjs';
 import { clientSource, parseTrusted } from './source.mjs';
+import { verifyEnvelope } from './signed-report.mjs';
+import { secretFrom, ack, contentSha256, deliveryId, EVENT_SCHEMA, freshnessOf, RETEST_SCHEMA, signatureValid } from './monitor-receiver.mjs';
 import { AuthError, createIdentity, newId, POLICY } from './identity.mjs';
 import { connect as connectPostgres } from './postgres.mjs';
 import { postgresRecordStore } from './record-store.mjs';
@@ -66,10 +68,11 @@ export function valid(node, value) {
 /* ---- Service --------------------------------------------------------- */
 const COLLECTIONS = { memberships: 'membership', engagements: 'engagement', consents: 'consent', revisions: 'revision',
   profiles: 'profile', evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', retests: 'retest',
-  monitorevents: 'monitorevent', acknowledgments: 'acknowledgment', preferences: 'preference', pilotreports: 'pilotreport', supportrequests: 'supportrequest', audit: 'audit' };
+  monitorevents: 'monitorevent', acknowledgments: 'acknowledgment', preferences: 'preference', pilotreports: 'pilotreport', signersets: 'signerset', monitorsubscriptions: 'monitorsubscription', retestrequests: 'retestrequest', supportrequests: 'supportrequest', audit: 'audit' };
 const PREFIX = { membership: 'mem', engagement: 'eng', consent: 'con', revision: 'rev', profile: 'prf', evidence: 'evd',
-  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts', monitorevent: 'mev', acknowledgment: 'ack', preference: 'ntf', pilotreport: 'plt', supportrequest: 'sup' };
+  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts', monitorevent: 'mev', acknowledgment: 'ack', preference: 'ntf', pilotreport: 'plt', signerset: 'sgn', monitorsubscription: 'msb', retestrequest: 'rtq', supportrequest: 'sup' };
 const MAX_BODY = 64 * 1024;
+const SIGNED_BASIS = 'the signature verifies against a signers file this organization registered: the holder of a listed key signed these bytes. It does not show that the key belongs to a real publisher or that the report is right';
 const STEP_UP = new Set(['export.read', 'data.delete', 'membership.create', 'membership.update', 'reviewers.update',
   'subscription.create', 'subscription.update']);
 
@@ -81,7 +84,7 @@ const stop = (status, message) => { throw new HttpError(status, message); };
 class PlainText { constructor(text) { this.text = text; } }
 const notFound = () => stop(404, 'not found');
 
-export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {}, oidc, keyService, recordStore, probes,
+export function createService({ now = Date.now, deliver, maxThrottled, maxOrganizationBytes = MAX_ORGANIZATION_BYTES, dataDir, retention, restore, audit: auditOptions = {}, oidc, keyService, recordStore, probes, monitorSecret,
   providerStatus = { source: 'not connected' } } = {}) {
   const periods = retentionPolicy(retention);
   const directory = dataDir ?? mkdtempSync(join(tmpdir(), 'customer-api-'));
@@ -359,6 +362,28 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       if (same) stop(409, isDeepStrictEqual(same.event, body.event) ? 'event already imported' : 'conflicting event for this sequence');
       return { engagement_id: body.engagement_id, imported_by: principal.accountId, event: body.event };
     },
+    // Which of Scan's monitor subscriptions delivers to this engagement. A subscription id belongs to one engagement of one organization.
+    monitorsubscription: (principal, bucket, body) => {
+      openEngagement(bucket, body.engagement_id);
+      for (const other of organizations.values()) {
+        if ([...other.monitorsubscription.values()].some(m => m.subscription === body.subscription)) stop(409, 'that subscription is already registered');
+      }
+      if ([...bucket.monitorsubscription.values()].some(m => m.engagement_id === body.engagement_id)) stop(409, 'this engagement already has a subscription');
+      return { ...body, registered_by: principal.accountId };
+    },
+    // Signers the organization trusts for Scan's signed reports: Scan's signers file as it is, synthetic only. A key listed again in a
+    // later set replaces the earlier entry, which is how a key is revoked.
+    signerset: (principal, bucket, body) => {
+      const { document } = body;
+      if (document.synthetic !== true) stop(400, 'only a synthetic signers file is accepted');
+      const ids = document.keys.map(k => k.key_id);
+      if (new Set(ids).size !== ids.length) stop(400, 'a key id is listed twice');
+      for (const key of document.keys) {
+        if (key.not_after !== null && key.not_after < key.not_before) stop(400, `key ${key.key_id} ends before it starts`);
+        try { createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(key.public_key, 'hex')]), format: 'der', type: 'spki' }); } catch { stop(400, `key ${key.key_id} is not an Ed25519 public key`); }
+      }
+      return { document, registered_by: principal.accountId };
+    },
     // A request for help: what the customer wrote, who wrote it, and nothing attached. Staff answer it; they gain no other access by it.
     supportrequest: (principal, bucket, body) => {
       if (body.engagement_id && !bucket.engagement.has(body.engagement_id)) stop(400, 'unknown engagement');
@@ -368,7 +393,17 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     pilotreport: (principal, bucket, body) => {
       const engagement = openEngagement(bucket, body.engagement_id);
       if (!consentActive(bucket, body.engagement_id, 'import_evidence', now())) stop(409, 'no import consent in force');
-      const { report, digest, error } = normalizePilot(body.document);
+      if (!body.document === !body.signed_document) stop(400, 'give either a document or a signed_document');
+      // A signed envelope is checked against the signers this organization registered; a failed one is refused, never kept as unauthenticated.
+      let authenticity = { status: 'unauthenticated', basis: 'the report carries no signature or provenance: its origin is as stated by whoever loaded it' };
+      let envelope = null;
+      if (body.signed_document) {
+        const verdict = verifyEnvelope(body.signed_document, signerKeys(bucket), Math.floor(now() / 1000));
+        if (verdict.state === 'rejected') stop(422, `the signed report is rejected: ${verdict.reason}`);
+        envelope = body.signed_document;
+        authenticity = { status: 'authenticated', key_id: verdict.key_id, signer: verdict.signer, signed_at: verdict.signed_at, verified_at: now(), basis: SIGNED_BASIS };
+      }
+      const { report, digest, error } = normalizePilot(envelope ? envelope.payload : body.document);
       if (error) stop(400, error);
       if (report.scope.program_id !== engagement.target_program_id) stop(409, 'the report is for a different program than the engagement');
       if (!report.scan_matches_scope) stop(409, 'the report\'s saved scan is not of the scoped program');
@@ -384,8 +419,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       bucket.evidence.set(evidence.id, evidence);
       audit(bucket, principal, 'create', 'evidence', evidence.id, 'allowed', engagement.id);
       return { engagement_id: engagement.id, imported_by: principal.accountId, evidence_id: evidence.id, revision_id: revision.id, report_sha256: digest, report,
-        // Scan defines no signature or provenance for this schema yet, so every report is shown as unauthenticated.
-        authenticity: { status: 'unauthenticated', basis: 'the report carries no signature or provenance: its origin is as stated by whoever loaded it' },
+        authenticity, ...(envelope && { envelope }),
         compare: comparePilot(previous, report) };
     },
     acknowledgment: (principal, bucket, body) => {
@@ -409,7 +443,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       const made = { id: newId(PREFIX[type]), organization_id: bucket.record.id, created_at: now(), ...PREPARE[type](principal, bucket, body) };
       bucket[type].set(made.id, made);
       audit(bucket, principal, 'create', type, made.id, 'allowed', type === 'engagement' ? made.id : made.engagement_id);
-      return made;
+      return present(bucket, type, made);
     });
   }
 
@@ -425,7 +459,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     // Notice settings are personal, even to an owner.
     if (type === 'preference') items = items.filter(r => r.account_id === principal.accountId);
     audit(bucket, principal, 'list', type, null, 'allowed');
-    return items;
+    return items.map(item => present(bucket, type, item));
   }
 
   // One engagement as a customer's report: what was loaded, assessed and not assessed, what was reviewed and why, what was fixed and retested.
@@ -441,7 +475,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       consents: mine('consent').map(c => pick(c, ['id', 'purpose', 'status', 'expires_at', 'created_at'])),
       revisions: mine('revision').map(r => pick(r, ['id', 'source_revision', 'elf_sha256', 'created_at'])),
       evidence: mine('evidence').map(e => ({ ...pick(e, ['id', 'kind', 'artifact_sha256', 'size_bytes', 'revision_id', 'created_at']), file_stored: artifacts.has(e.id) })),
-      pilot_reports: mine('pilotreport').map(p => ({ id: p.id, loaded_at: p.created_at, evidence_id: p.evidence_id, report_sha256: p.report_sha256, authenticity: p.authenticity,
+      pilot_reports: mine('pilotreport').map(raw => present(bucket, 'pilotreport', raw)).map(p => ({ id: p.id, loaded_at: p.created_at, evidence_id: p.evidence_id, report_sha256: p.report_sha256, authenticity: p.authenticity,
         scope: p.report.scope, observed_program_sha256: p.report.observed_program_sha256, retest: p.report.retest, compare: p.compare,
         items: p.report.items.map(i => ({ kind: i.kind, name: i.name, disposition: i.disposition, reason: i.reason })),
         findings: p.report.findings.map(f => ({ key: f.key, rule_id: f.rule_id, title: f.title, scan_severity: f.severity, instruction: f.instruction })) })),
@@ -478,10 +512,29 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     return item;
   }
 
+  // A pilot report is shown with its verdict checked again now: a key revoked since it was loaded is shown, not hidden. The stored envelope stays out.
+  function present(bucket, type, item) {
+    if (type === 'monitorsubscription') {
+      const events = [...bucket.monitorevent.values()].filter(e => e.engagement_id === item.engagement_id && e.event.subscription === item.subscription);
+      const address = events.at(-1)?.event.address ?? null;
+      return { ...item, last_sequence: Math.max(0, ...events.map(e => e.event.sequence)), freshness: freshnessOf(item.subscription, address, events) };
+    }
+    if (type !== 'pilotreport') return item;
+    const { envelope, ...rest } = item;
+    if (!envelope) return rest;
+    const again = verifyEnvelope(envelope, signerKeys(bucket), Math.floor(now() / 1000));
+    return { ...rest, authenticity: { ...item.authenticity, current: again.state === 'authenticated' ? { state: 'authenticated' } : again } };
+  }
+  const signerKeys = bucket => {
+    const latest = new Map();
+    for (const set of [...bucket.signerset.values()].sort((a, b) => a.created_at - b.created_at)) for (const key of set.document.keys) latest.set(key.key_id, key);
+    return [...latest.values()];
+  };
+
   function read(principal, bucket, type, id) {
     const item = find(principal, bucket, type, id, 'read');
     audit(bucket, principal, 'read', type, id, 'allowed', engagementOf(type, item));
-    return item;
+    return present(bucket, type, item);
   }
 
   function update(principal, bucket, type, id, body) {
@@ -495,6 +548,10 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
           && m.status === 'active' && identity.isActive(m.account_id));
         if (losesOwner && !another) stop(409, 'the last usable owner cannot be removed');
         if (body.status === 'revoked') identity.disable(item.account_id);
+      }
+      if (type === 'retestrequest') {
+        if (item.state !== 'pending') stop(409, 'the request is already decided');
+        Object.assign(body, { decided_by: identity.emailOf(principal.accountId), decided_at: now() });
       }
       if (type === 'supportrequest') {
         const staff = principal.realm === 'staff';
@@ -951,7 +1008,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   async function handle(request) {
     let status = 500;
     try {
-      const result = monitoringDigest && request.method === 'GET' && MONITORING_PATHS.has(request.path) ? await monitoringRoute(request) : await handleWithStore(request);
+      const result = monitoringDigest && request.method === 'GET' && MONITORING_PATHS.has(request.path) ? await monitoringRoute(request)
+        : request.method === 'POST' && request.path === '/v1/monitor/deliveries' ? await deliveryWithStore(request) : await handleWithStore(request);
       status = result[0];
       return result;
     } catch (error) {
@@ -1062,6 +1120,17 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     return { rows: stored.rows.length, replayed: withdrawn?.length ?? null, quarantined: !continues, ...report };
   }
   const organizationOf = path => /^\/v1\/organizations\/(org_[0-9a-f]{16})(\/|$)/.exec(path)?.[1];
+  async function deliveryWithStore(request) {
+    if (recordStore && !storeReady) throw new HttpError(503, 'the record store has not been loaded');
+    tick();
+    const result = receiveDelivery(request);
+    // An acknowledgment that says accepted is sent only once the record is stored.
+    if (recordStore && result[0] === 200 && result[1].status === 'accepted') {
+      try { await settle(); } catch { throw new HttpError(503, 'the record store could not be written'); }
+    }
+    return result;
+  }
+
   async function handleWithStore(request) {
     if (!recordStore) return handleRequest(request);
     let result;
@@ -1150,6 +1219,66 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       }
     }
     return { items: out };
+  }
+
+  /* ---- Scan's monitor event delivery ----------------------------------------------------------- */
+  // Authenticated by the shared secret, not by a session. Nothing is read from the body until its signature is good. The state a
+  // receiver keeps (the last sequence and the digest of each delivery id) is read from the stored events, so a restart keeps it.
+  const badSignatures = new Map();
+  function receiveDelivery({ raw, signature, delivery, source = 'local' }) {
+    if (!monitorSecret) return [503, ack('rejected', 0, 'this receiver is not configured')];
+    const t = now();
+    const recent = badSignatures.get(source);
+    if (recent && recent.until > t && recent.count >= 20) return [429, ack('rejected', 0, 'too many refused deliveries from this source')];
+    if (!Buffer.isBuffer(raw) || !signatureValid(monitorSecret, raw, signature)) {
+      const entry = recent && recent.until > t ? recent : { count: 0, until: t + 300_000 };
+      entry.count += 1;
+      badSignatures.set(source, entry);
+      if (badSignatures.size > 1000) badSignatures.delete(badSignatures.keys().next().value);
+      record('system', { realm: 'system', action: 'create', type: 'monitordelivery', outcome: 'denied' });
+      return [401, ack('rejected', 0, 'signature missing or invalid')];
+    }
+    let envelope;
+    try { envelope = JSON.parse(raw.toString('utf8')); } catch { return [400, ack('rejected', 0, 'not a monitor event envelope')]; }
+    const keys = ['authentication', 'content_sha256', 'delivery_id', 'event', 'explanation', 'retest_requires_human_approval', 'schema'];
+    if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope) || Object.keys(envelope).sort().join() !== keys.join()) return [400, ack('rejected', 0, 'not a monitor event envelope')];
+    if (envelope.schema !== EVENT_SCHEMA) return [400, ack('rejected', 0, 'unsupported schema')];
+    if (!valid(schema.$defs.monitorevent_create.properties.event, envelope.event) || typeof envelope.explanation !== 'string' || envelope.explanation.length > 2000
+      || envelope.retest_requires_human_approval !== true || !envelope.authentication || typeof envelope.authentication !== 'object') return [400, ack('rejected', 0, 'not a monitor event envelope')];
+    const event = envelope.event;
+    if (envelope.delivery_id !== deliveryId(event) || envelope.content_sha256 !== contentSha256(event) || (delivery !== undefined && delivery !== envelope.delivery_id)) {
+      return [400, ack('rejected', 0, 'envelope does not match its event')];
+    }
+    let found;
+    for (const bucket of organizations.values()) {
+      const registered = [...bucket.monitorsubscription.values()].find(m => m.subscription === event.subscription);
+      if (registered) found = { bucket, registered };
+    }
+    if (!found) return [404, ack('rejected', 0, 'no such subscription is registered')];
+    const { bucket, registered } = found;
+    const mine = [...bucket.monitorevent.values()].filter(e => e.engagement_id === registered.engagement_id && e.event.subscription === event.subscription);
+    const last = Math.max(0, ...mine.map(e => e.event.sequence));
+    const known = mine.find(e => e.event.sequence === event.sequence);
+    if (known) {
+      return (known.content_sha256 ?? contentSha256(known.event)) === envelope.content_sha256 ? [200, ack('duplicate', last)]
+        : [409, ack('conflict', last, 'same delivery id with different content')];
+    }
+    if (event.sequence <= last) return [409, ack('conflict', last, 'sequence already passed under another id')];
+    if (last !== 0 && event.sequence !== last + 1) return [202, ack('gap', last, 'events are missing before this one')];
+    const engagement = bucket.engagement.get(registered.engagement_id);
+    if (!engagement || engagement.status === 'closed') return [409, ack('conflict', last, 'the engagement is closed')];
+    const made = { id: newId('mev'), organization_id: bucket.record.id, created_at: now(), engagement_id: registered.engagement_id, imported_by: `delivery:${event.subscription}`, event,
+      delivery_id: envelope.delivery_id, content_sha256: envelope.content_sha256, explanation: envelope.explanation, authentication: envelope.authentication };
+    bucket.monitorevent.set(made.id, made);
+    record(bucket.record.id, { realm: 'system', action: 'create', type: 'monitorevent', id: made.id, engagementId: registered.engagement_id, outcome: 'allowed' });
+    // An event that leaves the saved report stale or unknown asks a person whether to retest; nothing here runs one.
+    if (event.report_freshness !== 'current') {
+      const request = { id: newId('rtq'), organization_id: bucket.record.id, created_at: now(), engagement_id: registered.engagement_id, schema: RETEST_SCHEMA, request_id: envelope.delivery_id,
+        subscription: event.subscription, monitor_event_id: made.id, state: 'pending', decided_by: null, decided_at: null };
+      bucket.retestrequest.set(request.id, request);
+      record(bucket.record.id, { realm: 'system', action: 'create', type: 'retestrequest', id: request.id, engagementId: registered.engagement_id, outcome: 'allowed' });
+    }
+    return [200, ack('accepted', event.sequence)];
   }
 
   /* ---- Routing ------------------------------------------------------- */
@@ -1407,12 +1536,17 @@ export function createHttpServer(service, { tls, trustedProxies = [] } = {}) {
         return response.end(page);
       }
       let body;
-      if (request.method === 'PUT' && path.endsWith('/content')) {
+      if (request.method === 'POST' && path === '/v1/monitor/deliveries') {
+        // Scan's delivery is authenticated by its signature over the exact bytes, so the body is kept as bytes.
+        const raw = await readBody(request, MAX_BODY, /^application\/json\s*(;|$)/i);
+        [status, payload] = await service.handle({ method: 'POST', path, raw: raw ?? Buffer.alloc(0), signature: request.headers['x-tokenscope-signature'], delivery: request.headers['x-tokenscope-delivery'],
+          source: clientSource(request.socket.remoteAddress, request.headers['x-forwarded-for'], trustedProxies) });
+      } else if (request.method === 'PUT' && path.endsWith('/content')) {
         // Nothing large is read for a caller with no session.
         if (!service.identity.authenticate(token)) stop(401, 'authentication required');
         body = await readBody(request, MAX_ARTIFACT_BYTES, /^application\/octet-stream$/i);
       } else body = await readJson(request);
-      [status, payload] = await service.handle({ method: request.method, path, token, body, source: clientSource(request.socket.remoteAddress, request.headers['x-forwarded-for'], trustedProxies) });
+      if (status === undefined) [status, payload] = await service.handle({ method: request.method, path, token, body, source: clientSource(request.socket.remoteAddress, request.headers['x-forwarded-for'], trustedProxies) });
     } catch (error) {
       status = error instanceof AuthError ? 401 : error instanceof HttpError ? error.status : 500;
       payload = { error: status === 500 ? 'internal error' : error.message };
@@ -1495,6 +1629,16 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       process.exit(1);
     }
   }
+  // Scan's monitor event delivery is received only when a shared secret is configured: an owner-only file, kept apart from the data, of at least 32 bytes.
+  let monitorSecret;
+  if (env.CUSTOMER_API_MONITOR_SECRET_FILE) {
+    try {
+      monitorSecret = secretFrom(secretFile(env.CUSTOMER_API_MONITOR_SECRET_FILE, { apart, what: 'the monitor delivery secret file' }));
+    } catch (error) {
+      console.error(`Not started. ${error.message}.`);
+      process.exit(1);
+    }
+  }
   // Development and staging only (refused under the production profile): invitations go to an owner-only file.
   let deliver;
   if (env.CUSTOMER_API_OUTBOX_FILE) {
@@ -1506,7 +1650,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     }
   }
   const options = {
-    dataDir, oidc, keyService, recordStore, deliver, probes,
+    dataDir, oidc, keyService, recordStore, deliver, probes, monitorSecret,
     audit: { ...(provided ? provided.audit : auditKeysFromEnvironment(env)),
       anchorFile: env.CUSTOMER_API_AUDIT_ANCHOR, maxEvents: period('CUSTOMER_API_AUDIT_MAX_EVENTS') },
     retention: { closedEngagementMs: period('CUSTOMER_API_CLOSED_ENGAGEMENT_MS'), artifactMs: period('CUSTOMER_API_ARTIFACT_MS') },

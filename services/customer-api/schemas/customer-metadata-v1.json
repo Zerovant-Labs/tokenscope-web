@@ -2650,8 +2650,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "engagement_id",
-        "document"
+        "engagement_id"
       ],
       "properties": {
         "engagement_id": {
@@ -2865,6 +2864,325 @@
             "rendered": {
               "type": "string",
               "maxLength": 30000
+            },
+            "authentication": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "state"
+              ],
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "unauthenticated"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              }
+            }
+          }
+        },
+        "signed_document": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schema",
+            "payload",
+            "provenance",
+            "signature"
+          ],
+          "properties": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tokenscope-scan.signed-report.v1"
+              ]
+            },
+            "payload": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "schema",
+                "report"
+              ],
+              "properties": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "tokenscope-scan.pilot-report.v1"
+                  ]
+                },
+                "report": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "profile",
+                    "scope",
+                    "scan_matches_scope",
+                    "scan_report_sha256",
+                    "observed_program_sha256",
+                    "items",
+                    "findings",
+                    "retest"
+                  ],
+                  "properties": {
+                    "profile": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "scope": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "program_id",
+                        "program_sha256",
+                        "token_extensions",
+                        "properties",
+                        "prior_program_sha256"
+                      ],
+                      "properties": {
+                        "program_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "program_sha256": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "token_extensions": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          }
+                        },
+                        "properties": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          }
+                        },
+                        "prior_program_sha256": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      }
+                    },
+                    "scan_matches_scope": {
+                      "type": "boolean"
+                    },
+                    "scan_report_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "observed_program_sha256": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "items": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "name",
+                          "disposition",
+                          "case",
+                          "detail"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "program",
+                              "extension",
+                              "property"
+                            ]
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "disposition": {
+                            "type": "string",
+                            "enum": [
+                              "assessed",
+                              "inconclusive",
+                              "unassessed"
+                            ]
+                          },
+                          "case": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "detail": {
+                            "type": "string",
+                            "minLength": 0,
+                            "maxLength": 2000
+                          }
+                        }
+                      }
+                    },
+                    "findings": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "rule_id",
+                          "severity",
+                          "instruction",
+                          "title",
+                          "message",
+                          "evidence"
+                        ],
+                        "properties": {
+                          "rule_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "severity": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 32
+                          },
+                          "instruction": {
+                            "type": "string",
+                            "minLength": 0,
+                            "maxLength": 200
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 300
+                          },
+                          "message": {
+                            "type": "string",
+                            "minLength": 0,
+                            "maxLength": 2000
+                          },
+                          "evidence": {
+                            "type": "string",
+                            "minLength": 0,
+                            "maxLength": 300
+                          }
+                        }
+                      }
+                    },
+                    "retest": {
+                      "type": "string",
+                      "enum": [
+                        "no_prior_assessment",
+                        "digest_unchanged",
+                        "digest_changed",
+                        "unknown"
+                      ]
+                    }
+                  }
+                },
+                "rendered": {
+                  "type": "string",
+                  "maxLength": 30000
+                },
+                "authentication": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "unauthenticated"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  }
+                }
+              }
+            },
+            "provenance": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "producer",
+                "producer_version",
+                "payload_schema",
+                "payload_sha256",
+                "algorithm",
+                "key_id",
+                "signed_at"
+              ],
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "producer": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "producer_version": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "payload_schema": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "payload_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "algorithm": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "key_id": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "signed_at": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "signature": {
+              "type": "string",
+              "maxLength": 200
             }
           }
         }
@@ -2958,6 +3276,118 @@
         }
       },
       "required": []
+    },
+    "signerset_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "document"
+      ],
+      "properties": {
+        "document": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schema",
+            "synthetic",
+            "keys"
+          ],
+          "properties": {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tokenscope-scan.signers.v1"
+              ]
+            },
+            "synthetic": {
+              "type": "boolean"
+            },
+            "keys": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key_id",
+                  "signer",
+                  "public_key",
+                  "not_before",
+                  "not_after",
+                  "revoked_at"
+                ],
+                "properties": {
+                  "key_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$"
+                  },
+                  "signer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "public_key": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "not_before": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "not_after": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "revoked_at": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "monitorsubscription_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engagement_id",
+        "subscription"
+      ],
+      "properties": {
+        "engagement_id": {
+          "type": "string",
+          "pattern": "^eng_[0-9a-f]{16}$"
+        },
+        "subscription": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+        }
+      }
+    },
+    "retestrequest_update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "approved_not_run",
+            "declined"
+          ]
+        }
+      }
     }
   }
 }

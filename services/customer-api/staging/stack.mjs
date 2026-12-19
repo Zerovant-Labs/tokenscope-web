@@ -280,7 +280,7 @@ export function apiEnvironment({ links = existsSync(join(L.config, 'links.json')
     CUSTOMER_API_BACKUP_SINK: L.backups, CUSTOMER_API_BACKUP_MS: '3600000',
     CUSTOMER_API_POSTGRES_HOST: '127.0.0.1', CUSTOMER_API_POSTGRES_PORT: String(PORTS.postgres), CUSTOMER_API_POSTGRES_DATABASE: 'tokenscope', CUSTOMER_API_POSTGRES_USER: 'tokenscope',
     CUSTOMER_API_POSTGRES_PASSWORD_FILE: join(L.config, 'pg-api.password'), CUSTOMER_API_POSTGRES_CA_FILE: join(L.config, 'pg-ca.pem'), CUSTOMER_API_POSTGRES_SERVERNAME: 'localhost',
-    CUSTOMER_API_OUTBOX_FILE: join(L.config, 'outbox.jsonl'), CUSTOMER_API_METRICS_TOKEN_FILE: join(L.config, 'metrics.token'), CUSTOMER_API_BOOTSTRAP_STAFF: join(L.config, 'bootstrap.json'),
+    CUSTOMER_API_MONITOR_SECRET_FILE: join(L.config, 'monitor.secret'), CUSTOMER_API_OUTBOX_FILE: join(L.config, 'outbox.jsonl'), CUSTOMER_API_METRICS_TOKEN_FILE: join(L.config, 'metrics.token'), CUSTOMER_API_BOOTSTRAP_STAFF: join(L.config, 'bootstrap.json'),
   };
   if (existsSync(join(L.config, 'oidc.json'))) env.CUSTOMER_API_OIDC_CONFIG = join(L.config, 'oidc.json');
   if (links) env.CUSTOMER_API_OIDC_LINKS = join(L.config, 'links.json');
@@ -289,6 +289,7 @@ export function apiEnvironment({ links = existsSync(join(L.config, 'links.json')
 
 function writeApiFiles() {
   if (!existsSync(join(L.config, 'metrics.token'))) secret('metrics.token', hex(16));
+  if (!existsSync(join(L.config, 'monitor.secret'))) secret('monitor.secret', hex(32));
   if (!existsSync(join(L.config, 'bootstrap.json'))) secret('bootstrap.json', JSON.stringify({ staff: [{ email: 'admin@staff.synthetic.test' }] }));
   if (existsSync(join(L.home, 'config', 'people.json')) && !existsSync(join(L.config, 'oidc.json'))) {
     secret('oidc.json', JSON.stringify({ issuers: { [`${kcUrl}/realms/${REALM}`]: { audience: 'tokenscope-customer', discover: true, development: true, realms: ['customer', 'staff'], mfaAcr: ['2'] } } }));
