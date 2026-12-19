@@ -1553,14 +1553,17 @@ export function createHttpServer(service, { tls, trustedProxies = [] } = {}) {
       payload = { error: status === 500 ? 'internal error' : error.message };
     }
     if (payload instanceof PlainText) {
-      response.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
+      response.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
+        'Content-Length': Buffer.byteLength(payload.text) });
       return response.end(payload.text);
     }
     const bytes = Buffer.isBuffer(payload);
+    // A length, not chunked encoding: a simple client (Scan's sender) reads everything after the headers as the body.
+    const out = bytes ? payload : payload && Buffer.from(JSON.stringify(payload));
     response.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
       ...(payload && { 'Content-Type': bytes ? 'application/octet-stream' : 'application/json; charset=utf-8' }),
-      ...(bytes && { 'Content-Disposition': 'attachment' }) });
-    response.end(bytes ? payload : payload && JSON.stringify(payload));
+      ...(bytes && { 'Content-Disposition': 'attachment' }), 'Content-Length': out ? out.length : 0 });
+    response.end(out);
   }).on('close', () => clearInterval(timer));
 }
 
