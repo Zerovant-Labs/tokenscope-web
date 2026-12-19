@@ -98,7 +98,7 @@ test('a list can be narrowed, searched and ordered on the server, and monitor ev
   for (const bad of ['engagement_id=x', 'order=sideways', 'acknowledged=maybe', 'q=' + 'x'.repeat(101), 'unknown=1', 'summary=2', 'expand=everything']) {
     assert.equal((await w.call('GET', `${t.base}/monitorevents?${bad}`, t.owner.token))[0], 400, bad);
   }
-  assert.equal((await w.call('GET', `${t.base}/evidence?kind=x`, t.owner.token))[0], 400, 'kind is for monitor events only');
+  assert.equal((await w.call('GET', `${t.base}/revisions?kind=x`, t.owner.token))[0], 400, 'kind is for monitor events and evidence only');
   assert.equal((await w.call('GET', `${t.base}/monitorevents?summary=1`, undefined))[0], 401);
 });
 

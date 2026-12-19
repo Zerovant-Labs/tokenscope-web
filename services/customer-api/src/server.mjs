@@ -500,9 +500,12 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
    * address and acknowledged narrowed them). The audit trail takes view=all|changes|refused and order=desc. An unknown name is a 400.
    */
   const REFINEMENTS = ['limit', 'after', 'engagement_id', 'status', 'q', 'order'];
-  const EXTRA = { monitorevent: ['kind', 'address', 'acknowledged', 'expand', 'summary'] };
+  const EXTRA = { monitorevent: ['kind', 'address', 'acknowledged', 'expand', 'summary'], evidence: ['expand', 'summary', 'reviewed'], review: ['expand', 'summary', 'retest_status', 'latest'] };
+  // Exact-match filters on a record's own fields, for the kinds of record that have them.
+  const MATCHES = { consent: ['purpose'], evidence: ['kind', 'revision_id'], review: ['disposition', 'evidence_id', 'pilot_report_id', 'finding_key', 'severity'],
+    remediation: ['review_id', 'assignee_id'], retest: ['remediation_id', 'decision'], monitorsubscription: ['subscription'], pilotreport: ['revision_id'] };
   function refine(principal, bucket, type, items, query = {}) {
-    const allowed = [...REFINEMENTS, ...(EXTRA[type] ?? [])];
+    const allowed = [...REFINEMENTS, ...(EXTRA[type] ?? []), ...(MATCHES[type] ?? [])];
     for (const name of Object.keys(query)) if (!allowed.includes(name)) stop(400, 'invalid request');
     const bad = () => stop(400, 'invalid request');
     if (query.engagement_id !== undefined) {
@@ -516,15 +519,24 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     const extra = {};
     const acks = type === 'monitorevent' && (query.acknowledged !== undefined || query.expand !== undefined || query.summary !== undefined)
       ? new Map([...bucket.acknowledgment.values()].map(a => [a.monitor_event_id, a])) : null;
-    if (query.expand !== undefined && (type !== 'monitorevent' || query.expand !== 'acknowledgment')) bad();
-    if (query.expand) authorize(principal, bucket, 'acknowledgment', 'read', undefined, 'list');
-    if (query.summary !== undefined) {
+    if (type === 'monitorevent' && query.expand !== undefined && query.expand !== 'acknowledgment') bad();
+    if (type === 'monitorevent' && query.expand) authorize(principal, bucket, 'acknowledgment', 'read', undefined, 'list');
+    if (type === 'monitorevent' && query.summary !== undefined) {
       if (query.summary !== '1') bad();
       extra.summary = monitorSummary(items, acks);
     }
-    if (query.kind !== undefined) items = items.filter(item => item.event.kind === query.kind);
-    if (query.address !== undefined) items = items.filter(item => item.event.address === query.address);
-    if (query.acknowledged !== undefined) {
+    for (const name of MATCHES[type] ?? []) {
+      if (query[name] === undefined) continue;
+      if (!/^[A-Za-z0-9_.:|-]{1,128}$/.test(query[name])) bad();
+      items = items.filter(item => item[name] === query[name]);
+    }
+    if (type === 'evidence' || type === 'review') {
+      const found = findings(principal, bucket, type, items, query, extra);
+      items = found.items;
+    }
+    if (type === 'monitorevent' && query.kind !== undefined) items = items.filter(item => item.event.kind === query.kind);
+    if (type === 'monitorevent' && query.address !== undefined) items = items.filter(item => item.event.address === query.address);
+    if (type === 'monitorevent' && query.acknowledged !== undefined) {
       if (!['true', 'false'].includes(query.acknowledged)) bad();
       items = items.filter(item => acks.has(item.id) === (query.acknowledged === 'true'));
     }
@@ -539,8 +551,73 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
         items = items.map((item, index) => [item, index]).sort(([a, i], [b, j]) => (b.created_at - a.created_at) || ((b.event?.sequence ?? 0) - (a.event?.sequence ?? 0)) || (j - i)).map(([item]) => item);
       }
     }
-    if (query.expand) items = items.map(item => ({ ...item, acknowledgment: acks.get(item.id) ? present(bucket, 'acknowledgment', acks.get(item.id)) : null }));
+    if (type === 'monitorevent' && query.expand) items = items.map(item => ({ ...item, acknowledgment: acks.get(item.id) ? present(bucket, 'acknowledgment', acks.get(item.id)) : null }));
     return { items, extra };
+  }
+  // Where a fix stands, as a key. Only a recorded retest says that one passed. (The workspace words each key.)
+  const standing = (fix, latest) => !fix ? 'no_remediation' : fix.status === 'fix_submitted' ? 'fix_submitted'
+    : fix.status === 'closed' ? (latest?.decision === 'passed' ? 'retest_passed' : 'closed_not_retested')
+      : fix.status === 'open' ? (latest?.decision === 'failed' ? 'retest_failed' : 'open') : 'unknown';
+  const RETEST_STATUSES = ['no_remediation', 'fix_submitted', 'retest_passed', 'closed_not_retested', 'retest_failed', 'open', 'unknown'];
+  const MAX_RETESTS_SHOWN = 50;
+  // What the screens used to work out from the whole of the evidence, review, remediation and retest lists: each review's latest fix and
+  // that fix's retests and where it stands, each evidence's latest review, and counts over the engagement. Worked out here, in this organization's
+  // own records and over what this caller may list, so a page never has a wrong or partial state. `items` here are the ones before q/order/paging.
+  function findings(principal, bucket, type, items, query, extra) {
+    const newestOf = (list, match) => list.reduce((best, item) => match(item) && (!best || item.created_at > best.created_at) ? item : best, null);
+    if (query.expand !== undefined && query.expand !== 'review' && query.expand !== 'finding') stop(400, 'invalid request');
+    if (query.expand !== undefined && query.expand !== (type === 'evidence' ? 'review' : 'finding')) stop(400, 'invalid request');
+    if (query.reviewed !== undefined && (type !== 'evidence' || !['true', 'false'].includes(query.reviewed))) stop(400, 'invalid request');
+    if (query.retest_status !== undefined && !RETEST_STATUSES.includes(query.retest_status)) stop(400, 'invalid request');
+    if (query.latest !== undefined && (type !== 'review' || query.latest !== 'finding')) stop(400, 'invalid request');
+    if (query.summary !== undefined && query.summary !== '1') stop(400, 'invalid request');
+    const want = query.expand !== undefined || query.summary !== undefined || query.reviewed !== undefined || query.retest_status !== undefined;
+    if (!want && query.latest === undefined) return { items };
+    for (const t of type === 'evidence' ? ['review'] : ['evidence', 'remediation', 'retest']) authorize(principal, bucket, t, 'read', undefined, 'list');
+    const scoped = query.engagement_id;
+    const reviews = [...bucket.review.values()].filter(r => !scoped || r.engagement_id === scoped).map(r => present(bucket, 'review', r));
+    const latestReview = new Map();
+    for (const r of reviews) if (!latestReview.has(r.evidence_id) || r.created_at > latestReview.get(r.evidence_id).created_at) latestReview.set(r.evidence_id, r);
+    if (type === 'evidence') {
+      if (query.summary) extra.summary = { evidence: items.length, reviewed: items.filter(e => latestReview.has(e.id)).length, unreviewed: items.filter(e => !latestReview.has(e.id)).length };
+      if (query.reviewed !== undefined) items = items.filter(e => latestReview.has(e.id) === (query.reviewed === 'true'));
+      if (query.expand) items = items.map(e => ({ ...e, review: latestReview.has(e.id) ? { id: latestReview.get(e.id).id, created_at: latestReview.get(e.id).created_at, disposition: latestReview.get(e.id).disposition } : null }));
+      return { items };
+    }
+    if (query.latest) {
+      const seen = new Map();
+      for (const r of items) {
+        const key = r.finding_key ? `${r.pilot_report_id}|${r.finding_key}` : r.id;
+        if (!seen.has(key) || r.created_at > seen.get(key).created_at) seen.set(key, r);
+      }
+      items = items.filter(r => seen.get(r.finding_key ? `${r.pilot_report_id}|${r.finding_key}` : r.id) === r);
+    }
+    const remediations = [...bucket.remediation.values()].filter(r => !scoped || r.engagement_id === scoped);
+    const retestsBy = new Map();
+    for (const t of bucket.retest.values()) retestsBy.set(t.remediation_id, [...(retestsBy.get(t.remediation_id) ?? []), t]);
+    const fixBy = new Map();
+    for (const f of remediations) if (!fixBy.has(f.review_id) || f.created_at > fixBy.get(f.review_id).created_at) fixBy.set(f.review_id, f);
+    const evidenceBy = new Map([...bucket.evidence.values()].filter(e => !scoped || e.engagement_id === scoped).map(e => [e.id, e]));
+    const label = id => evidenceBy.has(id) ? `${evidenceBy.get(id).kind} ${evidenceBy.get(id).artifact_sha256.slice(0, 12)}` : 'None';
+    const stateOf = r => { const fix = fixBy.get(r.id); return standing(fix, fix && retestsBy.get(fix.id)?.at(-1)); };
+    if (query.summary) {
+      const byStatus = Object.fromEntries(RETEST_STATUSES.map(k => [k, 0]));
+      const byDisposition = {};
+      for (const r of items) { byStatus[stateOf(r)] += 1; byDisposition[r.disposition] = (byDisposition[r.disposition] ?? 0) + 1; }
+      extra.summary = { reviews: items.length, by_retest_status: byStatus, by_disposition: byDisposition,
+        closed: byStatus.retest_passed + byStatus.closed_not_retested, open: items.length - byStatus.retest_passed - byStatus.closed_not_retested };
+    }
+    if (query.retest_status !== undefined) items = items.filter(r => stateOf(r) === query.retest_status);
+    if (query.expand) {
+      items = items.map(r => {
+        const fix = fixBy.get(r.id) ?? null;
+        const retests = fix ? (retestsBy.get(fix.id) ?? []) : [];
+        const ids = new Set([r.evidence_id, fix?.evidence_id, ...(fix?.history ?? []).map(h => h.evidence_id), ...retests.map(t => t.evidence_id)].filter(Boolean));
+        return { ...r, evidence_sha256: evidenceBy.get(r.evidence_id)?.artifact_sha256 ?? null, retest_status: stateOf(r), fix: fix && present(bucket, 'remediation', fix),
+          retests: retests.slice(-MAX_RETESTS_SHOWN).map(t => present(bucket, 'retest', t)), retest_count: retests.length, evidence_labels: Object.fromEntries([...ids].map(id => [id, label(id)])) };
+      });
+    }
+    return { items };
   }
   // Scan's events of one engagement: one Scan state file, so sequence numbers form one series from 1.
   function monitorSummary(events, acks) {
