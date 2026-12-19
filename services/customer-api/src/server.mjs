@@ -1069,6 +1069,39 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     return { linked: entries.length };
   }
 
+  // No score, total or percentage: what is waiting, and what was decided. Access is the same test as every other read:
+  // assigned, engagement open, review consent in force. A withdrawn consent or a closed engagement takes its decisions out of view too.
+  function assignments(principal) {
+    const at = now();
+    const out = [];
+    for (const bucket of organizations.values()) {
+      for (const engagement of bucket.engagement.values()) {
+        if (!reviewable(bucket, engagement.id, principal.accountId, at)) continue;
+        const mine = type => [...bucket[type].values()].filter(r => r.engagement_id === engagement.id);
+        const reports = mine('pilotreport');
+        const reviews = mine('review');
+        const fixes = mine('remediation');
+        const retests = mine('retest');
+        const reviewed = new Set(reviews.filter(r => r.pilot_report_id).map(r => `${r.pilot_report_id}/${r.finding_key}`));
+        const waiting = [
+          ...reports.flatMap(r => r.report.findings.filter(f => !reviewed.has(`${r.id}/${f.key}`))
+            .map(f => ({ kind: 'review', pilot_report_id: r.id, evidence_id: r.evidence_id, finding_key: f.key, rule_id: f.rule_id, title: f.title }))),
+          ...fixes.filter(f => f.status === 'fix_submitted' && f.evidence_id).map(f => ({ kind: 'retest', remediation_id: f.id, review_id: f.review_id, evidence_id: f.evidence_id })),
+        ];
+        const decisions = [
+          ...reviews.map(r => ({ kind: 'review', id: r.id, at: r.created_at, by: r.reviewer_id, reviewer_email: identity.emailOf(r.reviewer_id), disposition: r.disposition, why: r.note,
+            evidence_id: r.evidence_id, pilot_report_id: r.pilot_report_id ?? null, finding_key: r.finding_key ?? null })),
+          ...retests.map(r => ({ kind: 'retest', id: r.id, at: r.created_at, by: r.reviewer_id, reviewer_email: identity.emailOf(r.reviewer_id), decision: r.decision, why: r.rationale,
+            remediation_id: r.remediation_id, evidence_id: r.evidence_id })),
+        ].sort((a, b) => b.at - a.at);
+        out.push({ organization_id: bucket.record.id, organization_name: bucket.record.name, engagement: { id: engagement.id, title: engagement.title, status: engagement.status },
+          pilot_reports: reports.length, waiting, decisions });
+        audit(bucket, principal, 'list', 'engagement', null, 'allowed', engagement.id);
+      }
+    }
+    return { items: out };
+  }
+
   /* ---- Routing ------------------------------------------------------- */
   const PUBLIC = {
     '/v1/sessions': ['session_create', async (b, source) => {
@@ -1126,6 +1159,24 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       return [204];
     }
     if (method === 'POST' && path === '/v1/organizations') return [201, createOrganization(principal, checked('organization_create'))];
+    // The reviewer's own work: engagements they are assigned to with the customer's review consent in force, what waits for a decision,
+    // and the decisions they have recorded (who, when, why). Reading it is recorded in each organization it touches.
+    if (method === 'GET' && path === '/v1/staff/assignments') {
+      if (principal.realm !== 'staff' || principal.staffRole !== 'staff_reviewer') stop(403, 'not permitted');
+      if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
+      return [200, assignments(principal)];
+    }
+    // A staff administrator invites a staff reviewer (never another administrator). The invitation is delivered out of band, as every
+    // invitation is; the reviewer enrolls with a password and a second factor, and reaches an engagement only once assigned to it.
+    if (method === 'POST' && path === '/v1/staff/accounts') {
+      if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
+      if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
+      const input = checked('staff_account_create');
+      const accountId = identity.invite({ email: input.email, staffRole: input.role });
+      if (!accountId) stop(409, 'already a staff account');
+      record('system', { principal, action: 'create', type: 'staffaccount', id: accountId, outcome: 'allowed' });
+      return [201, { account_id: accountId, email: input.email, role: input.role, status: 'invited' }];
+    }
     // Events outside any organization, and what has been deleted: staff administrators only.
     const retained = /^\/v1\/deletions\/(del_[0-9a-f]{16})\/audit$/.exec(path);
     if (method === 'GET' && (path === '/v1/audit' || path === '/v1/deletions' || retained)) {
@@ -1245,7 +1296,7 @@ async function readJson(request) {
 const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', ['main.mjs', 'text/javascript']],
   ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']], ['/app/remediation.mjs', ['remediation.mjs', 'text/javascript']],
   ['/app/monitoring.mjs', ['monitoring.mjs', 'text/javascript']], ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']],
-  ['/app/kit.mjs', ['kit.mjs', 'text/javascript']], ['/app/intake.mjs', ['intake.mjs', 'text/javascript']], ['/app/pilot.mjs', ['pilot.mjs', 'text/javascript']]]);
+  ['/app/kit.mjs', ['kit.mjs', 'text/javascript']], ['/app/intake.mjs', ['intake.mjs', 'text/javascript']], ['/app/pilot.mjs', ['pilot.mjs', 'text/javascript']], ['/app/reviewer.mjs', ['reviewer.mjs', 'text/javascript']]]);
 const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 

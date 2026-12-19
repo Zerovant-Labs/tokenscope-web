@@ -2869,6 +2869,27 @@
           }
         }
       }
+    },
+    "staff_account_create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "email",
+        "role"
+      ],
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "pattern": "^[a-z0-9._+-]{1,64}@([a-z0-9-]+\\.)*(test|example|invalid)$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "staff_reviewer"
+          ]
+        }
+      }
     }
   }
 }

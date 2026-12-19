@@ -72,9 +72,19 @@ Federated sign-in never creates an account or widens a role. A Keycloak subject 
 ## Pilot review states
 
 The pilot-report review path (load a Scan pilot report, review its findings, remediate, load a second report for a changed program digest, retest) is described in `contract.md`
-(WEB22) and scripted in `pilot/walkthrough.mjs` over loopback HTTP with in-process synthetic accounts: `node pilot/walkthrough.mjs`. The staging stack seeds an owner and a staff
-administrator only, and has no staff reviewer (bootstrap invites `staff_admin` only, by design), so the review and retest steps are run by the walkthrough or the tests, not on the stack.
-An owner on the stack can load a report whose program is the engagement's target and whose digest is a registered revision.
+(WEB22) and scripted two ways, both through the same function (`pilot/flow.mjs`): in-process over loopback HTTP, `node pilot/walkthrough.mjs [--json]`, and on the RUNNING stack:
+
+```
+node staging/bringup.mjs pilot [--first FILE --second FILE] [--json]
+```
+
+On the stack it (1) has the seeded staff administrator invite a staff reviewer (`POST /v1/staff/accounts`, staff administrators only, role `staff_reviewer` only; bootstrap is unchanged), enrolls the
+reviewer with a password and a TOTP, creates the matching Keycloak user (password and OTP) and links it (`link` is re-run, now with three links); (2) signs the reviewer in through Keycloak with
+the OTP step-up and the owner through Keycloak, and checks that a password-only Keycloak sign-in of the reviewer is refused; (3) runs the flow (engagement, import and review consent, two revisions,
+assignment by the staff administrator, report 1, the reviewer's decision, remediation, report 2, the refusal of report 1 as fix evidence, the retest decision); (4) checks isolation live (the reviewer
+lists only assigned engagements; revoking the review consent removes the engagement from the reviewer at once, a new consent restores it; the reviewer's page `GET /v1/staff/assignments` shows
+decisions with who and why); (5) restarts the API and reads every record again from PostgreSQL. Each run adds one new engagement; the reviewer and the Keycloak user are created once.
+The identifiers and digests of the last run (no credentials) are written to `<home>/pilot-result.json` (owner-only), the same fields as `walkthrough.mjs --json` plus `live_checks` and `after_restart`.
 
 Not provided: a browser sign-in button in the customer workspace (the workspace still uses the service's own password + TOTP sign-in; the federated flow above is the API), a production way to provision staff, an e-mail channel, TLS in front of any of it.
 

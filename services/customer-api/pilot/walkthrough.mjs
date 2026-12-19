@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { totpAt } from '../src/identity.mjs';
 import { createHttpServer, createService } from '../src/server.mjs';
+import { pilotFlow } from './flow.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
@@ -33,12 +34,9 @@ const step = (title) => say(`\n== ${title}`);
 
 async function http(method, path, token, body) {
   const response = await fetch(`${origin}${path}`, { method, headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
-  const payload = await response.json().catch(() => null);
-  log.push({ method, path: path.replace(/(org|eng|plt|evd|rvw|rem|rts|rev)_[0-9a-f]{16}/g, '$1_…'), status: response.status });
-  say(`   ${method} ${path.replace(/(org|eng|plt|evd|rvw|rem|rts|rev)_[0-9a-f]{16}/g, '$1_…')} -> ${response.status}${response.status >= 400 ? ` ${payload?.error}` : ''}`);
-  return [response.status, payload];
+  return [response.status, await response.json().catch(() => null)];
 }
-const ok = async (...a) => { const [s, p] = await http(...a); if (s >= 300) throw new Error(`unexpected ${s}: ${p?.error}`); return p; };
+const ok = async (...a) => { const [s, p] = await http(...a); say(`   ${a[0]} ${a[1].replace(/(org|eng)_[0-9a-f]{16}/g, '$1_…')} -> ${s}`); if (s >= 300) throw new Error(`unexpected ${s}: ${p?.error}`); return p; };
 const code = (secret, ahead) => totpAt(secret, Math.floor((Date.now() + offset) / 30_000) + ahead);
 async function person(email, organizationId) {
   const message = outbox.at(-1);
@@ -60,60 +58,9 @@ try {
   const owner = await person('owner@walkthrough.test', org);
   await ok('POST', `${base}/memberships`, owner.token, { email: 'member@walkthrough.test', role: 'member' });
   const member = await person('member@walkthrough.test', org);
-
-  step(`Intake: an engagement for program ${first.report.scope.program_id}, consent to import and to review, one revision per observed digest`);
-  const day = 86_400_000;
-  const now = Date.now() + offset;
-  const engagement = await ok('POST', `${base}/engagements`, owner.token, { title: 'Pilot walkthrough engagement', authorization_reference: 'synthetic-pilot-1',
-    target_program_id: first.report.scope.program_id, not_before: now - day, not_after: now + 30 * day });
-  await ok('PATCH', `${base}/engagements/${engagement.id}`, owner.token, { status: 'active' });
-  for (const purpose of ['import_evidence', 'staff_review']) await ok('POST', `${base}/consents`, owner.token, { engagement_id: engagement.id, purpose, expires_at: now + day });
-  for (const [i, doc] of [first, second].entries()) {
-    await ok('POST', `${base}/revisions`, member.token, { engagement_id: engagement.id, source_revision: String(i + 1).repeat(40), elf_sha256: doc.report.observed_program_sha256 });
-  }
-  await ok('PUT', `${base}/engagements/${engagement.id}/reviewers`, admin.token, { reviewer_ids: [reviewer.id] });
-
-  step('Load the first report (POST pilotreports, owner or member)');
-  const one = await ok('POST', `${base}/pilotreports`, member.token, { engagement_id: engagement.id, document: first });
-  const unassessed = one.report.items.filter(i => i.disposition === 'unassessed').map(i => `${i.kind} ${i.name}`);
-  say(`   relation: ${one.compare.relation}; observed digest ${one.report.observed_program_sha256.slice(0, 12)}…; evidence record ${one.evidence_id.slice(0, 8)}…`);
-  say(`   not assessed (never shown as passed): ${unassessed.join('; ') || 'none'}`);
-  say(`   findings: ${one.report.findings.map(f => `${f.title} [${f.key}]`).join('; ') || 'none'}`);
-
-  step('Review each finding (POST reviews, assigned staff reviewer, pilot_report_id + finding_key + the report\'s evidence_id)');
-  const reviews = [];
-  for (const f of one.report.findings) {
-    reviews.push(await ok('POST', `${base}/reviews`, reviewer.token, { engagement_id: engagement.id, evidence_id: one.evidence_id, pilot_report_id: one.id, finding_key: f.key,
-      disposition: 'confirmed_with_qualification', note: `Reviewed: ${f.title}`, severity: 'medium', severity_rationale: 'Synthetic: impact and limits stated by the reviewer; exploitability not established.' }));
-  }
-
-  step('Remediation (POST remediations, owner or member)');
-  const fixes = [];
-  for (const r of reviews) fixes.push(await ok('POST', `${base}/remediations`, member.token, { engagement_id: engagement.id, review_id: r.id, note: 'Customer-stated change (synthetic, not assessed here)' }));
-
-  step('Load the second report, for another program digest');
-  const two = await ok('POST', `${base}/pilotreports`, member.token, { engagement_id: engagement.id, document: second });
-  say(`   relation to the previous report: ${two.compare.relation}; Scan's own word: ${two.report.retest}; pinned prior digest matches: ${two.compare.prior_matches}`);
-  say(`   no longer listed (not the same as fixed): ${two.compare.findings.no_longer_reported.length}; still listed: ${two.compare.findings.still_reported.length}; new: ${two.compare.findings.new.length}`);
-  say(`   items still not assessed: ${two.report.items.filter(i => i.disposition === 'unassessed').map(i => i.name).join(', ') || 'none'}`);
-
-  step('Refusals that keep a retest honest');
-  for (const fix of fixes) {
-    await ok('PATCH', `${base}/remediations/${fix.id}`, member.token, { evidence_id: one.evidence_id, status: 'fix_submitted' });
-    const [status, payload] = await http('POST', `${base}/retests`, reviewer.token, { engagement_id: engagement.id, remediation_id: fix.id, decision: 'passed', rationale: 'x' });
-    say(`   the first report as fix evidence: ${status} ${payload?.error}`);
-    await ok('PATCH', `${base}/remediations/${fix.id}`, member.token, { evidence_id: two.evidence_id, status: 'fix_submitted' });
-  }
-
-  step('Retest decision (POST retests, assigned staff reviewer only), on the second report as the fix evidence');
-  const retests = [];
-  for (const fix of fixes) {
-    retests.push(await ok('POST', `${base}/retests`, reviewer.token, { engagement_id: engagement.id, remediation_id: fix.id, decision: 'passed',
-      rationale: 'Synthetic: the second report, for a different program digest, no longer lists the finding; limited to what that report assessed.' }));
-  }
-  const after = await Promise.all(fixes.map(f => ok('GET', `${base}/remediations/${f.id}`, owner.token)));
-  say(`\nResult: ${after.map(f => f.status).join(', ') || 'no findings'} (fix status after the retest decision); a retest never changes what was not assessed.`);
-  if (asJson) console.log(JSON.stringify({ requests: log, relation: two.compare, unassessed_first: unassessed, fixes: after.map(f => f.status), retests: retests.map(r => r.decision) }, null, 1));
+  const { summary, ids } = await pilotFlow({ http, say, log, now: () => Date.now() + offset, organizationId: org, reviewerId: reviewer.id, first, second,
+    tokens: { admin: admin.token, owner: owner.token, member: member.token, reviewer: reviewer.token } });
+  if (asJson) console.log(JSON.stringify({ ...summary, ...ids }, null, 1));
 } finally {
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
