@@ -47,7 +47,13 @@ export async function discoverIssuer(issuer, entry, { fetch = globalThis.fetch, 
   if (keysUrl.origin !== url.origin) bad('the key set is not served from the issuer’s origin');
   const load = async () => signingKeys(await getJson(keysUrl.href, { fetch, timeoutMs }));
   const { discover, ...rest } = entry;
-  return { entry: { ...rest, jwks: await load() }, refresh: load };
+  // What a browser sign-in needs, only when the operator listed redirect addresses for it, and only from the issuer's own origin: the
+  // service calls the token endpoint itself, so it must never be pointed anywhere else.
+  const sameOrigin = value => { try { return new URL(value).origin === url.origin ? value : undefined; } catch { return undefined; } };
+  const authorization = sameOrigin(document.authorization_endpoint);
+  const token = sameOrigin(document.token_endpoint);
+  const browser = entry.redirect_uris?.length && authorization && token ? { authorization_endpoint: authorization, token_endpoint: token, redirect_uris: entry.redirect_uris } : undefined;
+  return { entry: { ...rest, jwks: await load(), ...(browser && { browser }) }, refresh: load };
 }
 
 // Turns a configuration's issuers into what createService takes: static entries unchanged, "discover" ones read now,
