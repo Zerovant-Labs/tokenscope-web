@@ -449,6 +449,33 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
 
   const engagementOf = (type, item) => type === 'engagement' ? item.id : item.engagement_id;
 
+  // Every list route answers at most MAX_PAGE (500) records, in the order they were made, and says how many exist. `limit` asks for fewer;
+  // `after` is the cursor of the last record already read. `next_after` (present only when more remain) is what to send next, and `total`
+  // is how many records the caller can see. A call with neither parameter gets the first page, so a very large organization cannot make
+  // one request read, serialize and send everything. The cursor is the record's own id where every record has one, otherwise an offset.
+  const MAX_PAGE = 500;
+  const cursorKey = item => item?.id ?? item?.account_id;
+  function paged(items, query = {}) {
+    const limit = query.limit === undefined ? MAX_PAGE : Number(query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE) stop(400, 'invalid request');
+    const byKey = items.every(item => typeof cursorKey(item) === 'string');
+    let start = 0;
+    if (query.after !== undefined) {
+      if (byKey) {
+        const at = items.findIndex(item => cursorKey(item) === query.after);
+        if (at < 0) stop(400, 'invalid request');
+        start = at + 1;
+      } else {
+        const offset = /^o(\d{1,9})$/.exec(String(query.after))?.[1];
+        if (offset === undefined || Number(offset) > items.length) stop(400, 'invalid request');
+        start = Number(offset);
+      }
+    }
+    const page = items.slice(start, start + limit);
+    const more = start + limit < items.length;
+    return { items: page, total: items.length, ...(more && { next_after: byKey ? cursorKey(page.at(-1)) : `o${start + limit}` }) };
+  }
+
   function list(principal, bucket, type) {
     authorize(principal, bucket, type, 'read', undefined, 'list');
     if (type === 'grant') access.sweep(bucket);
@@ -460,6 +487,167 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (type === 'preference') items = items.filter(r => r.account_id === principal.accountId);
     audit(bucket, principal, 'list', type, null, 'allowed');
     return items.map(item => present(bucket, type, item));
+  }
+
+  /*
+   * What a list call may ask for beyond paging, so a screen can work from one page instead of the whole list. Every refinement only narrows or
+   * orders what this caller was already allowed to list: authorization and the reviewer's assignment filter come first.
+   *   engagement_id=eng_...  records of one engagement          status=...   records with that status
+   *   q=text                 case-insensitive text in the record (at most 100 characters)
+   *   order=desc             newest first (the default is the order records were made)
+   * monitor events also take kind=, address=, acknowledged=true|false, expand=acknowledgment (each event carries its acknowledgment or null)
+   * and summary=1 (highest sequence, gaps, per-program totals and unacknowledged counts by kind, over the engagement's events before q, kind,
+   * address and acknowledged narrowed them). The audit trail takes view=all|changes|refused and order=desc. An unknown name is a 400.
+   */
+  const REFINEMENTS = ['limit', 'after', 'engagement_id', 'status', 'q', 'order'];
+  const EXTRA = { monitorevent: ['kind', 'address', 'acknowledged', 'expand', 'summary'], evidence: ['expand', 'summary', 'reviewed'], review: ['expand', 'summary', 'retest_status', 'latest', 'pilot'], pilotreport: ['expand'] };
+  // Exact-match filters on a record's own fields, for the kinds of record that have them.
+  const MATCHES = { consent: ['purpose'], evidence: ['kind', 'revision_id'], review: ['disposition', 'evidence_id', 'pilot_report_id', 'finding_key', 'severity'],
+    remediation: ['review_id', 'assignee_id'], retest: ['remediation_id', 'decision'], monitorsubscription: ['subscription'], pilotreport: ['revision_id'], retestrequest: ['state'] };
+  function refine(principal, bucket, type, items, query = {}) {
+    const allowed = [...REFINEMENTS, ...(EXTRA[type] ?? []), ...(MATCHES[type] ?? [])];
+    for (const name of Object.keys(query)) if (!allowed.includes(name)) stop(400, 'invalid request');
+    const bad = () => stop(400, 'invalid request');
+    if (query.engagement_id !== undefined) {
+      if (!/^eng_[0-9a-f]{16}$/.test(query.engagement_id)) bad();
+      items = items.filter(item => item.engagement_id === query.engagement_id);
+    }
+    if (query.status !== undefined) {
+      if (!/^[a-z_]{1,32}$/.test(query.status)) bad();
+      items = items.filter(item => item.status === query.status);
+    }
+    const extra = {};
+    const acks = type === 'monitorevent' && (query.acknowledged !== undefined || query.expand !== undefined || query.summary !== undefined)
+      ? new Map([...bucket.acknowledgment.values()].map(a => [a.monitor_event_id, a])) : null;
+    if (type === 'monitorevent' && query.expand !== undefined && query.expand !== 'acknowledgment') bad();
+    if (type === 'monitorevent' && query.expand) authorize(principal, bucket, 'acknowledgment', 'read', undefined, 'list');
+    if (type === 'monitorevent' && query.summary !== undefined) {
+      if (query.summary !== '1') bad();
+      extra.summary = monitorSummary(items, acks);
+    }
+    for (const name of MATCHES[type] ?? []) {
+      if (query[name] === undefined) continue;
+      if (!/^[A-Za-z0-9_.:|-]{1,128}$/.test(query[name])) bad();
+      items = items.filter(item => item[name] === query[name]);
+    }
+    if (type === 'pilotreport' && query.expand !== undefined) {
+      if (query.expand !== 'revision') bad();
+      items = items.map(report => ({ ...report, revision_label: bucket.revision.get(report.revision_id)?.source_revision ?? null }));
+    }
+    if (type === 'evidence' || type === 'review') {
+      const found = findings(principal, bucket, type, items, query, extra);
+      items = found.items;
+    }
+    if (type === 'monitorevent' && query.kind !== undefined) items = items.filter(item => item.event.kind === query.kind);
+    if (type === 'monitorevent' && query.address !== undefined) items = items.filter(item => item.event.address === query.address);
+    if (type === 'monitorevent' && query.acknowledged !== undefined) {
+      if (!['true', 'false'].includes(query.acknowledged)) bad();
+      items = items.filter(item => acks.has(item.id) === (query.acknowledged === 'true'));
+    }
+    if (query.q !== undefined) {
+      if (typeof query.q !== 'string' || query.q.length > 100) bad();
+      const needle = query.q.toLowerCase();
+      items = items.filter(item => JSON.stringify(item).toLowerCase().includes(needle));
+    }
+    if (query.order !== undefined) {
+      if (query.order !== 'desc' && query.order !== 'asc') bad();
+      if (query.order === 'desc') {
+        items = items.map((item, index) => [item, index]).sort(([a, i], [b, j]) => (b.created_at - a.created_at) || ((b.event?.sequence ?? 0) - (a.event?.sequence ?? 0)) || (j - i)).map(([item]) => item);
+      }
+    }
+    if (type === 'monitorevent' && query.expand) items = items.map(item => ({ ...item, acknowledgment: acks.get(item.id) ? present(bucket, 'acknowledgment', acks.get(item.id)) : null }));
+    return { items, extra };
+  }
+  // Where a fix stands, as a key. Only a recorded retest says that one passed. (The workspace words each key.)
+  const standing = (fix, latest) => !fix ? 'no_remediation' : fix.status === 'fix_submitted' ? 'fix_submitted'
+    : fix.status === 'closed' ? (latest?.decision === 'passed' ? 'retest_passed' : 'closed_not_retested')
+      : fix.status === 'open' ? (latest?.decision === 'failed' ? 'retest_failed' : 'open') : 'unknown';
+  const RETEST_STATUSES = ['no_remediation', 'fix_submitted', 'retest_passed', 'closed_not_retested', 'retest_failed', 'open', 'unknown'];
+  const MAX_RETESTS_SHOWN = 50;
+  // What the screens used to work out from the whole of the evidence, review, remediation and retest lists: each review's latest fix and
+  // that fix's retests and where it stands, each evidence's latest review, and counts over the engagement. Worked out here, in this organization's
+  // own records and over what this caller may list, so a page never has a wrong or partial state. `items` here are the ones before q/order/paging.
+  function findings(principal, bucket, type, items, query, extra) {
+    const newestOf = (list, match) => list.reduce((best, item) => match(item) && (!best || item.created_at > best.created_at) ? item : best, null);
+    if (query.expand !== undefined && query.expand !== 'review' && query.expand !== 'finding') stop(400, 'invalid request');
+    if (query.expand !== undefined && query.expand !== (type === 'evidence' ? 'review' : 'finding')) stop(400, 'invalid request');
+    if (query.reviewed !== undefined && (type !== 'evidence' || !['true', 'false'].includes(query.reviewed))) stop(400, 'invalid request');
+    if (query.retest_status !== undefined && !RETEST_STATUSES.includes(query.retest_status)) stop(400, 'invalid request');
+    if (query.latest !== undefined && (type !== 'review' || query.latest !== 'finding')) stop(400, 'invalid request');
+    if (query.pilot !== undefined && query.pilot !== '1') stop(400, 'invalid request');
+    if (query.pilot) items = items.filter(r => r.finding_key);
+    if (query.summary !== undefined && query.summary !== '1') stop(400, 'invalid request');
+    const want = query.expand !== undefined || query.summary !== undefined || query.reviewed !== undefined || query.retest_status !== undefined;
+    if (!want && query.latest === undefined) return { items };
+    for (const t of type === 'evidence' ? ['review'] : ['evidence', 'remediation', 'retest']) authorize(principal, bucket, t, 'read', undefined, 'list');
+    const scoped = query.engagement_id;
+    const reviews = [...bucket.review.values()].filter(r => !scoped || r.engagement_id === scoped).map(r => present(bucket, 'review', r));
+    const latestReview = new Map();
+    for (const r of reviews) if (!latestReview.has(r.evidence_id) || r.created_at > latestReview.get(r.evidence_id).created_at) latestReview.set(r.evidence_id, r);
+    if (type === 'evidence') {
+      if (query.summary) extra.summary = { evidence: items.length, reviewed: items.filter(e => latestReview.has(e.id)).length, unreviewed: items.filter(e => !latestReview.has(e.id)).length };
+      if (query.reviewed !== undefined) items = items.filter(e => latestReview.has(e.id) === (query.reviewed === 'true'));
+      const revisionOf = id => bucket.revision.get(id)?.source_revision ?? null;
+      if (query.expand) items = items.map(e => ({ ...e, revision_label: revisionOf(e.revision_id), review: latestReview.has(e.id) ? { id: latestReview.get(e.id).id, created_at: latestReview.get(e.id).created_at, disposition: latestReview.get(e.id).disposition } : null }));
+      return { items };
+    }
+    if (query.latest) {
+      const seen = new Map();
+      for (const r of items) {
+        const key = r.finding_key ? `${r.pilot_report_id}|${r.finding_key}` : r.id;
+        if (!seen.has(key) || r.created_at > seen.get(key).created_at) seen.set(key, r);
+      }
+      items = items.filter(r => seen.get(r.finding_key ? `${r.pilot_report_id}|${r.finding_key}` : r.id) === r);
+    }
+    const remediations = [...bucket.remediation.values()].filter(r => !scoped || r.engagement_id === scoped);
+    const retestsBy = new Map();
+    for (const t of bucket.retest.values()) retestsBy.set(t.remediation_id, [...(retestsBy.get(t.remediation_id) ?? []), t]);
+    const fixBy = new Map();
+    for (const f of remediations) if (!fixBy.has(f.review_id) || f.created_at > fixBy.get(f.review_id).created_at) fixBy.set(f.review_id, f);
+    const evidenceBy = new Map([...bucket.evidence.values()].filter(e => !scoped || e.engagement_id === scoped).map(e => [e.id, e]));
+    const label = id => evidenceBy.has(id) ? `${evidenceBy.get(id).kind} ${evidenceBy.get(id).artifact_sha256.slice(0, 12)}` : 'None';
+    const stateOf = r => { const fix = fixBy.get(r.id); return standing(fix, fix && retestsBy.get(fix.id)?.at(-1)); };
+    if (query.summary) {
+      const byStatus = Object.fromEntries(RETEST_STATUSES.map(k => [k, 0]));
+      const byDisposition = {};
+      for (const r of items) { byStatus[stateOf(r)] += 1; byDisposition[r.disposition] = (byDisposition[r.disposition] ?? 0) + 1; }
+      extra.summary = { reviews: items.length, by_retest_status: byStatus, by_disposition: byDisposition,
+        closed: byStatus.retest_passed + byStatus.closed_not_retested, open: items.length - byStatus.retest_passed - byStatus.closed_not_retested };
+    }
+    if (query.retest_status !== undefined) items = items.filter(r => stateOf(r) === query.retest_status);
+    if (query.expand) {
+      items = items.map(r => {
+        const fix = fixBy.get(r.id) ?? null;
+        const retests = fix ? (retestsBy.get(fix.id) ?? []) : [];
+        const ids = new Set([r.evidence_id, fix?.evidence_id, ...(fix?.history ?? []).map(h => h.evidence_id), ...retests.map(t => t.evidence_id)].filter(Boolean));
+        return { ...r, finding_title: r.finding_key ? (bucket.pilotreport.get(r.pilot_report_id)?.report?.findings?.find(f => f.key === r.finding_key)?.title ?? null) : null,
+          evidence_sha256: evidenceBy.get(r.evidence_id)?.artifact_sha256 ?? null, retest_status: stateOf(r), fix: fix && present(bucket, 'remediation', fix),
+          retests: retests.slice(-MAX_RETESTS_SHOWN).map(t => present(bucket, 'retest', t)), retest_count: retests.length, evidence_labels: Object.fromEntries([...ids].map(id => [id, label(id)])) };
+      });
+    }
+    return { items };
+  }
+  // Scan's events of one engagement: one Scan state file, so sequence numbers form one series from 1.
+  function monitorSummary(events, acks) {
+    const seen = [...new Set(events.map(e => e.event.sequence))].sort((a, b) => a - b);
+    const gaps = [];
+    let next = 1;
+    for (const n of seen) {
+      if (n > next) gaps.push([next, n - 1]);
+      next = n + 1;
+    }
+    const programs = new Map();
+    for (const item of [...events].sort((a, b) => a.event.sequence - b.event.sequence)) {
+      const key = `${item.event.cluster} ${item.event.subscription}`;
+      const entry = programs.get(key) ?? { address: null, cluster: item.event.cluster, subscription: item.event.subscription, report_freshness: null, last_observed_slot: null, events: 0, unacknowledged: 0 };
+      Object.assign(entry, { address: item.event.address, report_freshness: item.event.report_freshness, events: entry.events + 1 });
+      if (item.event.observed_slot !== null && item.event.observed_slot !== undefined) entry.last_observed_slot = item.event.observed_slot;
+      if (!acks.has(item.id)) entry.unacknowledged += 1;
+      programs.set(key, entry);
+    }
+    const byKind = {};
+    for (const item of events) if (!acks.has(item.id)) byKind[item.event.kind] = (byKind[item.event.kind] ?? 0) + 1;
+    return { events: events.length, highest: seen.at(-1) ?? 0, gaps, programs: [...programs.values()], unacknowledged_by_kind: byKind };
   }
 
   // One engagement as a customer's report: what was loaded, assessed and not assessed, what was reviewed and why, what was fixed and retested.
@@ -494,13 +682,21 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     return out;
   }
 
+  // The organization as a caller sees it: its profile, not the history of changes to it.
+  const profileOf = bucket => { const { profile_changes: _history, ...profile } = bucket.record; return profile; };
+
   // The events and whether the chain still verifies; reading it is itself recorded.
-  function history(principal, bucket) {
+  function history(principal, bucket, query) {
     authorize(principal, bucket, 'audit', 'read', undefined, 'list');
     flush();
-    const { items, integrity } = trail.read(bucket.record.id);
+    let { items, integrity } = trail.read(bucket.record.id);
+    const view = query?.view ?? 'all';
+    if (!['all', 'changes', 'refused'].includes(view) || (query?.order !== undefined && !['asc', 'desc'].includes(query.order))) stop(400, 'invalid request');
+    if (view === 'changes') items = items.filter(e => !['read', 'list'].includes(e.action));
+    if (view === 'refused') items = items.filter(e => e.outcome !== 'allowed');
+    if (query?.order === 'desc') items = [...items].reverse();
     audit(bucket, principal, 'list', 'audit', null, 'allowed');
-    return { items, integrity };
+    return { ...paged(items, query), integrity };
   }
 
   function find(principal, bucket, type, id, action) {
@@ -1191,7 +1387,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
 
   // No score, total or percentage: what is waiting, and what was decided. Access is the same test as every other read:
   // assigned, engagement open, review consent in force. A withdrawn consent or a closed engagement takes its decisions out of view too.
-  function assignments(principal) {
+  function assignments(principal, query) {
     const at = now();
     const out = [];
     for (const bucket of organizations.values()) {
@@ -1219,7 +1415,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
         audit(bucket, principal, 'list', 'engagement', null, 'allowed', engagement.id);
       }
     }
-    return { items: out };
+    return paged(out, query);
   }
 
   /* ---- Scan's monitor event delivery ----------------------------------------------------------- */
@@ -1328,7 +1524,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     '/v1/recoveries': ['recovery_create', (b, source) => identity.recover(b, source)],
   };
 
-  async function handleRequest({ method, path, token, body, source }) {
+  async function handleRequest({ method, path, token, body, source, query }) {
     // `invalid` is set once the caller is known, so a refused body can be recorded.
     let invalid = () => {};
     const checked = name => valid(schema.$defs[name], body) ? body : (invalid(name), stop(400, 'invalid request'));
@@ -1357,7 +1553,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       return [200, { account_id: me.account_id, email: identity.emailOf(principal.accountId), realm: me.realm,
         organization_id: me.organization_id, role: bucket ? roleIn(principal, bucket) : me.staff_role }];
     }
-    if (method === 'GET' && path === '/v1/sessions') return [200, { items: identity.sessionsOf(principal.accountId, token) }];
+    if (method === 'GET' && path === '/v1/sessions') return [200, paged(identity.sessionsOf(principal.accountId, token), query)];
     const session = /^\/v1\/sessions\/(ses_[0-9a-f]{16})$/.exec(path);
     if (method === 'DELETE' && session) {
       // Only one's own: another account's session is indistinguishable from none.
@@ -1365,6 +1561,27 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       return [204];
     }
     if (method === 'GET' && path === '/v1/operations') return [200, operations(principal)];
+    // Rotates the record data key: a new key version, and every stored row sealed again under it, in one transaction on this service's own
+    // store (so its view of the rows stays right). A staff administrator with a second factor only; on the record whether or not it worked.
+    // The key itself is never in an answer or an event, only its version number is in the answer.
+    if (method === 'POST' && path === '/v1/operations/data-key') {
+      if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
+      if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
+      if (!recordStore?.rotateKey) stop(409, 'no durable record store is configured');
+      if (!storeReady) stop(503, 'the record store has not been loaded');
+      let rotated;
+      try {
+        // In the same line as every save, so no save runs while the rows are being sealed again.
+        const work = saving.then(() => recordStore.rotateKey());
+        saving = work.catch(() => {});
+        rotated = await work;
+      } catch {
+        record('system', { principal, action: 'update', type: 'datakey', outcome: 'rejected' });
+        stop(503, 'the data key was not rotated');
+      }
+      record('system', { principal, action: 'update', type: 'datakey', outcome: 'allowed' });
+      return [200, { version: rotated.version, rotated_at: now() }];
+    }
     if (method === 'DELETE' && path === '/v1/session') {
       identity.logout(token);
       return [204];
@@ -1375,13 +1592,13 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (method === 'GET' && path === '/v1/staff/assignments') {
       if (principal.realm !== 'staff' || principal.staffRole !== 'staff_reviewer') stop(403, 'not permitted');
       if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
-      return [200, assignments(principal)];
+      return [200, assignments(principal, query)];
     }
     if (path === '/v1/staff/accounts' && method === 'GET') {
       if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
       if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
       record('system', { principal, action: 'list', type: 'staffaccount', outcome: 'allowed' });
-      return [200, { items: identity.staffAccounts() }];
+      return [200, paged(identity.staffAccounts(), query)];
     }
     const staffAccount = /^\/v1\/staff\/accounts\/(acc_[0-9a-f]{16})$/.exec(path);
     if (staffAccount && method === 'PATCH') {
@@ -1404,7 +1621,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       const items = [...organizations.values()].flatMap(b => [...b.supportrequest.values()].map(r => ({ organization_id: b.record.id, organization_name: b.record.name, ...r })))
         .sort((x, y) => y.created_at - x.created_at);
       record('system', { principal, action: 'list', type: 'supportrequest', outcome: 'allowed' });
-      return [200, { items }];
+      return [200, paged(items, query)];
     }
     // A staff administrator invites a staff reviewer (never another administrator). The invitation is delivered out of band, as every
     // invitation is; the reviewer enrolls with a password and a second factor, and reaches an engagement only once assigned to it.
@@ -1424,7 +1641,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
       flush();
       const chain = retained ? (deletions.find(d => d.id === retained[1]) || notFound()).organization_id : 'system';
-      const payload = path === '/v1/deletions' ? { items: structuredClone(deletions) } : trail.read(chain);
+      const raw = path === '/v1/deletions' ? { items: structuredClone(deletions) } : trail.read(chain);
+      const payload = { ...raw, ...paged(raw.items, query) };
       record('system', { principal, action: 'list', type: path === '/v1/deletions' ? 'deletion' : 'audit', outcome: 'allowed' });
       return [200, payload];
     }
@@ -1437,11 +1655,33 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
         removeOrganization(principal, bucket, checked('organization_delete'));
         return [204];
       }
+      // The profile is the owners' to change: the name, two contact addresses, a locale and a time zone. Nothing else about the organization is
+      // editable (its identifier, creation time and retention are fixed; an account's email is its identity). Each change is on the record by
+      // the names of the fields it touched, never their values, and the owners read that history at /profilechanges.
+      if (method === 'PATCH') {
+        authorize(principal, bucket, 'organization', 'update');
+        const input = checked('organization_update');
+        if (input.name !== undefined) input.name = input.name.trim();
+        if (input.name === '') stop(400, 'invalid request');
+        if (typeof input.time_zone === 'string') {
+          try { new Intl.DateTimeFormat('en', { timeZone: input.time_zone }); } catch { stop(400, 'invalid request'); }
+        }
+        const touched = Object.keys(input).filter(field => (bucket.record[field] ?? null) !== input[field]);
+        for (const field of touched) bucket.record[field] = input[field];
+        if (touched.length) bucket.record.profile_changes = [...(bucket.record.profile_changes ?? []), { at: now(), by: principal.accountId, fields: touched }].slice(-200);
+        audit(bucket, principal, 'update', 'organization', organizationId, 'allowed');
+        return [200, profileOf(bucket)];
+      }
       if (method !== 'GET') notFound();
       authorize(principal, bucket, 'organization', 'read');
       audit(bucket, principal, 'read', 'organization', organizationId, 'allowed');
       // What the customer may know of how long records are kept; no other setting.
-      return [200, { ...bucket.record, retention: { closed_engagement_ms: periods.closedEngagementMs ?? null, artifact_ms: periods.artifactMs ?? null } }];
+      return [200, { ...profileOf(bucket), retention: { closed_engagement_ms: periods.closedEngagementMs ?? null, artifact_ms: periods.artifactMs ?? null } }];
+    }
+    if (collection === 'profilechanges' && !id && method === 'GET') {
+      authorize(principal, bucket, 'organization', 'update', undefined, 'list');
+      audit(bucket, principal, 'list', 'organization', organizationId, 'allowed');
+      return [200, paged((bucket.record.profile_changes ?? []).map((c, index) => ({ id: `chg_${index}`, ...c })).reverse(), query)];
     }
     if (collection === 'export' && !id && method === 'GET') return [200, exportData(principal, bucket)];
     if (collection === 'downloads' && !id && method === 'POST') {
@@ -1475,8 +1715,12 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       if (method !== 'PUT' || type !== 'engagement') notFound();
       return [200, assignReviewers(principal, bucket, id, checked('reviewers_update'))];
     }
-    if (method === 'GET' && type === 'audit') return [200, id ? notFound() : history(principal, bucket)];
-    if (method === 'GET') return [200, id ? read(principal, bucket, type, id) : { items: list(principal, bucket, type) }];
+    if (method === 'GET' && type === 'audit') return [200, id ? notFound() : history(principal, bucket, query)];
+    if (method === 'GET' && !id) {
+      const { items, extra } = refine(principal, bucket, type, list(principal, bucket, type), query);
+      return [200, { ...paged(items, query), ...extra }];
+    }
+    if (method === 'GET') return [200, read(principal, bucket, type, id)];
     // Authorization precedes validation, so an outsider learns nothing from either.
     // Set only here, and used only after authorize() has passed, so a caller with no role in an
     // organization cannot write to its trail with refused bodies.
@@ -1578,7 +1822,7 @@ export function createHttpServer(service, { tls, trustedProxies = [] } = {}) {
         if (!service.identity.authenticate(token)) stop(401, 'authentication required');
         body = await readBody(request, MAX_ARTIFACT_BYTES, /^application\/octet-stream$/i);
       } else body = await readJson(request);
-      if (status === undefined) [status, payload] = await service.handle({ method: request.method, path, token, body, source: clientSource(request.socket.remoteAddress, request.headers['x-forwarded-for'], trustedProxies) });
+      if (status === undefined) [status, payload] = await service.handle({ method: request.method, path, token, body, query: Object.fromEntries(new URL(request.url, 'http://x').searchParams), source: clientSource(request.socket.remoteAddress, request.headers['x-forwarded-for'], trustedProxies) });
     } catch (error) {
       status = error instanceof AuthError ? 401 : error instanceof HttpError ? error.status : 500;
       payload = { error: status === 500 ? 'internal error' : error.message };

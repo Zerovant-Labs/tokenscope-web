@@ -1,7 +1,7 @@
 // WEB17: the change history Scan's read-only monitor recorded for an engagement's
 // programs. Monitoring never signs, sends or retests; a person decides on a retest.
 // Every value is rendered as text, and the service decides who may do what.
-import { element, field, table, when } from './engagements.mjs';
+import { TABLE_PAGE, element, field, moreOf, select, table, when } from './engagements.mjs';
 import { guard } from './kit.mjs';
 
 export const KINDS = [['metadata_changed', 'A tracked value changed'], ['unverifiable', 'A value could not be verified']];
@@ -83,49 +83,77 @@ export function monitoringSection(engagement, mine, context) {
   const section = element('section', null, { 'aria-label': 'Program monitoring' });
   const { session, members, act, post, refresh, announce, fail } = context;
   const writer = ['owner', 'member'].includes(session.role);
-  const items = mine('monitorevents');
-  const acks = mine('acknowledgments');
+  // The service holds the events: the screen has the summary of all of them and one page at a time of the list, narrowed by what was asked.
+  const { monitor } = context;
+  const summary = monitor.summary;
   const mineSettings = mine('preferences')[0];
   const wanted = new Set(mineSettings?.kinds ?? []);
   const who = id => id === session.account_id ? 'You' : members.find(m => m.account_id === id)?.email ?? `Account ${id}`;
-  const ackOf = item => acks.find(a => a.monitor_event_id === item.id);
 
   section.append(element('h3', 'Program monitoring'));
   section.append(element('p', 'A read-only history of the program metadata Scan tracked, as imported. Nothing here polls the network, sends a notice or runs a retest. A retest needs a person to approve it.'));
 
-  const watched = programs(items);
   section.append(table('Monitored programs', ['Program', 'Cluster', 'Saved report', 'Last observed slot', 'Events', 'Not acknowledged'],
-    watched.map(({ latest, items: group }) => [latest.address, latest.cluster, FRESHNESS[latest.report_freshness] ?? 'Unknown',
-      group.map(g => g.event.observed_slot).filter(s => s !== null).at(-1) ?? 'Never read', group.length, group.filter(g => !ackOf(g)).length]),
+    summary.programs.map(p => [p.address, p.cluster, FRESHNESS[p.report_freshness] ?? 'Unknown', p.last_observed_slot ?? 'Never read', p.events, p.unacknowledged]),
     'No monitoring history is imported. That does not show the program is unchanged.'));
 
-  const status = sequenceStatus(items);
-  if (items.length) {
-    section.append(element('p', status.gaps.length
-      ? `Warning: events are missing from the history. Highest sequence ${status.highest}; missing ${rangeText(status.gaps)}. Import the rest of the Scan state file.`
-      : `Highest sequence ${status.highest}; no gaps.`, status.gaps.length ? { role: 'alert' } : {}));
+  if (summary.events) {
+    section.append(element('p', summary.gaps.length
+      ? `Warning: events are missing from the history. Highest sequence ${summary.highest}; missing ${rangeText(summary.gaps)}. Import the rest of the Scan state file.`
+      : `Highest sequence ${summary.highest}; no gaps.`, summary.gaps.length ? { role: 'alert' } : {}));
   }
 
-  const newestFirst = [...items].sort((a, b) => b.created_at - a.created_at || b.event.sequence - a.event.sequence);
-  section.append(table('Change history', ['Event', 'Program', 'What happened', 'Observed slot', 'Changed', 'Report after', 'Acknowledged', 'Source'],
-    newestFirst.map(item => {
-      const { event } = item;
-      const ack = ackOf(item);
-      let cell;
-      if (ack) {
-        cell = `${who(ack.acknowledged_by)}, ${when(ack.created_at)}${ack.note ? `: ${ack.note}` : ''}`;
-      } else if (writer) {
-        cell = element('button', 'Acknowledge', { type: 'button', 'aria-label': `Acknowledge event ${event.sequence} of ${event.address}` });
-        cell.addEventListener('click', () => guard(cell, () => act(['POST', 'acknowledgments', { monitor_event_id: item.id }], 'Event acknowledged.')));
-      } else {
-        cell = wanted.has(event.kind) ? 'Needs attention' : 'Not acknowledged';
-      }
-      return [event.sequence, event.address, event.kind === 'unverifiable' ? 'Could not be verified' : 'Tracked value changed',
-        event.observed_slot ?? 'Nothing read', changes(event), FRESHNESS[event.report_freshness].split(':')[0], cell, sourceOf(item, who)];
-    }), 'No event is recorded.'));
+  const rowOf = item => {
+    const { event } = item;
+    const ack = item.acknowledgment;
+    let cell;
+    if (ack) {
+      cell = `${who(ack.acknowledged_by)}, ${when(ack.created_at)}${ack.note ? `: ${ack.note}` : ''}`;
+    } else if (writer) {
+      cell = element('button', 'Acknowledge', { type: 'button', 'aria-label': `Acknowledge event ${event.sequence} of ${event.address}` });
+      cell.addEventListener('click', () => guard(cell, () => act(['POST', 'acknowledgments', { monitor_event_id: item.id }], 'Event acknowledged.')));
+    } else {
+      cell = wanted.has(event.kind) ? 'Needs attention' : 'Not acknowledged';
+    }
+    return [event.sequence, event.address, event.kind === 'unverifiable' ? 'Could not be verified' : 'Tracked value changed',
+      event.observed_slot ?? 'Nothing read', changes(event), FRESHNESS[event.report_freshness].split(':')[0], cell, sourceOf(item, who)];
+  };
+  // Search, filter and order are the service's: each change asks for the first page again, and "Show the remaining" asks for the next.
+  const params = monitor.params;
+  const filters = element('form', null, { 'aria-label': 'Filter the change history' });
+  const search = field(filters, 'Search events', element('input', null, { type: 'search', maxlength: '100', autocomplete: 'off' }));
+  const kind = field(filters, 'Kind', select([['', 'All kinds'], ...KINDS], params.kind ?? ''));
+  const unacked = field(filters, 'Acknowledgment', select([['', 'All events'], ['no', 'Not acknowledged only']], params.unacked ? 'no' : ''));
+  const order = field(filters, 'Order', select([['desc', 'Newest first'], ['asc', 'Oldest first']], params.order));
+  search.value = params.q ?? '';
+  filters.append(element('button', 'Apply'));
+  const history = element('div');
+  const draw = page => {
+    const narrowed = !!(params.q || params.kind || params.unacked);
+    let cursor = page.next_after;
+    history.replaceChildren(
+      ...(narrowed ? [element('p', `${page.total} of ${summary.events} events match.`, { role: 'status' })] : []),
+      table('Change history', ['Event', 'Program', 'What happened', 'Observed slot', 'Changed', 'Report after', 'Acknowledged', 'Source'],
+        page.items.map(rowOf), narrowed ? 'No event matches.' : 'No event is recorded.',
+        cursor ? { total: page.total, next: async () => {
+          const more = await monitor.load(params, cursor);
+          cursor = more.next_after;
+          return { rows: more.items.map(rowOf), total: more.total, done: !cursor };
+        } } : undefined));
+  };
+  filters.addEventListener('submit', event => {
+    event.preventDefault();
+    guard(filters, async () => {
+      Object.assign(params, { q: search.value.trim(), kind: kind.value, unacked: unacked.value === 'no', order: order.value });
+      draw(await monitor.load(params));
+    });
+  });
+  if (summary.events || params.q || params.kind || params.unacked) section.append(filters);
+  draw(monitor.page);
+  section.append(history);
 
   // Needs attention, by this person's own settings.
-  const attention = items.filter(item => wanted.has(item.event.kind) && !ackOf(item)).length;
+  const attention = Object.entries(summary.unacknowledged_by_kind).filter(([k]) => wanted.has(k)).reduce((n, [, count]) => n + count, 0);
   section.append(element('p', mineSettings ? `By your notice settings, ${attention} event${attention === 1 ? '' : 's'} need attention.` : 'You have not chosen which events need your attention.'));
 
   const prefs = element('form', null, { 'aria-label': 'Notice settings' });
@@ -166,7 +194,7 @@ export function monitoringSection(engagement, mine, context) {
       if (parsed?.version !== 1 || !Array.isArray(parsed.events) || !parsed.events.length || parsed.events.length > MAX_IMPORT) {
         return fail(`Expected version 1 with 1 to ${MAX_IMPORT} events.`);
       }
-      const before = sequenceStatus(items);
+      const before = summary;
       const imported = [];
       let skipped = 0;
       const conflicts = [];
@@ -185,7 +213,7 @@ export function monitoringSection(engagement, mine, context) {
           }
         }
       }
-      const after = sequenceStatus([...items, ...imported.map(sequence => ({ event: { sequence } }))]);
+      const after = (await monitor.load({}, undefined, { summary: true, limit: 1 })).summary;
       await refresh();
       (stopped ? fail : announce)(stopped ? `Stopped after ${imported.length} imported: ${stopped} Import the same file again to continue; events already imported are skipped.` : importSummary({ before, after, imported, skipped, conflicts }));
     };
@@ -193,9 +221,9 @@ export function monitoringSection(engagement, mine, context) {
   }
   // Scan's signed deliveries: which subscription feeds this engagement, what it last said, and the retest requests it raised for a person.
   const subscriptions = mine('monitorsubscriptions');
+  const subscriptionRow = m => [m.subscription, m.last_sequence || 'None yet', FRESHNESS[m.freshness.report_freshness] ?? 'Unknown', m.freshness.last_observed_slot ?? 'Never observed'];
   section.append(table('Delivery from Scan', ['Subscription', 'Highest sequence received', 'Saved report', 'Last observed slot'],
-    subscriptions.map(m => [m.subscription, m.last_sequence || 'None yet', FRESHNESS[m.freshness.report_freshness] ?? 'Unknown', m.freshness.last_observed_slot ?? 'Never observed']),
-    'No Scan subscription delivers to this engagement. Events are then only the ones imported above.'));
+    subscriptions.map(subscriptionRow), 'No Scan subscription delivers to this engagement. Events are then only the ones imported above.', moreOf(subscriptions, subscriptionRow)));
   if (writer && !subscriptions.length && engagement.status === 'active') {
     const form = element('form', null, { 'aria-label': 'Register a Scan subscription' });
     form.append(element('h3', 'Register a Scan subscription'));
@@ -210,7 +238,7 @@ export function monitoringSection(engagement, mine, context) {
   }
   const requests = mine('retestrequests');
   const STATE = { pending: 'Waiting for a person', approved_not_run: 'Approved: nothing was run', declined: 'Declined' };
-  section.append(table('Retest requests from monitoring', ['Event', 'State', 'Decided by', 'Decision'], requests.map(r => [r.request_id, STATE[r.state] ?? r.state, r.decided_by ?? 'No one yet',
+  const requestRow = r => [r.request_id, STATE[r.state] ?? r.state, r.decided_by ?? 'No one yet',
     r.state !== 'pending' || !writer ? 'None' : (() => {
       const wrap = element('span');
       for (const [state, label] of [['approved_not_run', 'Approve'], ['declined', 'Decline']]) {
@@ -219,7 +247,9 @@ export function monitoringSection(engagement, mine, context) {
         wrap.append(button, ' ');
       }
       return wrap;
-    })()]), 'No retest request. A request appears when a delivered event leaves the saved report stale or unknown.'));
+    })()];
+  section.append(table('Retest requests from monitoring', ['Event', 'State', 'Decided by', 'Decision'], requests.map(requestRow),
+    'No retest request. A request appears when a delivered event leaves the saved report stale or unknown.', moreOf(requests, requestRow)));
   section.append(element('p', 'Approving a retest request records that a person agreed. Scan runs nothing, and neither does this service: a retest is done by someone, then decided by a reviewer.'));
   return section;
 }

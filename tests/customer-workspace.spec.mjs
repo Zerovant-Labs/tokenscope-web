@@ -385,7 +385,7 @@ test('interruption, refusal, repetition and stale data are each said plainly', a
   await page.unroute(settings);
 
   // A refresh that fails keeps what was shown and marks it out of date.
-  const reviews = /\/v1\/organizations\/[^/]+\/reviews$/;
+  const reviews = /\/v1\/organizations\/[^/]+\/reviews(\?.*)?$/;
   await page.route(reviews, route => route.abort());
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(view.locator('.stale')).toContainText('may be out of date');
@@ -395,7 +395,7 @@ test('interruption, refusal, repetition and stale data are each said plainly', a
   await expect(view.locator('.stale')).toHaveCount(0);
 
   // An engagement that cannot be loaded says why, and Retry loads it once the service answers.
-  const evidence = /\/v1\/organizations\/[^/]+\/evidence$/;
+  const evidence = /\/v1\/organizations\/[^/]+\/evidence(\?.*)?$/;
   await page.route(evidence, route => route.abort());
   await page.getByRole('button', { name: 'Empty synthetic (active)' }).click();
   await expect(view).toContainText('Could not load this. The service could not be reached');
@@ -494,6 +494,16 @@ test('an owner manages sessions, members and the organization’s data', async (
   await settings.getByRole('button', { name: 'End this session' }).first().click();
   await expect(page.getByRole('status')).toHaveText('Session ended.');
   await expect(service.handle({ method: 'GET', path: '/v1/session', token: earlier })).rejects.toThrow('authentication required');
+
+  // Renaming is an owner's act; the heading and a fresh read follow it.
+  await settings.getByLabel('Name', { exact: true }).fill('  Renamed synthetic organization ');
+  await settings.getByLabel('Contact address').fill('owner@tenant.test');
+  await settings.getByLabel('Time zone (for example Europe/London)').fill('Europe/London');
+  await settings.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByRole('status')).toHaveText('Organization profile saved.');
+  await expect(settings.getByRole('region', { name: 'Profile changes' })).toContainText('name, contact_email, time_zone');
+  await expect(page.getByRole('heading', { level: 2, name: 'Renamed synthetic organization' })).toBeVisible();
+  await expect(settings.getByLabel('Name', { exact: true })).toHaveValue('Renamed synthetic organization');
 
   await settings.getByLabel('Email of the new member').fill('joiner@tenant.test');
   await settings.getByRole('button', { name: 'Invite', exact: true }).click();

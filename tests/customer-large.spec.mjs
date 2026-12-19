@@ -9,7 +9,7 @@ import { createHttpServer, createService } from '../services/customer-api/src/se
 const PASSWORD = 'synthetic-password-only';
 const base = JSON.parse(readFileSync(new URL('./fixtures/monitoring/events.json', import.meta.url), 'utf8')).events[0];
 const code = (s, ahead = 0) => totpAt(s, Math.floor(Date.now() / 30_000) + ahead);
-let service, server, origin, organization, owner;
+let service, server, origin, organization, owner, hugeId, tenantToken;
 const call = async (method, path, token, body) => (await service.handle({ method, path, token, body }))[1];
 
 test.beforeAll(async () => {
@@ -36,6 +36,15 @@ test.beforeAll(async () => {
   const e = await call('POST', `/v1/organizations/${organization}/engagements`, t, { title: 'Large engagement', authorization_reference: 'synthetic-large',
     target_program_id: base.address, not_before: Date.now() - 1000, not_after: Date.now() + 30 * 86_400_000 });
   await call('PATCH', `/v1/organizations/${organization}/engagements/${e.id}`, t, { status: 'active' });
+  // 600 events: more than the 500 a list answers at once, so the page has to follow the service's cursor to see them all.
+  const huge = await call('POST', `/v1/organizations/${organization}/engagements`, t, { title: 'Huge engagement', authorization_reference: 'synthetic-huge',
+    target_program_id: base.address, not_before: Date.now() - 1000, not_after: Date.now() + 30 * 86_400_000 });
+  await call('PATCH', `/v1/organizations/${organization}/engagements/${huge.id}`, t, { status: 'active' });
+  for (let sequence = 1; sequence <= 600; sequence += 1) {
+    await call('POST', `/v1/organizations/${organization}/monitorevents`, t, { engagement_id: huge.id, event: { ...base, sequence } });
+  }
+  hugeId = huge.id;
+  tenantToken = t;
 });
 test.afterAll(async () => {
   server.closeAllConnections();
@@ -72,4 +81,25 @@ test('200 events are shown 100 at a time and the rest on request, by keyboard, o
   // Focus is not lost: it moves to the table's own region.
   await expect(history).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  // More than one server page: the first list answer is cut at 500 of 800 in the organization, and the page followed the cursor to the rest.
+  const first = await (await fetch(`${origin}/v1/organizations/${organization}/monitorevents`, { headers: { Authorization: `Bearer ${tenantToken}` } })).json();
+  expect([first.items.length, first.total, typeof first.next_after]).toEqual([500, 800, 'string']);
+  await page.getByRole('button', { name: 'Huge engagement (active)' }).click();
+  const hugeBlock = page.getByRole('region', { name: 'Program monitoring' }).locator('section', { has: page.getByRole('heading', { name: 'Change history', level: 3 }) });
+  await expect(hugeBlock).toContainText('Showing 100 of 600 rows.', { timeout: 30_000 });
+  await expect(page.getByText('Not everything is shown')).toHaveCount(0);
+  await expect(page.getByText('Highest sequence 600; no gaps.')).toBeVisible();
+  // The rest stays on the service: one click fetches one more page of the same list, and a search starts again from the first page.
+  const requests = [];
+  page.on('request', r => { if (r.url().includes('/monitorevents')) requests.push(new URL(r.url()).searchParams); });
+  await hugeBlock.getByRole('button', { name: /Show the remaining 500 rows/ }).click();
+  await expect(hugeBlock).toContainText('Showing 200 of 600 rows.');
+  expect(requests.length).toBe(1);
+  expect(requests[0].get('after')).toBeTruthy();
+  expect(requests[0].get('engagement_id')).toBe(hugeId);
+  await page.getByRole('region', { name: 'Program monitoring' }).getByLabel('Search events').fill('no-such-program');
+  await page.getByRole('region', { name: 'Program monitoring' }).getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('region', { name: 'Program monitoring' })).toContainText('0 of 600 events match.');
+  await expect(page.getByRole('region', { name: 'Program monitoring' })).toContainText('No event matches.');
 });

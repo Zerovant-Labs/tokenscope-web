@@ -4,7 +4,7 @@
 // would refuse. Nothing is consented to by default, by a pre-ticked box or by starting
 // an engagement. Synthetic data only.
 import { confirmDialog, guard } from './kit.mjs';
-import { element, field, select, table, when } from './engagements.mjs';
+import { element, field, moreOf, select, table, when } from './engagements.mjs';
 
 const DAY = 86_400_000;
 const LENGTHS = [['', 'Choose how long'], ['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days']];
@@ -51,15 +51,15 @@ export function consentSection(engagement, mine, context, now) {
   const { session, act } = context;
   const section = element('div');
   const all = mine('consents');
-  section.append(table('Consent record', ['Purpose', 'Recorded', 'Expires', 'Status'],
-    [...all].sort((a, b) => b.created_at - a.created_at).map(c => [PURPOSES[c.purpose]?.record ?? c.purpose, when(c.created_at), when(c.expires_at), consentState(c, now)]),
-    'No consent has been recorded for this engagement.'));
+  const consentRow = c => [PURPOSES[c.purpose]?.record ?? c.purpose, when(c.created_at), when(c.expires_at), consentState(c, now)];
+  section.append(table('Consent record', ['Purpose', 'Recorded', 'Expires', 'Status'], all.map(consentRow), 'No consent has been recorded for this engagement.', moreOf(all, consentRow)));
   if (session.role !== 'owner') {
     section.append(element('p', 'Only an owner records or revokes consent.'));
     return section;
   }
   for (const [purpose, spec] of Object.entries(PURPOSES)) {
-    const live = inForce(all, purpose, now);
+    // The consents still in force are asked of the service by purpose, so one past the first page of the record is not missed.
+    const live = (context.liveConsents?.[purpose] ?? all.filter(c => c.purpose === purpose)).filter(c => c.status === 'active' && now < c.expires_at);
     if (live.length) {
       const revoke = element('button', `Revoke consent for ${spec.label}`, { type: 'button' });
       revoke.addEventListener('click', () => guard(revoke, async () => {

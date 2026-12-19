@@ -4,7 +4,7 @@ const WRITERS = ['owner', 'member'];
 
 // resource type -> action -> roles that may take it.
 export const POLICY = Object.freeze({
-  organization: { read: [...ALL, 'staff_admin'], create: ['staff_admin'] },
+  organization: { read: [...ALL, 'staff_admin'], create: ['staff_admin'], update: ['owner'] },
   membership: { read: ['owner'], create: ['owner', 'staff_admin'], update: ['owner'] },
   engagement: { read: [...ALL, 'staff_reviewer'], create: WRITERS, update: ['owner'] },
   reviewers: { update: ['staff_admin'] },

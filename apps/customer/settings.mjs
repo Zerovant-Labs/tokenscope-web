@@ -14,7 +14,7 @@ let lastExport = null;
 
 // context: { session, api, base, announce, refresh, signedOut }
 export async function settingsView(context) {
-  const { session, api, base, announce, fail, report, refresh, signedOut } = context;
+  const { session, api, base, announce, fail, report, refresh, signedOut, renamed } = context;
   const view = element('div');
   const attempt = async (run, done) => {
     try {
@@ -38,6 +38,45 @@ export async function settingsView(context) {
     view.append(element('p', 'Members and data controls belong to the organization’s owners.'));
     return view;
   }
+
+  // The organization's name is the owners' to change; nothing else about it is editable here.
+  const organization = await api('GET', base);
+  const isOwner = session.role === 'owner';
+  const rename = element('form', null, { 'aria-label': 'Organization profile' });
+  rename.append(element('h3', 'Organization profile'));
+  const nameInput = field(rename, 'Name', element('input', null, { required: '', maxlength: '200', autocomplete: 'off' }));
+  const contact = field(rename, 'Contact address', element('input', null, { type: 'email', maxlength: '254', autocomplete: 'off' }));
+  const notify = field(rename, 'Notification address', element('input', null, { type: 'email', maxlength: '254', autocomplete: 'off' }));
+  const locale = field(rename, 'Locale (for example en-GB)', element('input', null, { maxlength: '16', pattern: '[a-z]{2,3}(-[A-Z]{2})?', autocomplete: 'off' }));
+  const zone = field(rename, 'Time zone (for example Europe/London)', element('input', null, { maxlength: '64', autocomplete: 'off' }));
+  const fill = o => {
+    nameInput.value = o.name;
+    contact.value = o.contact_email ?? '';
+    notify.value = o.notification_email ?? '';
+    locale.value = o.locale ?? '';
+    zone.value = o.time_zone ?? '';
+  };
+  fill(organization);
+  rename.append(element('p', 'Addresses are kept as typed and only recorded here: nothing is sent to them. A blank field clears it.'));
+  rename.append(element('button', 'Save profile'));
+  rename.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = nameInput.value.trim();
+    if (!name) return fail('Enter a name.');
+    const body = { name, contact_email: contact.value.trim() || null, notification_email: notify.value.trim() || null, locale: locale.value.trim() || null, time_zone: zone.value.trim() || null };
+    guard(rename, () => attempt(async () => { fill(await api('PATCH', base, body)); renamed?.(name); }, 'Organization profile saved.'));
+  });
+  if (isOwner) view.append(rename);
+  // Which fields changed, when and by whom. Values are never in it.
+  const changes = isOwner ? await api('GET', `${base}/profilechanges?limit=25`, undefined, undefined, false) : { items: [], total: 0 };
+  let changeCursor = changes.next_after;
+  const changeRow = c => [when(c.at), c.by === session.account_id ? 'You' : c.by, c.fields.join(', ')];
+  if (isOwner) view.append(table('Profile changes', ['When', 'By', 'Fields changed'], changes.items.map(changeRow), 'The profile has not been changed.',
+    changeCursor ? { total: changes.total, next: async () => {
+      const more = await api('GET', `${base}/profilechanges?limit=100&after=${encodeURIComponent(changeCursor)}`, undefined, undefined, false);
+      changeCursor = more.next_after;
+      return { rows: more.items.map(changeRow), total: more.total, done: !changeCursor };
+    } } : undefined));
 
   const members = (await api('GET', `${base}/memberships`)).items;
   view.append(table('Members', ['Email', 'Role', 'Status', 'Change'], members.map(member => {
@@ -64,21 +103,31 @@ export async function settingsView(context) {
   view.append(invite);
 
   // What happened to this organization's records, as identifiers only, and whether the log still verifies.
-  const trail = await api('GET', `${base}/audit`);
+  // The service narrows and orders the trail and sends it a page at a time; only the newest page is read here.
+  const trailPath = (view, limit, after) => `${base}/audit?order=desc&view=${view}&limit=${limit}${after ? `&after=${encodeURIComponent(after)}` : ''}`;
+  const trail = await api('GET', trailPath('all', 25), undefined, undefined, false);
   view.append(element('h3', 'Activity'));
   view.append(element('p', trail.integrity.valid ? 'The audit trail verifies.' : 'Warning: the audit trail does not verify. Do not rely on it.',
     trail.integrity.valid ? {} : { role: 'alert' }));
   if (trail.integrity.pruned_before > 0) view.append(element('p', `The oldest ${trail.integrity.pruned_before} events were dropped by the trail's size limit.`));
   const activity = element('div');
-  const shownOf = trail.items.length;
   const filter = field(view, 'Show activity', select([['all', 'All events'], ['changes', 'Changes only (not reads or listings)'], ['refused', 'Refused events only']]));
-  const drawActivity = () => {
-    const wanted = trail.items.filter(e => filter.value === 'all' || (filter.value === 'changes' ? isChange(e) : e.outcome !== 'allowed'));
-    activity.replaceChildren(element('p', `Showing the latest ${Math.min(25, wanted.length)} of ${wanted.length} matching events (${shownOf} recorded in all).`),
-      table('Recent activity', ['When', 'What happened', 'Record', 'Outcome', 'By'],
-        wanted.slice(-25).reverse().map(e => [when(e.created_at), activityText(e), e.resource_type, outcomeText(e.outcome),
-          e.actor_id === null || e.actor_id === undefined ? 'System' : e.actor_id === session.account_id ? 'You' : e.actor_id]),
-        filter.value === 'refused' ? 'No refused event is recorded.' : 'No activity is recorded.'));
+  const rowOf = e => [when(e.created_at), activityText(e), e.resource_type, outcomeText(e.outcome),
+    e.actor_id === null || e.actor_id === undefined ? 'System' : e.actor_id === session.account_id ? 'You' : e.actor_id];
+  let drawn = 0;
+  const drawActivity = async () => {
+    const mine = ++drawn;
+    const page = filter.value === 'all' ? trail : await api('GET', trailPath(filter.value, 25), undefined, undefined, false);
+    if (mine !== drawn) return;
+    let cursor = page.next_after;
+    activity.replaceChildren(element('p', `Showing the latest ${page.items.length} of ${page.total} matching events (${trail.integrity.count} recorded in all).`),
+      table('Recent activity', ['When', 'What happened', 'Record', 'Outcome', 'By'], page.items.map(rowOf),
+        filter.value === 'refused' ? 'No refused event is recorded.' : 'No activity is recorded.',
+        cursor ? { total: page.total, next: async () => {
+          const more = await api('GET', trailPath(filter.value, 100, cursor), undefined, undefined, false);
+          cursor = more.next_after;
+          return { rows: more.items.map(rowOf), total: more.total, done: !cursor };
+        } } : undefined));
   };
   filter.addEventListener('change', drawActivity);
   drawActivity();
