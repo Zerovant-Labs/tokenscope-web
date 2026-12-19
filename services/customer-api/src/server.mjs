@@ -384,6 +384,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       bucket.evidence.set(evidence.id, evidence);
       audit(bucket, principal, 'create', 'evidence', evidence.id, 'allowed', engagement.id);
       return { engagement_id: engagement.id, imported_by: principal.accountId, evidence_id: evidence.id, revision_id: revision.id, report_sha256: digest, report,
+        // Scan defines no signature or provenance for this schema yet, so every report is shown as unauthenticated.
+        authenticity: { status: 'unauthenticated', basis: 'the report carries no signature or provenance: its origin is as stated by whoever loaded it' },
         compare: comparePilot(previous, report) };
     },
     acknowledgment: (principal, bucket, body) => {
@@ -424,6 +426,38 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (type === 'preference') items = items.filter(r => r.account_id === principal.accountId);
     audit(bucket, principal, 'list', type, null, 'allowed');
     return items;
+  }
+
+  // One engagement as a customer's report: what was loaded, assessed and not assessed, what was reviewed and why, what was fixed and retested.
+  // Nothing here is computed beyond the records: no score, total, percentage or grade, and an item that was not assessed stays "unassessed".
+  function engagementReport(principal, bucket, id) {
+    authorize(principal, bucket, 'report', 'read');
+    const engagement = bucket.engagement.get(id) || notFound();
+    const mine = type => [...bucket[type].values()].filter(r => r.engagement_id === id).sort((a, b) => a.created_at - b.created_at);
+    const pick = (record, keys) => Object.fromEntries(keys.filter(k => record[k] !== undefined).map(k => [k, record[k]]));
+    const out = {
+      schema: 'tokenscope-customer.engagement-report.v1', generated_at: now(), organization_id: bucket.record.id,
+      engagement: pick(engagement, ['id', 'title', 'status', 'target_program_id', 'authorization_reference', 'not_before', 'not_after', 'closed_at']),
+      consents: mine('consent').map(c => pick(c, ['id', 'purpose', 'status', 'expires_at', 'created_at'])),
+      revisions: mine('revision').map(r => pick(r, ['id', 'source_revision', 'elf_sha256', 'created_at'])),
+      evidence: mine('evidence').map(e => ({ ...pick(e, ['id', 'kind', 'artifact_sha256', 'size_bytes', 'revision_id', 'created_at']), file_stored: artifacts.has(e.id) })),
+      pilot_reports: mine('pilotreport').map(p => ({ id: p.id, loaded_at: p.created_at, evidence_id: p.evidence_id, report_sha256: p.report_sha256, authenticity: p.authenticity,
+        scope: p.report.scope, observed_program_sha256: p.report.observed_program_sha256, retest: p.report.retest, compare: p.compare,
+        items: p.report.items.map(i => ({ kind: i.kind, name: i.name, disposition: i.disposition, reason: i.reason })),
+        findings: p.report.findings.map(f => ({ key: f.key, rule_id: f.rule_id, title: f.title, scan_severity: f.severity, instruction: f.instruction })) })),
+      reviews: mine('review').map(r => pick(r, ['id', 'evidence_id', 'pilot_report_id', 'finding_key', 'disposition', 'severity', 'severity_rationale', 'note', 'reviewer_id', 'created_at'])),
+      remediations: mine('remediation').map(r => ({ ...pick(r, ['id', 'review_id', 'status', 'evidence_id', 'note', 'created_at']), history: r.history })),
+      retests: mine('retest').map(r => pick(r, ['id', 'remediation_id', 'decision', 'rationale', 'evidence_id', 'reviewer_id', 'created_at'])),
+      statements: [
+        'There is no score, total, percentage or grade in this report.',
+        'An item listed as unassessed was not assessed: it is not a pass.',
+        'A finding that a later report no longer lists is not thereby fixed; only a reviewer\'s retest decision closes a fix.',
+        'Pilot reports are shown as unauthenticated: no signature or provenance accompanies them, and their origin is as stated by whoever loaded them.',
+        'Synthetic data, for internal development. This is not a certification, an audit opinion or a statement that any program is secure.',
+      ],
+    };
+    audit(bucket, principal, 'read', 'engagement', id, 'allowed', id);
+    return out;
   }
 
   // The events and whether the chain still verifies; reading it is itself recorded.
@@ -1233,7 +1267,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       record('system', { principal, action: 'list', type: path === '/v1/deletions' ? 'deletion' : 'audit', outcome: 'allowed' });
       return [200, payload];
     }
-    const match = /^\/v1\/organizations\/(org_[0-9a-f]{16})(?:\/([a-z]+)(?:\/([a-z]{3}_[0-9a-f]{16})(\/reviewers|\/content)?)?)?$/.exec(path) || notFound();
+    const match = /^\/v1\/organizations\/(org_[0-9a-f]{16})(?:\/([a-z]+)(?:\/([a-z]{3}_[0-9a-f]{16})(\/reviewers|\/content|\/report)?)?)?$/.exec(path) || notFound();
     const [, organizationId, collection, id, part] = match;
     const bucket = organizations.get(organizationId);
     if (!collection) {
@@ -1254,6 +1288,10 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       return [200, redeem(principal, bucket, checked('download_create'))];
     }
     const type = Object.hasOwn(COLLECTIONS, collection) ? COLLECTIONS[collection] : notFound();
+    if (part === '/report') {
+      if (method !== 'GET' || type !== 'engagement') notFound();
+      return [200, engagementReport(principal, bucket, id)];
+    }
     if (part === '/content') {
       if (type !== 'evidence') notFound();
       if (method === 'PUT') {
@@ -1341,7 +1379,7 @@ async function readJson(request) {
 const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', ['main.mjs', 'text/javascript']],
   ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']], ['/app/remediation.mjs', ['remediation.mjs', 'text/javascript']],
   ['/app/monitoring.mjs', ['monitoring.mjs', 'text/javascript']], ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']],
-  ['/app/kit.mjs', ['kit.mjs', 'text/javascript']], ['/app/intake.mjs', ['intake.mjs', 'text/javascript']], ['/app/pilot.mjs', ['pilot.mjs', 'text/javascript']], ['/app/reviewer.mjs', ['reviewer.mjs', 'text/javascript']], ['/app/support.mjs', ['support.mjs', 'text/javascript']]]);
+  ['/app/kit.mjs', ['kit.mjs', 'text/javascript']], ['/app/intake.mjs', ['intake.mjs', 'text/javascript']], ['/app/pilot.mjs', ['pilot.mjs', 'text/javascript']], ['/app/reviewer.mjs', ['reviewer.mjs', 'text/javascript']], ['/app/support.mjs', ['support.mjs', 'text/javascript']], ['/app/report.mjs', ['report.mjs', 'text/javascript']]]);
 const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 

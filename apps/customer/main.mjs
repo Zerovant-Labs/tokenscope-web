@@ -4,6 +4,7 @@ import { element, engagementView, submissionForm, when } from './engagements.mjs
 import { revisionForm, startEngagementForm } from './intake.mjs';
 import { ApiError, exclusive, guard, httpError, rememberFocus, retryable, transportError } from './kit.mjs';
 import { operationsView } from './readiness.mjs';
+import { reportSection } from './report.mjs';
 import { reviewWorkView } from './reviewer.mjs';
 import { settingsView } from './settings.mjs';
 import { supportView } from './support.mjs';
@@ -147,6 +148,7 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
     const view = engagementView(engagement, records, Date.now(), { session, members, act, post, announce, fail, retention: retained,
       refresh: () => show(engagement.id, { quiet: true }) });
     const revisions = records.revisions.filter(r => r.engagement_id === engagement.id);
+    if (session.role !== 'staff_reviewer') view.append(reportSection(engagement, { fetch: () => api('GET', `${base()}/engagements/${engagement.id}/report`), announce, fail }));
     const refresh = element('button', 'Refresh', { type: 'button' });
     refresh.addEventListener('click', () => guard(refresh, async () => { if (await show(engagement.id)) announce('Engagement refreshed.'); }));
     const loaded = element('p', `Loaded ${when(Date.now())}. `);
