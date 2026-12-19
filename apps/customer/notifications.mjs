@@ -28,10 +28,11 @@ export const countText = n => n === 0 ? 'Notifications' : `Notifications (${n})`
 
 // context: { api, base, open(engagementId) }
 export async function loadNotices({ api, base }) {
-  const list = async name => (await api('GET', `${base}/${name}`)).items;
-  const [engagements, monitorevents, acknowledgments, preferences, retestrequests] =
-    await Promise.all(['engagements', 'monitorevents', 'acknowledgments', 'preferences', 'retestrequests'].map(list));
-  return collectNotices({ engagements, monitorevents, acknowledgments, preferences, retestrequests });
+  const list = async path => (await api('GET', `${base}/${path}`)).items;
+  // Only events nobody has acknowledged come from the service, so the count does not depend on how many were ever recorded.
+  const [engagements, monitorevents, preferences, retestrequests] =
+    await Promise.all(['engagements', 'monitorevents?acknowledged=false&order=desc', 'preferences', 'retestrequests'].map(list));
+  return collectNotices({ engagements, monitorevents, acknowledgments: [], preferences, retestrequests });
 }
 
 export async function notificationsView(context) {

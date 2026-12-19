@@ -1,6 +1,6 @@
 // Sign-in, navigation and data for the workspace. The session token is held in
 // this module only: nothing is written to browser storage, so a reload signs out.
-import { element, engagementView, submissionForm, when } from './engagements.mjs';
+import { TABLE_PAGE, element, engagementView, submissionForm, when } from './engagements.mjs';
 import { revisionForm, startEngagementForm } from './intake.mjs';
 import { ApiError, exclusive, guard, httpError, rememberFocus, retryable, transportError } from './kit.mjs';
 import { operationsView } from './readiness.mjs';
@@ -11,7 +11,7 @@ import { begin, finish, providers } from './federated.mjs';
 import { countText, loadNotices, notificationsView } from './notifications.mjs';
 import { supportView } from './support.mjs';
 
-const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'monitorevents', 'acknowledgments', 'preferences', 'pilotreports', 'signersets', 'monitorsubscriptions', 'retestrequests'];
+const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'preferences', 'pilotreports', 'signersets', 'monitorsubscriptions', 'retestrequests'];
 const $ = id => document.getElementById(id);
 let session = null;
 // Ends every request still in flight when the session ends.
@@ -133,6 +133,7 @@ function failureBox(error, retry, stale) {
 }
 
 // A slow earlier selection must not replace a later one.
+const monitorParams = new Map();
 let shown = 0;
 async function show(engagementId, { focus = false, quiet = false } = {}) {
   const mine = ++shown;
@@ -147,7 +148,15 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
     // Reviewers do not read consent records; the service checks consent for them.
     const cutOff = [];
     const skipped = name => ['consents', 'monitorevents', 'acknowledgments', 'preferences', 'signersets', 'monitorsubscriptions', 'retestrequests'].includes(name) && session.role === 'staff_reviewer';
-    const [lists, members, retained] = await Promise.all([
+    // Scan's events stay on the service: the first page, with a summary of all of them, and a loader for narrower or later pages.
+    const load = async (p = {}, after, { summary = false, limit = TABLE_PAGE } = {}) => {
+      const qs = new URLSearchParams({ engagement_id: engagementId, expand: 'acknowledgment', limit: String(limit), order: p.order ?? 'desc' });
+      for (const [name, value] of [['q', p.q], ['kind', p.kind], ['acknowledged', p.unacked ? 'false' : ''], ['after', after], ['summary', summary ? '1' : '']]) if (value) qs.set(name, value);
+      return api('GET', `${base()}/monitorevents?${qs}`, undefined, undefined, false);
+    };
+    const params = monitorParams.get(engagementId) ?? { order: 'desc' };
+    monitorParams.set(engagementId, params);
+    const [lists, members, retained, firstPage] = await Promise.all([
       Promise.all(COLLECTIONS.map(async name => {
         const answer = skipped(name) ? { items: [] } : await api('GET', `${base()}/${name}`);
         if (answer.truncated) cutOff.push(`${name} (${answer.items.length} of ${answer.total})`);
@@ -155,7 +164,9 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
       })),
       session.role === 'owner' ? api('GET', `${base()}/memberships`).then(r => r.items) : [],
       retention(),
+      skipped('monitorevents') ? { items: [], total: 0, summary: { events: 0, highest: 0, gaps: [], programs: [], unacknowledged_by_kind: {} } } : load(params, undefined, { summary: true }),
     ]);
+    const monitor = { params, load, page: firstPage, summary: firstPage.summary };
     if (mine !== shown || !session) return false;
     const records = Object.fromEntries(lists);
     // One change, then the engagement is read again.
@@ -170,7 +181,7 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
       else fail(`${done} It was saved, but the page could not be refreshed. Use Refresh to see the current state.`);
     };
     const post = (path, body) => api('POST', `${base()}/${path}`, body);
-    const view = engagementView(engagement, records, Date.now(), { session, members, act, post, announce, fail, retention: retained,
+    const view = engagementView(engagement, records, Date.now(), { monitor, session, members, act, post, announce, fail, retention: retained,
       refresh: () => show(engagement.id, { quiet: true }) });
     const revisions = records.revisions.filter(r => r.engagement_id === engagement.id);
     if (session.role !== 'staff_reviewer') view.append(reportSection(engagement, { fetch: () => api('GET', `${base()}/engagements/${engagement.id}/report`), announce, fail }));

@@ -79,22 +79,31 @@ export async function settingsView(context) {
   view.append(invite);
 
   // What happened to this organization's records, as identifiers only, and whether the log still verifies.
-  const trail = await api('GET', `${base}/audit`);
+  // The service narrows and orders the trail and sends it a page at a time; only the newest page is read here.
+  const trailPath = (view, limit, after) => `${base}/audit?order=desc&view=${view}&limit=${limit}${after ? `&after=${encodeURIComponent(after)}` : ''}`;
+  const trail = await api('GET', trailPath('all', 25), undefined, undefined, false);
   view.append(element('h3', 'Activity'));
   view.append(element('p', trail.integrity.valid ? 'The audit trail verifies.' : 'Warning: the audit trail does not verify. Do not rely on it.',
     trail.integrity.valid ? {} : { role: 'alert' }));
-  if (trail.truncated) view.append(element('p', `Only the first ${trail.items.length} of ${trail.total} events were loaded, so the newest are not shown here and the count of recent events is incomplete.`, { role: 'alert' }));
   if (trail.integrity.pruned_before > 0) view.append(element('p', `The oldest ${trail.integrity.pruned_before} events were dropped by the trail's size limit.`));
   const activity = element('div');
-  const shownOf = trail.items.length;
   const filter = field(view, 'Show activity', select([['all', 'All events'], ['changes', 'Changes only (not reads or listings)'], ['refused', 'Refused events only']]));
-  const drawActivity = () => {
-    const wanted = trail.items.filter(e => filter.value === 'all' || (filter.value === 'changes' ? isChange(e) : e.outcome !== 'allowed'));
-    activity.replaceChildren(element('p', `Showing the latest ${Math.min(25, wanted.length)} of ${wanted.length} matching events (${shownOf} recorded in all).`),
-      table('Recent activity', ['When', 'What happened', 'Record', 'Outcome', 'By'],
-        wanted.slice(-25).reverse().map(e => [when(e.created_at), activityText(e), e.resource_type, outcomeText(e.outcome),
-          e.actor_id === null || e.actor_id === undefined ? 'System' : e.actor_id === session.account_id ? 'You' : e.actor_id]),
-        filter.value === 'refused' ? 'No refused event is recorded.' : 'No activity is recorded.'));
+  const rowOf = e => [when(e.created_at), activityText(e), e.resource_type, outcomeText(e.outcome),
+    e.actor_id === null || e.actor_id === undefined ? 'System' : e.actor_id === session.account_id ? 'You' : e.actor_id];
+  let drawn = 0;
+  const drawActivity = async () => {
+    const mine = ++drawn;
+    const page = filter.value === 'all' ? trail : await api('GET', trailPath(filter.value, 25), undefined, undefined, false);
+    if (mine !== drawn) return;
+    let cursor = page.next_after;
+    activity.replaceChildren(element('p', `Showing the latest ${page.items.length} of ${page.total} matching events (${trail.integrity.count} recorded in all).`),
+      table('Recent activity', ['When', 'What happened', 'Record', 'Outcome', 'By'], page.items.map(rowOf),
+        filter.value === 'refused' ? 'No refused event is recorded.' : 'No activity is recorded.',
+        cursor ? { total: page.total, next: async () => {
+          const more = await api('GET', trailPath(filter.value, 100, cursor), undefined, undefined, false);
+          cursor = more.next_after;
+          return { rows: more.items.map(rowOf), total: more.total, done: !cursor };
+        } } : undefined));
   };
   filter.addEventListener('change', drawActivity);
   drawActivity();

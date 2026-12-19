@@ -90,4 +90,16 @@ test('200 events are shown 100 at a time and the rest on request, by keyboard, o
   await expect(hugeBlock).toContainText('Showing 100 of 600 rows.', { timeout: 30_000 });
   await expect(page.getByText('Not everything is shown')).toHaveCount(0);
   await expect(page.getByText('Highest sequence 600; no gaps.')).toBeVisible();
+  // The rest stays on the service: one click fetches one more page of the same list, and a search starts again from the first page.
+  const requests = [];
+  page.on('request', r => { if (r.url().includes('/monitorevents')) requests.push(new URL(r.url()).searchParams); });
+  await hugeBlock.getByRole('button', { name: /Show the remaining 500 rows/ }).click();
+  await expect(hugeBlock).toContainText('Showing 200 of 600 rows.');
+  expect(requests.length).toBe(1);
+  expect(requests[0].get('after')).toBeTruthy();
+  expect(requests[0].get('engagement_id')).toBe(hugeId);
+  await page.getByRole('region', { name: 'Program monitoring' }).getByLabel('Search events').fill('no-such-program');
+  await page.getByRole('region', { name: 'Program monitoring' }).getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('region', { name: 'Program monitoring' })).toContainText('0 of 600 events match.');
+  await expect(page.getByRole('region', { name: 'Program monitoring' })).toContainText('No event matches.');
 });
