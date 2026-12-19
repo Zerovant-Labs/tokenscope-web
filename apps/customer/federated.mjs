@@ -30,6 +30,8 @@ export async function begin({ api, provider, organization, staff, here, storage 
   const url = new URL(provider.authorization_endpoint);
   for (const [name, value] of Object.entries({ response_type: 'code', client_id: provider.client_id, redirect_uri, scope: 'openid', state, nonce,
     code_challenge: await challengeOf(verifier), code_challenge_method: 'S256' })) url.searchParams.set(name, value);
+  // A staff sign-in needs a second factor: ask the provider for the level the operator named as multi-factor.
+  if (staff && provider.mfa_acr?.length) url.searchParams.set('acr_values', provider.mfa_acr[0]);
   go(url.href);
 }
 

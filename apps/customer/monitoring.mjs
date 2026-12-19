@@ -71,6 +71,14 @@ export function programs(items) {
   });
 }
 
+// Where an event came from. A delivery's signature is checked here; what the event says about the chain is not authenticated either way.
+export function sourceOf(item, who) {
+  if (typeof item.imported_by === 'string' && item.imported_by.startsWith('delivery:')) {
+    return `Delivered by Scan for subscription ${item.imported_by.slice('delivery:'.length)}; signature checked (delivery ${item.delivery_id ?? 'id not recorded'}). The chain observation inside it is not authenticated.`;
+  }
+  return `Imported by ${who(item.imported_by)}; not authenticated.`;
+}
+
 export function monitoringSection(engagement, mine, context) {
   const section = element('section', null, { 'aria-label': 'Program monitoring' });
   const { session, members, act, post, refresh, announce, fail } = context;
@@ -99,7 +107,7 @@ export function monitoringSection(engagement, mine, context) {
   }
 
   const newestFirst = [...items].sort((a, b) => b.created_at - a.created_at || b.event.sequence - a.event.sequence);
-  section.append(table('Change history', ['Event', 'Program', 'What happened', 'Observed slot', 'Changed', 'Report after', 'Acknowledged'],
+  section.append(table('Change history', ['Event', 'Program', 'What happened', 'Observed slot', 'Changed', 'Report after', 'Acknowledged', 'Source'],
     newestFirst.map(item => {
       const { event } = item;
       const ack = ackOf(item);
@@ -113,7 +121,7 @@ export function monitoringSection(engagement, mine, context) {
         cell = wanted.has(event.kind) ? 'Needs attention' : 'Not acknowledged';
       }
       return [event.sequence, event.address, event.kind === 'unverifiable' ? 'Could not be verified' : 'Tracked value changed',
-        event.observed_slot ?? 'Nothing read', changes(event), FRESHNESS[event.report_freshness].split(':')[0], cell];
+        event.observed_slot ?? 'Nothing read', changes(event), FRESHNESS[event.report_freshness].split(':')[0], cell, sourceOf(item, who)];
     }), 'No event is recorded.'));
 
   // Needs attention, by this person's own settings.

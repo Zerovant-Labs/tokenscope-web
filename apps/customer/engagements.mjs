@@ -45,6 +45,8 @@ export function select(options, chosen) {
   return node;
 }
 
+// A long table shows its first page and says how many rows are not shown, so a large record stays quick to load and to read.
+export const TABLE_PAGE = 100;
 let tables = 0;
 export function table(title, heads, rows, empty) {
   const section = element('section');
@@ -60,17 +62,31 @@ export function table(title, heads, rows, empty) {
   const head = grid.createTHead().insertRow();
   for (const name of heads) head.append(element('th', name, { scope: 'col' }));
   const body = grid.createTBody();
-  for (const row of rows) {
-    const line = body.insertRow();
-    // A cell is text, or a control built by this application.
-    row.forEach((value, index) => {
-      if (value instanceof Node) line.insertCell().append(value);
-      else line.append(facts && index === 0 ? element('th', value, { scope: 'row' }) : element('td', value));
-    });
-  }
+  const add = list => {
+    for (const row of list) {
+      const line = body.insertRow();
+      // A cell is text, or a control built by this application.
+      row.forEach((value, index) => {
+        if (value instanceof Node) line.insertCell().append(value);
+        else line.append(facts && index === 0 ? element('th', value, { scope: 'row' }) : element('td', value));
+      });
+    }
+  };
+  add(rows.slice(0, TABLE_PAGE));
   const scroll = element('div', null, { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': title });
   scroll.append(grid);
   section.append(scroll);
+  if (rows.length > TABLE_PAGE) {
+    const note = element('p', `Showing ${TABLE_PAGE} of ${rows.length} rows.`);
+    const more = element('button', `Show the remaining ${rows.length - TABLE_PAGE} rows`, { type: 'button', 'aria-label': `Show the remaining ${rows.length - TABLE_PAGE} rows of ${title}` });
+    more.addEventListener('click', () => {
+      add(rows.slice(TABLE_PAGE));
+      note.textContent = `Showing all ${rows.length} rows.`;
+      more.remove();
+      scroll.focus();
+    });
+    section.append(note, more);
+  }
   return section;
 }
 

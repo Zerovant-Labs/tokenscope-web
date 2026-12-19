@@ -22,6 +22,14 @@ WCAG 2.2 level AA. Status of that claim: **automated and keyboard checks only.**
 
 The engagement report can be previewed in pages (200 lines, then "Show the remaining N lines") and printed; printing always takes the whole report and hides everything else (`@media print`). Checked on Chromium and WebKit by `tests/customer-workspace.spec.mjs` with `window.print` stubbed. Firefox could not be launched on the development machine (profile error at start), so it was not checked locally. Firefox is covered by the CI `firefox` job, which passed on the merged head of PR 55 (run 50463628205, merge commit ab14392). Chromium and WebKit were run locally.
 
+## Large records
+
+A table of more than 100 rows shows the first 100, says "Showing 100 of N rows." and offers "Show the remaining M rows" (a named button; Enter or Space works). After it, focus moves to the table's own scrolling region and the text says "Showing all N rows." The same cap applies to every table in the workspace. Checked with 200 imported monitoring events at 320 px in `tests/customer-large.spec.mjs` (no horizontal page scroll before or after).
+
+## Scan delivery in the workspace
+
+Each event in Change history has a Source column: delivered by Scan for a named subscription with its signature checked (and the delivery id), or imported by a named person. In both cases the chain observation inside is stated as not authenticated. `tests/customer-scan-delivery.spec.mjs` runs Scan's real sender (`SCAN_MONITOR_BIN`, `SCAN_FIXTURES`; skipped when unset, and not part of CI because CI does not build Scan) against the receiver and checks the subscription's highest sequence, "no gaps", five rows each from Scan, freshness stated as Scan states it, and that a second delivery under another consumer name adds nothing.
+
 ## Notifications
 
 The Notifications panel lists, across every engagement the person can see, the monitoring events that match their own notice settings and are not acknowledged, and the retest requests waiting for a person. The navigation button carries the count. It is a list inside the workspace: no email or other delivery exists, and nothing runs a retest. An engagement with no settings from the person lists nothing and says so. Checked in `tests/customer-workspace.spec.mjs` (member with settings, viewer without).
