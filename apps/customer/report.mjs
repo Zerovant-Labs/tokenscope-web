@@ -25,6 +25,27 @@ export function reportText(r) {
   return out.join('\n');
 }
 
+// A large report is shown in pages so the page stays responsive; printing always takes all of it.
+export const PREVIEW_LINES = 200;
+export const sections = text => text.split('\n\n').map(block => block.split('\n')).filter(lines => lines.some(Boolean));
+
+// The printable document: one heading per section, one paragraph or list per block. Plain text nodes only.
+export function printable(r, limit = Infinity) {
+  const root = element('article', null, { id: 'printable', 'aria-label': 'Printable engagement report' });
+  let left = limit, hidden = 0;
+  for (const lines of sections(reportText(r))) {
+    const [head, ...rest] = lines;
+    const block = element('section');
+    block.append(element('h4', head));
+    const take = rest.slice(0, Math.max(left, 0));
+    hidden += rest.length - take.length;
+    left -= take.length;
+    if (take.length) block.append(element('pre', take.join('\n')));
+    root.append(block);
+  }
+  return { root, hidden };
+}
+
 // context: { fetch: () => Promise<report>, announce, fail }
 export function reportSection(engagement, { fetch, announce, fail }) {
   const section = element('section', null, { 'aria-label': 'Engagement report' });
@@ -45,6 +66,38 @@ export function reportSection(engagement, { fetch, announce, fail }) {
     }));
     return button;
   };
+  const preview = element('div', null, { id: 'report-preview' });
+  const print = element('button', 'Print report', { type: 'button' });
+  const show = element('button', 'Show preview', { type: 'button', 'aria-expanded': 'false' });
+  const fill = async (limit, data) => {
+    const { root, hidden } = printable(data, limit);
+    preview.replaceChildren(root);
+    if (hidden) {
+      const more = element('button', `Show the remaining ${hidden} lines`, { type: 'button' });
+      more.addEventListener('click', () => guard(more, async () => { await fill(Infinity, data); announce('The whole report is shown.'); }));
+      preview.append(more);
+    }
+  };
+  show.addEventListener('click', () => guard(show, async () => {
+    try {
+      await fill(PREVIEW_LINES, await fetch());
+      show.setAttribute('aria-expanded', 'true');
+      announce('Report preview shown.');
+    } catch (error) {
+      fail(`The report preview was not shown: ${error.message}`);
+    }
+  }));
+  print.addEventListener('click', () => guard(print, async () => {
+    try {
+      await fill(Infinity, await fetch());
+      document.body.classList.add('printing');
+      window.addEventListener('afterprint', () => document.body.classList.remove('printing'), { once: true });
+      window.print();
+    } catch (error) {
+      fail(`The report was not printed: ${error.message}`);
+    }
+  }));
+  section.append(show, ' ', print, preview);
   section.append(save('Download report (JSON)', 'engagement-report.json', 'application/json', data => JSON.stringify(data, null, 2)), ' ',
     save('Download report (text)', 'engagement-report.txt', 'text/plain', reportText));
   return section;

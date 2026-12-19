@@ -18,6 +18,10 @@ WCAG 2.2 level AA. Status of that claim: **automated and keyboard checks only.**
 - Dialogs: named, focus starts on Cancel, the page behind is inert, Escape closes, and focus returns to the opener.
 - Results go to a polite status region and failures to an assertive alert region.
 
+## Report preview and printing
+
+The engagement report can be previewed in pages (200 lines, then "Show the remaining N lines") and printed; printing always takes the whole report and hides everything else (`@media print`). Checked on Chromium and WebKit by `tests/customer-workspace.spec.mjs` with `window.print` stubbed. **Firefox could not be launched on the development machine** (profile error at start), so the cross-browser check is not complete and is not claimed. This is an environment limit, not a result.
+
 ## Not checked
 
 Screen-reader output and reading order as heard, zoom beyond the 320 px reflow already tested, forced-colors mode, voice control, and browsers other than Chromium.
