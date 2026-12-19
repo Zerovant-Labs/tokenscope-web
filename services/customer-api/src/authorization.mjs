@@ -22,6 +22,11 @@ export const POLICY = Object.freeze({
   preference: { read: ALL, create: ALL, update: ALL },
   // Scan's pilot report, imported as recorded by whoever may import evidence; reviewers read it like evidence.
   pilotreport: { read: [...ALL, 'staff_reviewer'], create: WRITERS },
+  // The signers an organization trusts for Scan's signed reports; the owner registers them.
+  signerset: { read: ALL, create: ['owner'] },
+  // A program's monitor subscription at Scan, tied to one engagement, and the retest requests its events raise for a person to approve or decline.
+  monitorsubscription: { read: ALL, create: WRITERS },
+  retestrequest: { read: ALL, update: WRITERS },
   // A request for help, written by the customer for staff: the one customer-authored record a staff administrator reads, and only this one.
   supportrequest: { read: [...ALL, 'staff_admin'], create: WRITERS, update: [...WRITERS, 'staff_admin'] },
   // The engagement report assembled from records the caller may already read.

@@ -9,7 +9,7 @@ import { reviewWorkView } from './reviewer.mjs';
 import { settingsView } from './settings.mjs';
 import { supportView } from './support.mjs';
 
-const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'monitorevents', 'acknowledgments', 'preferences', 'pilotreports'];
+const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'monitorevents', 'acknowledgments', 'preferences', 'pilotreports', 'signersets', 'monitorsubscriptions', 'retestrequests'];
 const $ = id => document.getElementById(id);
 let session = null;
 // Ends every request still in flight when the session ends.
@@ -125,7 +125,7 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
   try {
     const engagement = await api('GET', `${base()}/engagements/${engagementId}`);
     // Reviewers do not read consent records; the service checks consent for them.
-    const skipped = name => ['consents', 'monitorevents', 'acknowledgments', 'preferences'].includes(name) && session.role === 'staff_reviewer';
+    const skipped = name => ['consents', 'monitorevents', 'acknowledgments', 'preferences', 'signersets', 'monitorsubscriptions', 'retestrequests'].includes(name) && session.role === 'staff_reviewer';
     const [lists, members, retained] = await Promise.all([
       Promise.all(COLLECTIONS.map(async name => [name, skipped(name) ? [] : (await api('GET', `${base()}/${name}`)).items])),
       session.role === 'owner' ? api('GET', `${base()}/memberships`).then(r => r.items) : [],

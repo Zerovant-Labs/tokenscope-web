@@ -13,6 +13,13 @@ const DISPOSITION = { confirmed: 'Confirmed', confirmed_with_qualification: 'Con
   needs_information: 'Needs more evidence', rejected_property_or_fixture: 'Rejected: property or fixture' };
 export const dispositionLabel = value => DISPOSITION[value] ?? value;
 
+// Authenticated and unauthenticated are never worded alike. A key revoked since the report was loaded is said so.
+export function originText(a) {
+  if (!a) return 'Unauthenticated: no signature or provenance';
+  if (a.status !== 'authenticated') return `Unauthenticated: ${a.basis}`;
+  const now = a.current && a.current.state !== 'authenticated' ? ` REJECTED NOW: ${String(a.current.reason).replaceAll('_', ' ')}. Do not rely on it.` : '';
+  return `Authenticated: signed by ${a.signer} with key ${a.key_id} (signed at ${a.signed_at}). ${a.basis}.${now}`;
+}
 const short = digest => (digest ? `${digest.slice(0, 12)}…` : 'None');
 const RELATION = {
   no_previous_report: 'First report loaded for this engagement.',
@@ -42,7 +49,7 @@ function reportBlock(report, index, all, mine, revisions) {
   block.append(element('h3', `Pilot report ${index + 1}, loaded ${when(report.created_at)}`));
   const revision = revisions.find(v => v.id === report.revision_id);
   block.append(table(`Scope and program digest, report ${index + 1}`, ['Item', 'Recorded'], [
-    ['Origin of this report', report.authenticity ? `${report.authenticity.status === 'unauthenticated' ? 'Unauthenticated' : 'Authenticated'}: ${report.authenticity.basis}` : 'Unauthenticated: no signature or provenance'],
+    ['Origin of this report', originText(report.authenticity)],
     ['Program', r.scope.program_id],
     ['Pinned program digest', r.scope.program_sha256 ?? 'None pinned'],
     ['Observed program digest', r.observed_program_sha256 ?? 'None observed'],
@@ -78,7 +85,7 @@ function reportBlock(report, index, all, mine, revisions) {
 function loadForm(engagement, context) {
   const form = element('form', null, { 'aria-label': 'Load a pilot report' });
   form.append(element('h3', 'Load a pilot report'));
-  form.append(element('p', 'A pilot-report.json file written by Scan\'s pilot command (schema tokenscope-scan.pilot-report.v1), synthetic data only. Its program digest must match a revision registered above; the report is stored as recorded.'));
+  form.append(element('p', 'A pilot-report.json file written by Scan\'s pilot command (schema tokenscope-scan.pilot-report.v1), or a signed report (tokenscope-scan.signed-report.v1) that is checked against the signers registered below, synthetic data only. Its program digest must match a revision registered above; the report is stored as recorded.'));
   const file = field(form, 'Scan pilot report (JSON)', element('input', null, { type: 'file', accept: '.json,application/json', required: '' }));
   form.append(element('button', 'Load pilot report'));
   form.addEventListener('submit', event => {
@@ -89,7 +96,30 @@ function loadForm(engagement, context) {
       if (!chosen.size || chosen.size > MAX_BYTES) return context.fail('The file must be between 1 byte and 60 KiB.');
       let document;
       try { document = JSON.parse(await chosen.text()); } catch { return context.fail('The file is not valid JSON.'); }
-      await context.act(['POST', 'pilotreports', { engagement_id: engagement.id, document }], 'Pilot report loaded.');
+      // A signed envelope is sent as such, to be verified by the service; anything else as a plain report.
+      const body = document?.schema === 'tokenscope-scan.signed-report.v1' ? { signed_document: document } : { document };
+      await context.act(['POST', 'pilotreports', { engagement_id: engagement.id, ...body }], 'Pilot report loaded.');
+    });
+  });
+  return form;
+}
+
+function signersForm(context, signers) {
+  const form = element('form', null, { 'aria-label': 'Register trusted signers' });
+  form.append(element('h3', 'Trusted signers for signed reports'));
+  form.append(element('p', signers.length ? `${signers.length} signers file${signers.length === 1 ? '' : 's'} registered. A key listed again in a newer file replaces its earlier entry, which is how a key is revoked.`
+    : 'None registered, so a signed report cannot be verified and is refused. A signers file (tokenscope-scan.signers.v1, synthetic only) lists the keys you trust; a valid signature shows only that the holder of a listed key signed the bytes.'));
+  const file = field(form, 'Trusted signers (JSON)', element('input', null, { type: 'file', accept: '.json,application/json', required: '' }));
+  form.append(element('button', 'Register signers'));
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    guard(form, async () => {
+      const chosen = file.files[0];
+      if (!chosen) return;
+      if (!chosen.size || chosen.size > MAX_BYTES) return context.fail('The file must be between 1 byte and 60 KiB.');
+      let document;
+      try { document = JSON.parse(await chosen.text()); } catch { return context.fail('The file is not valid JSON.'); }
+      await context.act(['POST', 'signersets', { document }], 'Signers registered.');
     });
   });
   return form;
@@ -103,6 +133,7 @@ export function pilotSection(engagement, mine, context) {
   const reports = [...mine('pilotreports')].sort((a, b) => a.created_at - b.created_at);
   if (!reports.length) section.append(element('p', 'No pilot report has been loaded.'));
   reports.forEach((report, i) => section.append(reportBlock(report, i, reports, mine, mine('revisions'))));
+  if (context.session.role === 'owner') section.append(signersForm(context, context.signers));
   if (['owner', 'member'].includes(context.session.role) && engagement.status === 'active') section.append(loadForm(engagement, context));
   return section;
 }

@@ -11,6 +11,8 @@ import { directorySink, recoverFromSink } from '../src/production.mjs';
 import { connect } from '../src/postgres.mjs';
 import { createService } from '../src/server.mjs';
 import { pilotFlow } from '../pilot/flow.mjs';
+import { signedPair } from '../pilot/signing.mjs';
+import { contentSha256, deliveryId, secretFrom, signBody } from '../src/monitor-receiver.mjs';
 
 const people = () => peopleFile(join(L.config, 'people.json'));
 const client = () => apiClient({ port: PORTS.api, outbox: join(L.config, 'outbox.jsonl'), people: people() });
@@ -233,7 +235,22 @@ async function pilot() {
 
   say('\nThe flow, against the running stack');
   const log = [];
+  // Scan's own sample event for a subscription of this run, signed over the exact bytes with the secret the API was given.
+  const sample = JSON.parse(readFileSync(fileURLToPath(new URL('../monitor/event-envelope.json', import.meta.url)), 'utf8'));
+  const subscription = `staging-${hex(4)}`;
+  const monitorSecret = secretFrom(readFileSync(join(L.config, 'monitor.secret')));
+  const envelopeAt = sequence => {
+    const event = { ...structuredClone(sample.event), subscription, sequence, address: first.report.scope.program_id };
+    return { ...sample, delivery_id: deliveryId(event), content_sha256: contentSha256(event), event };
+  };
+  const monitor = { subscription, envelopes: [envelopeAt(1), envelopeAt(2)], async deliver(envelope) {
+    const body = Buffer.from(JSON.stringify(envelope));
+    const response = await fetch(`http://127.0.0.1:${PORTS.api}/v1/monitor/deliveries`, { method: 'POST', body, headers: { 'Content-Type': 'application/json',
+      'X-TokenScope-Signature': signBody(monitorSecret, body), 'X-TokenScope-Delivery': envelope.delivery_id } });
+    return [response.status, await response.json()];
+  } };
   const { summary, ids } = await pilotFlow({ http: (m, p, t, b) => api.call(m, p, t, b), say, log, organizationId, reviewerId, first, second,
+    signed: process.argv.includes('--unsigned') ? undefined : signedPair(first, second), monitor: process.argv.includes('--no-monitor') ? undefined : monitor,
     title: `Pilot staging ${new Date().toISOString().slice(0, 16)}Z`, tokens: { admin, owner, reviewer } });
 
   say('\nIsolation, live');
@@ -257,6 +274,13 @@ async function pilot() {
   const owner2 = await customer();
   const read = async path => (await api.ok('GET', `${base}/${path}`, owner2)).items.filter(r => r.engagement_id === ids.engagement_id);
   const after = { pilotreports: (await read('pilotreports')).length, reviews: (await read('reviews')).length, remediations: (await read('remediations')).map(r => r.status), retests: (await read('retests')).map(r => r.decision) };
+  check(!ids.monitoring || ((await read('monitorevents')).length === 2 && (await read('retestrequests')).every(r => r.state === 'approved_not_run')), 'the delivered monitor events and their decided retest requests survive the restart');
+  if (ids.monitoring) {
+    const [d1, a1] = await monitor.deliver(monitor.envelopes[0]);
+    const [d2, a2] = await monitor.deliver(envelopeAt(9));
+    const bad = await fetch(`http://127.0.0.1:${PORTS.api}/v1/monitor/deliveries`, { method: 'POST', body: JSON.stringify(monitor.envelopes[0]), headers: { 'Content-Type': 'application/json', 'X-TokenScope-Signature': `sha256=${'0'.repeat(64)}` } });
+    check(d1 === 200 && a1.status === 'duplicate' && d2 === 202 && a2.status === 'gap' && a2.last_sequence === 2 && bad.status === 401, 'after the restart the receiver still knows sequence 2: a repeat is a duplicate, a skip is a gap, a bad signature is refused');
+  }
   check(after.pilotreports === 2 && after.reviews === ids.review_ids.length && after.retests.length === ids.retest_ids.length && after.remediations.every(s => s === 'closed'), 'both reports, the review, the remediation and the retest survive the restart');
   const result = { ...summary, ...ids, live_checks: checks, after_restart: after };
   writeFileSync(join(L.home, 'pilot-result.json'), JSON.stringify(result, null, 1), { mode: 0o600 });

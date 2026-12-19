@@ -25,4 +25,11 @@ test('the walkthrough loads two reports, refuses the stale evidence, and closes 
   }
   assert.deepEqual(out.findings.map(f => [f.key, f.final_status]), [[out.finding_keys[0], 'closed']]);
   assert.deepEqual(out.findings[0].retest_id, out.retest_ids[0]);
+  // Signing and monitoring, added for the Master demo: authenticated reports from two keys, and two deliveries.
+  assert.deepEqual(out.authenticity.map(a => [a.status, a.key_id, a.current]), [['authenticated', 'synthetic-publisher-2026a', 'authenticated'], ['authenticated', 'synthetic-publisher-2026b', 'authenticated']]);
+  assert.match(out.signer_set_id, /^sgn_[0-9a-f]{16}$/);
+  assert.deepEqual(out.monitoring.deliveries.map(d => [d.status, d.last_sequence]), [['accepted', 1], ['accepted', 2]]);
+  assert.ok(out.monitoring.deliveries.every(d => /^[0-9a-f]{64}$/.test(d.content_sha256)));
+  assert.equal(out.monitoring.freshness, 'stale');
+  assert.deepEqual(out.monitoring.retest_request_states, ['approved_not_run', 'approved_not_run']);
 });

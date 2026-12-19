@@ -183,5 +183,35 @@ export function monitoringSection(engagement, mine, context) {
     };
     section.append(form);
   }
+  // Scan's signed deliveries: which subscription feeds this engagement, what it last said, and the retest requests it raised for a person.
+  const subscriptions = mine('monitorsubscriptions');
+  section.append(table('Delivery from Scan', ['Subscription', 'Highest sequence received', 'Saved report', 'Last observed slot'],
+    subscriptions.map(m => [m.subscription, m.last_sequence || 'None yet', FRESHNESS[m.freshness.report_freshness] ?? 'Unknown', m.freshness.last_observed_slot ?? 'Never observed']),
+    'No Scan subscription delivers to this engagement. Events are then only the ones imported above.'));
+  if (writer && !subscriptions.length && engagement.status === 'active') {
+    const form = element('form', null, { 'aria-label': 'Register a Scan subscription' });
+    form.append(element('h3', 'Register a Scan subscription'));
+    form.append(element('p', 'The subscription id Scan uses for this program. Scan\'s deliveries carry a signature the service checks; the chain observation inside them stays unauthenticated.'));
+    const id = field(form, 'Subscription ID', element('input', null, { required: '', maxlength: '64', pattern: '[A-Za-z0-9._-]{1,64}', autocomplete: 'off' }));
+    form.append(element('button', 'Register subscription'));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      guard(form, () => act(['POST', 'monitorsubscriptions', { engagement_id: engagement.id, subscription: id.value.trim() }], 'Subscription registered.'));
+    });
+    section.append(form);
+  }
+  const requests = mine('retestrequests');
+  const STATE = { pending: 'Waiting for a person', approved_not_run: 'Approved: nothing was run', declined: 'Declined' };
+  section.append(table('Retest requests from monitoring', ['Event', 'State', 'Decided by', 'Decision'], requests.map(r => [r.request_id, STATE[r.state] ?? r.state, r.decided_by ?? 'No one yet',
+    r.state !== 'pending' || !writer ? 'None' : (() => {
+      const wrap = element('span');
+      for (const [state, label] of [['approved_not_run', 'Approve'], ['declined', 'Decline']]) {
+        const button = element('button', label, { type: 'button', 'aria-label': `${label} the retest request for ${r.request_id}` });
+        button.addEventListener('click', () => guard(button, () => act(['PATCH', `retestrequests/${r.id}`, { state }], `Retest request ${state === 'declined' ? 'declined' : 'approved'}.`)));
+        wrap.append(button, ' ');
+      }
+      return wrap;
+    })()]), 'No retest request. A request appears when a delivered event leaves the saved report stale or unknown.'));
+  section.append(element('p', 'Approving a retest request records that a person agreed. Scan runs nothing, and neither does this service: a retest is done by someone, then decided by a reviewer.'));
   return section;
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A scripted walkthrough of the pilot review states over real HTTP on loopback, in one process, with synthetic accounts that exist
 // only while it runs (nothing is printed that signs in). Usage:
-//   node pilot/walkthrough.mjs [--first FILE] [--second FILE] [--json]
+//   node pilot/walkthrough.mjs [--first FILE] [--second FILE] [--json] [--unsigned] [--no-monitor]
 // FILE is a pilot-report.json written by tokenscope-scan-pilot (default: the fixtures beside this file). The second report must be for
 // a different observed program digest. Steps: load the first report into an engagement, review its finding, record a remediation, load
 // the second report, submit it as the fix evidence, record the retest, and show the refusals that keep a retest honest.
@@ -10,7 +10,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { totpAt } from '../src/identity.mjs';
 import { createHttpServer, createService } from '../src/server.mjs';
+import { contentSha256, deliveryId, secretFrom, signBody } from '../src/monitor-receiver.mjs';
 import { pilotFlow } from './flow.mjs';
+import { signedPair } from './signing.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
@@ -25,7 +27,9 @@ const say = text => { if (!asJson) console.log(text); };
 
 const offset = -20 * 60_000; // seeded a little in the past, so no one-time code is the current one later
 const outbox = [];
-const service = createService({ now: () => Date.now() + offset, deliver: message => outbox.push(message), providerStatus: { source: 'synthetic', ready: true } });
+const monitorFixtures = new URL('../monitor/', import.meta.url);
+const monitorSecret = secretFrom(readFileSync(new URL('synthetic-secret.txt', monitorFixtures)));
+const service = createService({ now: () => Date.now() + offset, monitorSecret, deliver: message => outbox.push(message), providerStatus: { source: 'synthetic', ready: true } });
 const server = createHttpServer(service);
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
@@ -58,7 +62,19 @@ try {
   const owner = await person('owner@walkthrough.test', org);
   await ok('POST', `${base}/memberships`, owner.token, { email: 'member@walkthrough.test', role: 'member' });
   const member = await person('member@walkthrough.test', org);
-  const { summary, ids } = await pilotFlow({ http, say, log, now: () => Date.now() + offset, organizationId: org, reviewerId: reviewer.id, first, second,
+  // Scan's own sample envelope, for a subscription of this run, at sequences 1 and 2, signed over the exact bytes as Scan's sender does.
+  const sample = JSON.parse(readFileSync(new URL('event-envelope.json', monitorFixtures), 'utf8'));
+  const subscription = `walkthrough-${Math.random().toString(16).slice(2, 10)}`;
+  const envelopeAt = sequence => {
+    const event = { ...structuredClone(sample.event), subscription, sequence, address: first.report.scope.program_id };
+    return { ...sample, delivery_id: deliveryId(event), content_sha256: contentSha256(event), event };
+  };
+  const monitor = { subscription, envelopes: [envelopeAt(1), envelopeAt(2)], async deliver(envelope) {
+    const body = Buffer.from(JSON.stringify(envelope));
+    const response = await fetch(`${origin}/v1/monitor/deliveries`, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-TokenScope-Signature': signBody(monitorSecret, body), 'X-TokenScope-Delivery': envelope.delivery_id } });
+    return [response.status, await response.json()];
+  } };
+  const { summary, ids } = await pilotFlow({ http, say, log, signed: args.includes('--unsigned') ? undefined : signedPair(first, second), monitor: args.includes('--no-monitor') ? undefined : monitor, now: () => Date.now() + offset, organizationId: org, reviewerId: reviewer.id, first, second,
     tokens: { admin: admin.token, owner: owner.token, member: member.token, reviewer: reviewer.token } });
   if (asJson) console.log(JSON.stringify({ ...summary, ...ids }, null, 1));
 } finally {

@@ -112,7 +112,7 @@ export function engagementView(engagement, records, now, context) {
   keeping.append(element('h3', 'Retention and deletion'));
   for (const line of retentionLines(engagement, context.retention, now, when)) keeping.append(element('p', line));
   view.append(keeping);
-  view.append(pilotSection(engagement, mine, context));
+  view.append(pilotSection(engagement, mine, { ...context, signers: records.signersets ?? [] }));
   view.append(remediationSection(engagement, mine, context));
   view.append(monitoringSection(engagement, mine, context));
   return view;
