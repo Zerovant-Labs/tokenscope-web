@@ -4,7 +4,7 @@
 // a finding that a later report no longer lists is "no longer listed", which says nothing about whether it was fixed.
 // Every value is rendered as text. Synthetic data only.
 import { guard } from './kit.mjs';
-import { element, field, newest, retestStatus, table, when } from './engagements.mjs';
+import { element, field, standingText, table, when } from './engagements.mjs';
 
 const MAX_BYTES = 60 * 1024;
 const STATUS = { assessed: 'Assessed', inconclusive: 'Inconclusive', unassessed: 'Not assessed' };
@@ -31,29 +31,28 @@ const SCAN_WORD = { no_prior_assessment: 'No earlier assessment pinned', digest_
   digest_changed: 'Digest changed since the pinned earlier assessment', unknown: 'Unknown' };
 
 // The report's findings against the latest review of each, and its fix state.
-function findingRows(report, mine) {
+function findingRows(report, reviews) {
   return report.report.findings.map(f => {
-    const review = newest(mine('reviews'), r => r.pilot_report_id === report.id && r.finding_key === f.key);
-    const fix = review && newest(mine('remediations'), r => r.review_id === review.id);
+    // The service sends the latest review of each pilot finding, with where its fix stands.
+    const review = reviews.find(r => r.pilot_report_id === report.id && r.finding_key === f.key);
     const against = report.compare.findings;
     const listing = against.new.includes(f.key) ? 'New in this report' : against.still_reported.includes(f.key) ? 'Also listed in the previous report' : '';
     return [f.title, `${f.rule_id} (${f.instruction || 'no instruction'})`, `${f.severity} (Scan's own label)`, f.evidence || 'None', listing || 'Listed',
       review ? `${dispositionLabel(review.disposition)}, ${when(review.created_at)}` : 'Not reviewed',
-      review ? retestStatus(fix, mine('retests')) : 'No remediation recorded'];
+      review ? standingText(review.retest_status) : 'No remediation recorded'];
   });
 }
 
-function reportBlock(report, index, all, mine, revisions) {
+function reportBlock(report, index, all, reviews) {
   const block = element('section', null, { 'aria-label': `Pilot report ${index + 1}` });
   const r = report.report;
   block.append(element('h3', `Pilot report ${index + 1}, loaded ${when(report.created_at)}`));
-  const revision = revisions.find(v => v.id === report.revision_id);
   block.append(table(`Scope and program digest, report ${index + 1}`, ['Item', 'Recorded'], [
     ['Origin of this report', originText(report.authenticity)],
     ['Program', r.scope.program_id],
     ['Pinned program digest', r.scope.program_sha256 ?? 'None pinned'],
     ['Observed program digest', r.observed_program_sha256 ?? 'None observed'],
-    ['Registered revision', revision ? `${revision.source_revision}` : 'Unavailable'],
+    ['Registered revision', report.revision_label ?? 'Unavailable'],
     ['Saved scan is of the scoped program', r.scan_matches_scope ? 'Yes' : 'No'],
     ['Saved scan report SHA-256', r.scan_report_sha256],
     ['Token extensions in scope', r.scope.token_extensions.join(', ') || 'None'],
@@ -68,7 +67,7 @@ function reportBlock(report, index, all, mine, revisions) {
     r.items.map(i => [KIND[i.kind] ?? i.kind, i.name, STATUS[i.disposition] ?? i.disposition, i.case, i.detail]),
     'The report lists no items.'));
   block.append(table(`Findings, report ${index + 1}`, ['Finding', 'Rule', 'Severity', 'Evidence pointer', 'Compared with the previous report', 'Review', 'Remediation and retest'],
-    findingRows(report, mine), 'The report lists no findings. That is not a statement that the program has none: see the items above for what was not assessed.'));
+    findingRows(report, reviews), 'The report lists no findings. That is not a statement that the program has none: see the items above for what was not assessed.'));
   if (report.compare.previous_id && report.compare.findings.no_longer_reported.length) {
     const before = all.find(p => p.id === report.compare.previous_id);
     block.append(table(`No longer listed, report ${index + 1}`, ['Finding', 'Note'],
@@ -130,9 +129,26 @@ export function pilotSection(engagement, mine, context) {
   section.append(element('h3', 'Pilot assessment reports'));
   section.append(element('p', 'Reports from Scan\'s pilot command, as recorded. Anything Scan did not assess is shown as not assessed. There is no score or coverage figure. '
     + 'A finding that a later report no longer lists is not thereby fixed: only a reviewer\'s retest decision, on a report for a changed program digest, says that.'));
-  const reports = [...mine('pilotreports')].sort((a, b) => a.created_at - b.created_at);
+  // Reports come a page at a time, oldest first, so a report keeps its number.
+  const reports = mine('pilotreports');
+  const { findings } = context;
   if (!reports.length) section.append(element('p', 'No pilot report has been loaded.'));
-  reports.forEach((report, i) => section.append(reportBlock(report, i, reports, mine, mine('revisions'))));
+  const holder = element('div');
+  section.append(holder);
+  const addTo = list => list.forEach(report => holder.append(reportBlock(report, reports.indexOf(report), reports, findings.pilotReviews)));
+  addTo(reports);
+  if (reports.total > reports.length) {
+    const note = element('p', `Showing ${reports.length} of ${reports.total} pilot reports.`, { 'aria-live': 'polite' });
+    const more = element('button', `Show more pilot reports (${reports.length} of ${reports.total} shown)`, { type: 'button' });
+    more.addEventListener('click', () => guard(more, async () => {
+      const page = await reports.fetchNext();
+      reports.push(...page.items);
+      addTo(page.items);
+      note.textContent = `Showing ${reports.length} of ${reports.total} pilot reports.`;
+      if (reports.length >= reports.total) { more.remove(); } else more.textContent = `Show more pilot reports (${reports.length} of ${reports.total} shown)`;
+    }));
+    section.append(note, more);
+  }
   if (context.session.role === 'owner') section.append(signersForm(context, context.signers));
   if (['owner', 'member'].includes(context.session.role) && engagement.status === 'active') section.append(loadForm(engagement, context));
   return section;

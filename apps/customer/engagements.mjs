@@ -19,15 +19,16 @@ export const when = ms => new Date(ms).toISOString().replace('T', ' ').slice(0, 
 export const consentStatus = (consent, now) => !consent ? 'Not given'
   : consent.status === 'revoked' ? 'Revoked' : now >= consent.expires_at ? 'Expired' : `In force until ${when(consent.expires_at)}`;
 
-// Where a fix stands. Only a recorded retest says that one passed.
-export function retestStatus(remediation, retests = []) {
-  if (!remediation) return 'No remediation recorded';
-  const latest = retests.filter(r => r.remediation_id === remediation.id).at(-1);
-  if (remediation.status === 'fix_submitted') return 'Fix submitted: awaiting retest';
-  if (remediation.status === 'closed') return latest?.decision === 'passed' ? 'Retest passed' : 'Closed by the customer, not retested';
-  if (remediation.status === 'open') return latest?.decision === 'failed' ? 'Retest failed: reopened' : 'Open: no fix submitted';
-  return 'Unknown';
-}
+// Where a fix stands, in words, from the key the service works out (see contract.md, Paging). Only a recorded retest says that one passed.
+export const STANDING = { no_remediation: 'No remediation recorded', fix_submitted: 'Fix submitted: awaiting retest', retest_passed: 'Retest passed',
+  closed_not_retested: 'Closed by the customer, not retested', retest_failed: 'Retest failed: reopened', open: 'Open: no fix submitted', unknown: 'Unknown' };
+export const standingText = key => STANDING[key] ?? 'Unknown';
+
+// The `more` argument of table() for a list the service holds more of than was read: rows of the next page, from one of main's page arrays.
+export const moreOf = (list, rowOf) => list.total > list.length ? { total: list.total, next: async () => {
+  const page = await list.fetchNext();
+  return { rows: page.items.map(rowOf), total: page.total, done: !page.next_after };
+} } : undefined;
 
 // A labelled control appended to a form.
 export function field(form, label, control) {
@@ -122,7 +123,8 @@ export function table(title, heads, rows, empty, more) {
 export const newest = (items, match) => items.filter(match).sort((a, b) => b.created_at - a.created_at)[0];
 
 export function engagementView(engagement, records, now, context) {
-  const mine = name => records[name].filter(r => r.engagement_id === engagement.id);
+  // The service already sent only this engagement's records; the page's own count and way to the next page stay with them.
+  const mine = name => Object.assign(records[name].filter(r => r.engagement_id === engagement.id), { total: records[name].total, fetchNext: records[name].fetchNext });
   const view = element('div');
   view.append(element('h2', engagement.title));
   view.append(table('Authorized scope', ['Item', 'Recorded'], [
@@ -139,20 +141,21 @@ export function engagementView(engagement, records, now, context) {
     view.append(activationSection(engagement, context));
     view.append(consentSection(engagement, mine, context, now));
   }
-  view.append(table('Revision inventory', ['Source revision', 'Program ELF SHA-256', 'Recorded'],
-    mine('revisions').map(r => [r.source_revision, r.elf_sha256, when(r.created_at)]), 'No revision is recorded.'));
-  view.append(table('Evidence submissions', ['Kind', 'Artifact SHA-256', 'Bytes', 'Submitted', 'Revision', 'Review'],
-    [...mine('evidence')].sort((a, b) => b.created_at - a.created_at).map(e => {
-      const review = newest(mine('reviews'), r => r.evidence_id === e.id);
-      return [e.kind, e.artifact_sha256, e.size_bytes, when(e.created_at), mine('revisions').find(r => r.id === e.revision_id)?.source_revision ?? 'Unavailable',
-        review ? `Reviewed ${when(review.created_at)}: ${review.disposition}` : 'No review recorded'];
-    }), 'No evidence has been submitted.'));
-  view.append(table('Report review', ['Evidence SHA-256', 'Disposition', 'Note', 'Retest status'],
-    mine('reviews').map(review => [
-      mine('evidence').find(e => e.id === review.evidence_id)?.artifact_sha256 ?? 'Unavailable',
-      review.disposition, review.note,
-      retestStatus(newest(mine('remediations'), r => r.review_id === review.id), mine('retests')),
-    ]), 'No review is recorded. That does not show the evidence was accepted.'));
+  const revisionRow = r => [r.source_revision, r.elf_sha256, when(r.created_at)];
+  view.append(table('Revision inventory', ['Source revision', 'Program ELF SHA-256', 'Recorded'], records.revisions.map(revisionRow), 'No revision is recorded.', moreOf(records.revisions, revisionRow)));
+  // Evidence and reviews come from the service a page at a time, each evidence with its latest review and each review with where its fix stands.
+  const { findings } = context;
+  const evidenceRow = e => [e.kind, e.artifact_sha256, e.size_bytes, when(e.created_at), e.revision_label ?? 'Unavailable',
+    e.review ? `Reviewed ${when(e.review.created_at)}: ${e.review.disposition}` : 'No review recorded'];
+  view.append(table('Evidence submissions', ['Kind', 'Artifact SHA-256', 'Bytes', 'Submitted', 'Revision', 'Review'], findings.evidence.map(evidenceRow),
+    'No evidence has been submitted.', moreOf(findings.evidence, evidenceRow)));
+  const reviewRow = review => [review.evidence_sha256 ?? 'Unavailable', review.disposition, review.note, standingText(review.retest_status)];
+  view.append(table('Report review', ['Evidence SHA-256', 'Disposition', 'Note', 'Retest status'], findings.reviews.map(reviewRow),
+    'No review is recorded. That does not show the evidence was accepted.', moreOf(findings.reviews, reviewRow)));
+  if (findings.summary?.reviews) {
+    const { open, closed, by_retest_status: by } = findings.summary;
+    view.append(element('p', `Findings: ${findings.summary.reviews} reviewed; ${open} open, ${closed} closed (${by.retest_passed} by a passed retest, ${by.closed_not_retested} closed without a retest); ${by.fix_submitted} awaiting a retest.`));
+  }
   const keeping = element('section', null, { 'aria-label': 'Retention' });
   keeping.append(element('h3', 'Retention and deletion'));
   for (const line of retentionLines(engagement, context.retention, now, when)) keeping.append(element('p', line));

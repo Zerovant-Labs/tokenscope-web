@@ -500,10 +500,10 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
    * address and acknowledged narrowed them). The audit trail takes view=all|changes|refused and order=desc. An unknown name is a 400.
    */
   const REFINEMENTS = ['limit', 'after', 'engagement_id', 'status', 'q', 'order'];
-  const EXTRA = { monitorevent: ['kind', 'address', 'acknowledged', 'expand', 'summary'], evidence: ['expand', 'summary', 'reviewed'], review: ['expand', 'summary', 'retest_status', 'latest'] };
+  const EXTRA = { monitorevent: ['kind', 'address', 'acknowledged', 'expand', 'summary'], evidence: ['expand', 'summary', 'reviewed'], review: ['expand', 'summary', 'retest_status', 'latest', 'pilot'], pilotreport: ['expand'] };
   // Exact-match filters on a record's own fields, for the kinds of record that have them.
   const MATCHES = { consent: ['purpose'], evidence: ['kind', 'revision_id'], review: ['disposition', 'evidence_id', 'pilot_report_id', 'finding_key', 'severity'],
-    remediation: ['review_id', 'assignee_id'], retest: ['remediation_id', 'decision'], monitorsubscription: ['subscription'], pilotreport: ['revision_id'] };
+    remediation: ['review_id', 'assignee_id'], retest: ['remediation_id', 'decision'], monitorsubscription: ['subscription'], pilotreport: ['revision_id'], retestrequest: ['state'] };
   function refine(principal, bucket, type, items, query = {}) {
     const allowed = [...REFINEMENTS, ...(EXTRA[type] ?? []), ...(MATCHES[type] ?? [])];
     for (const name of Object.keys(query)) if (!allowed.includes(name)) stop(400, 'invalid request');
@@ -529,6 +529,10 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       if (query[name] === undefined) continue;
       if (!/^[A-Za-z0-9_.:|-]{1,128}$/.test(query[name])) bad();
       items = items.filter(item => item[name] === query[name]);
+    }
+    if (type === 'pilotreport' && query.expand !== undefined) {
+      if (query.expand !== 'revision') bad();
+      items = items.map(report => ({ ...report, revision_label: bucket.revision.get(report.revision_id)?.source_revision ?? null }));
     }
     if (type === 'evidence' || type === 'review') {
       const found = findings(principal, bucket, type, items, query, extra);
@@ -570,6 +574,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (query.reviewed !== undefined && (type !== 'evidence' || !['true', 'false'].includes(query.reviewed))) stop(400, 'invalid request');
     if (query.retest_status !== undefined && !RETEST_STATUSES.includes(query.retest_status)) stop(400, 'invalid request');
     if (query.latest !== undefined && (type !== 'review' || query.latest !== 'finding')) stop(400, 'invalid request');
+    if (query.pilot !== undefined && query.pilot !== '1') stop(400, 'invalid request');
+    if (query.pilot) items = items.filter(r => r.finding_key);
     if (query.summary !== undefined && query.summary !== '1') stop(400, 'invalid request');
     const want = query.expand !== undefined || query.summary !== undefined || query.reviewed !== undefined || query.retest_status !== undefined;
     if (!want && query.latest === undefined) return { items };
@@ -581,7 +587,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (type === 'evidence') {
       if (query.summary) extra.summary = { evidence: items.length, reviewed: items.filter(e => latestReview.has(e.id)).length, unreviewed: items.filter(e => !latestReview.has(e.id)).length };
       if (query.reviewed !== undefined) items = items.filter(e => latestReview.has(e.id) === (query.reviewed === 'true'));
-      if (query.expand) items = items.map(e => ({ ...e, review: latestReview.has(e.id) ? { id: latestReview.get(e.id).id, created_at: latestReview.get(e.id).created_at, disposition: latestReview.get(e.id).disposition } : null }));
+      const revisionOf = id => bucket.revision.get(id)?.source_revision ?? null;
+      if (query.expand) items = items.map(e => ({ ...e, revision_label: revisionOf(e.revision_id), review: latestReview.has(e.id) ? { id: latestReview.get(e.id).id, created_at: latestReview.get(e.id).created_at, disposition: latestReview.get(e.id).disposition } : null }));
       return { items };
     }
     if (query.latest) {
@@ -613,7 +620,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
         const fix = fixBy.get(r.id) ?? null;
         const retests = fix ? (retestsBy.get(fix.id) ?? []) : [];
         const ids = new Set([r.evidence_id, fix?.evidence_id, ...(fix?.history ?? []).map(h => h.evidence_id), ...retests.map(t => t.evidence_id)].filter(Boolean));
-        return { ...r, evidence_sha256: evidenceBy.get(r.evidence_id)?.artifact_sha256 ?? null, retest_status: stateOf(r), fix: fix && present(bucket, 'remediation', fix),
+        return { ...r, finding_title: r.finding_key ? (bucket.pilotreport.get(r.pilot_report_id)?.report?.findings?.find(f => f.key === r.finding_key)?.title ?? null) : null,
+          evidence_sha256: evidenceBy.get(r.evidence_id)?.artifact_sha256 ?? null, retest_status: stateOf(r), fix: fix && present(bucket, 'remediation', fix),
           retests: retests.slice(-MAX_RETESTS_SHOWN).map(t => present(bucket, 'retest', t)), retest_count: retests.length, evidence_labels: Object.fromEntries([...ids].map(id => [id, label(id)])) };
       });
     }

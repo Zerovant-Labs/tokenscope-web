@@ -385,7 +385,7 @@ test('interruption, refusal, repetition and stale data are each said plainly', a
   await page.unroute(settings);
 
   // A refresh that fails keeps what was shown and marks it out of date.
-  const reviews = /\/v1\/organizations\/[^/]+\/reviews$/;
+  const reviews = /\/v1\/organizations\/[^/]+\/reviews(\?.*)?$/;
   await page.route(reviews, route => route.abort());
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(view.locator('.stale')).toContainText('may be out of date');
@@ -395,7 +395,7 @@ test('interruption, refusal, repetition and stale data are each said plainly', a
   await expect(view.locator('.stale')).toHaveCount(0);
 
   // An engagement that cannot be loaded says why, and Retry loads it once the service answers.
-  const evidence = /\/v1\/organizations\/[^/]+\/evidence$/;
+  const evidence = /\/v1\/organizations\/[^/]+\/evidence(\?.*)?$/;
   await page.route(evidence, route => route.abort());
   await page.getByRole('button', { name: 'Empty synthetic (active)' }).click();
   await expect(view).toContainText('Could not load this. The service could not be reached');

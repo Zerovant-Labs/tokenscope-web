@@ -24,22 +24,25 @@ export function collectNotices(records) {
   return { notices: notices.sort((a, b) => b.at - a.at), unset };
 }
 
-export const countText = n => n === 0 ? 'Notifications' : `Notifications (${n})`;
+export const countText = (n, partial = false) => n === 0 && !partial ? 'Notifications' : `Notifications (${n}${partial ? '+' : ''})`;
 
 // context: { api, base, open(engagementId) }
 export async function loadNotices({ api, base }) {
-  const list = async path => (await api('GET', `${base}/${path}`)).items;
-  // Only events nobody has acknowledged come from the service, so the count does not depend on how many were ever recorded.
-  const [engagements, monitorevents, preferences, retestrequests] =
-    await Promise.all(['engagements', 'monitorevents?acknowledged=false&order=desc', 'preferences', 'retestrequests'].map(list));
-  return collectNotices({ engagements, monitorevents, acknowledgments: [], preferences, retestrequests });
+  const page = async path => api('GET', `${base}/${path}`);
+  // The service sends the newest unacknowledged events (a page of 500), the pending retest requests and the engagements' names; a count that
+  // stops at a page says so with a plus sign rather than claiming to be exact.
+  const [engagements, events, preferences, requests] = await Promise.all([page('engagements?limit=500'), page('monitorevents?acknowledged=false&order=desc&limit=500'),
+    page('preferences?limit=500'), page('retestrequests?state=pending&limit=500')]);
+  const result = collectNotices({ engagements: engagements.items, monitorevents: events.items, acknowledgments: [], preferences: preferences.items, retestrequests: requests.items });
+  return { ...result, partial: [engagements, events, preferences, requests].some(p => p.next_after) };
 }
 
 export async function notificationsView(context) {
-  const { notices, unset } = await loadNotices(context);
+  const { notices, unset, partial } = await loadNotices(context);
   const view = element('div');
   view.append(element('h2', 'Notifications'));
   view.append(element('p', 'What needs attention in this workspace, by your own notice settings. Nothing is sent by email or any other route, and nothing here runs a retest.'));
+  if (partial) view.append(element('p', 'More records exist than were read here: the newest 500 of each kind are counted, so there may be more items than shown.', { role: 'status' }));
   view.append(element('p', notices.length ? `${notices.length} item${notices.length === 1 ? '' : 's'} need attention.` : 'Nothing needs attention. That does not show that nothing changed: it covers only the events you chose to watch.'));
   view.append(table('Needs attention', ['When', 'Engagement', 'What', 'Detail', 'Next'], notices.map(n => {
     const open = element('button', 'Open', { type: 'button', 'aria-label': `Open ${n.title}` });

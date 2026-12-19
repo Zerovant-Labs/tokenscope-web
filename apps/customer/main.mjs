@@ -11,7 +11,11 @@ import { begin, finish, providers } from './federated.mjs';
 import { countText, loadNotices, notificationsView } from './notifications.mjs';
 import { supportView } from './support.mjs';
 
-const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'preferences', 'pilotreports', 'signersets', 'monitorsubscriptions', 'retestrequests'];
+// What an engagement screen reads, each as one page the service sends (never the whole list): how to ask, and how many to read at once.
+// Anything longer stays on the service, and the table that shows it fetches the next page when asked.
+const COLLECTIONS = { consents: 'order=desc&limit=100', revisions: 'order=desc&limit=100', preferences: 'limit=100', pilotreports: 'expand=revision&limit=20', signersets: 'limit=100',
+  monitorsubscriptions: 'limit=100', retestrequests: 'limit=100' };
+const NOT_BY_ENGAGEMENT = ['signersets'];
 const $ = id => document.getElementById(id);
 let session = null;
 // Ends every request still in flight when the session ends.
@@ -34,7 +38,7 @@ const fail = text => { say('status', ''); say('alert', text); };
 // A refusal or failure, unless the session ending has already said so.
 const report = (prefix, error) => { if (!error.silent) fail(`${prefix}${error.message}`); };
 
-async function api(method, path, body, raw, follow = true) {
+async function api(method, path, body, raw) {
   const send = async () => {
     const headers = {};
     if (session) headers.Authorization = `Bearer ${session.token}`;
@@ -65,24 +69,7 @@ async function api(method, path, body, raw, follow = true) {
   // One change at a time: a second click or a second tab of work cannot repeat it.
   const leaving = method === 'DELETE' && path === '/session';
   if (method !== 'GET') return leaving ? send() : exclusive(send);
-  const data = await send();
-  return follow ? followPages(data, path) : data;
-}
-
-// A list the service cut into pages is read on, a page at a time, up to 20 pages (10 000 records). A longer one is returned as far as it was
-// read, marked `truncated`, with `total` saying how many exist, and the screen that asked says so; nothing is shown as complete when it is not.
-const MAX_PAGES = 20;
-async function followPages(data, path) {
-  if (!data?.next_after) return data;
-  const items = [...data.items];
-  let next = data.next_after;
-  for (let page = 1; next; page += 1) {
-    if (page >= MAX_PAGES) return { ...data, items, next_after: next, truncated: true };
-    const more = await api('GET', `${path}${path.includes('?') ? '&' : '?'}after=${encodeURIComponent(next)}`, undefined, undefined, false);
-    items.push(...more.items);
-    next = more.next_after;
-  }
-  return { ...data, items, next_after: undefined };
+  return send();
 }
 
 function signedOut(message, { problem = true } = {}) {
@@ -146,26 +133,40 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
   try {
     const engagement = await api('GET', `${base()}/engagements/${engagementId}`);
     // Reviewers do not read consent records; the service checks consent for them.
-    const cutOff = [];
     const skipped = name => ['consents', 'monitorevents', 'acknowledgments', 'preferences', 'signersets', 'monitorsubscriptions', 'retestrequests'].includes(name) && session.role === 'staff_reviewer';
+    // One page of a list, as an array that knows how many exist and how to read the next page. Never the whole list.
+    const pageOf = async (name, query) => {
+      const url = after => `${base()}/${name}?${query}${after ? `&after=${encodeURIComponent(after)}` : ''}`;
+      const first = await api('GET', url());
+      let cursor = first.next_after;
+      return Object.assign(first.items, { total: first.total, summary: first.summary, async fetchNext() {
+        const next = await api('GET', url(cursor));
+        cursor = next.next_after;
+        return next;
+      } });
+    };
+    const scoped = `engagement_id=${engagementId}`;
     // Scan's events stay on the service: the first page, with a summary of all of them, and a loader for narrower or later pages.
     const load = async (p = {}, after, { summary = false, limit = TABLE_PAGE } = {}) => {
       const qs = new URLSearchParams({ engagement_id: engagementId, expand: 'acknowledgment', limit: String(limit), order: p.order ?? 'desc' });
       for (const [name, value] of [['q', p.q], ['kind', p.kind], ['acknowledged', p.unacked ? 'false' : ''], ['after', after], ['summary', summary ? '1' : '']]) if (value) qs.set(name, value);
-      return api('GET', `${base()}/monitorevents?${qs}`, undefined, undefined, false);
+      return api('GET', `${base()}/monitorevents?${qs}`);
     };
     const params = monitorParams.get(engagementId) ?? { order: 'desc' };
     monitorParams.set(engagementId, params);
-    const [lists, members, retained, firstPage] = await Promise.all([
-      Promise.all(COLLECTIONS.map(async name => {
-        const answer = skipped(name) ? { items: [] } : await api('GET', `${base()}/${name}`);
-        if (answer.truncated) cutOff.push(`${name} (${answer.items.length} of ${answer.total})`);
-        return [name, answer.items];
-      })),
-      session.role === 'owner' ? api('GET', `${base()}/memberships`).then(r => r.items) : [],
+    const [lists, members, retained, firstPage, evidence, reviews, pilotReviews] = await Promise.all([
+      Promise.all(Object.entries(COLLECTIONS).map(async ([name, query]) => [name, skipped(name) ? Object.assign([], { total: 0 }) : await pageOf(name, NOT_BY_ENGAGEMENT.includes(name) ? query : `${scoped}&${query}`)])),
+      session.role === 'owner' ? api('GET', `${base()}/memberships?limit=500`).then(r => Object.assign(r.items, { total: r.total })) : [],
       retention(),
       skipped('monitorevents') ? { items: [], total: 0, summary: { events: 0, highest: 0, gaps: [], programs: [], unacknowledged_by_kind: {} } } : load(params, undefined, { summary: true }),
+      // Findings are worked out by the service: each evidence with its latest review, each review with its fix, retests and where it stands.
+      pageOf('evidence', `${scoped}&order=desc&expand=review&limit=100`),
+      pageOf('reviews', `${scoped}&expand=finding&summary=1&limit=25`),
+      api('GET', `${base()}/reviews?${scoped}&pilot=1&latest=finding&expand=finding&limit=500`).then(r => r.items),
     ]);
+    const findings = { evidence, reviews, summary: reviews.summary, pilotReviews };
+    // The consents still in force for each purpose, asked of the service so one beyond the first page of the record is not missed.
+    const liveConsents = skipped('consents') ? {} : Object.fromEntries(await Promise.all(['import_evidence', 'staff_review'].map(async purpose => [purpose, await pageOf('consents', `${scoped}&purpose=${purpose}&status=active&limit=100`)])));
     const monitor = { params, load, page: firstPage, summary: firstPage.summary };
     if (mine !== shown || !session) return false;
     const records = Object.fromEntries(lists);
@@ -181,9 +182,9 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
       else fail(`${done} It was saved, but the page could not be refreshed. Use Refresh to see the current state.`);
     };
     const post = (path, body) => api('POST', `${base()}/${path}`, body);
-    const view = engagementView(engagement, records, Date.now(), { monitor, session, members, act, post, announce, fail, retention: retained,
+    const view = engagementView(engagement, records, Date.now(), { monitor, findings, liveConsents, session, members, act, post, announce, fail, retention: retained,
       refresh: () => show(engagement.id, { quiet: true }) });
-    const revisions = records.revisions.filter(r => r.engagement_id === engagement.id);
+    const revisions = records.revisions;
     if (session.role !== 'staff_reviewer') view.append(reportSection(engagement, { fetch: () => api('GET', `${base()}/engagements/${engagement.id}/report`), announce, fail }));
     const refresh = element('button', 'Refresh', { type: 'button' });
     refresh.addEventListener('click', () => guard(refresh, async () => { if (await show(engagement.id)) announce('Engagement refreshed.'); }));
@@ -195,7 +196,6 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
     if (['owner', 'member'].includes(session.role) && engagement.status === 'active' && revisions.length) {
       view.append(submissionForm(engagement, revisions, (record, bytes, problem) => submit(engagement, record, bytes, problem)));
     }
-    if (cutOff.length) view.querySelector('h2').after(element('p', `Not everything is shown: ${cutOff.join(', ')}. The service holds more records of these kinds than this page loads, so counts and statuses here may be incomplete.`, { class: 'stale', role: 'status' }));
     container.dataset.engagement = engagement.id;
     container.replaceChildren(view);
     const heading = view.querySelector('h2');
@@ -260,19 +260,38 @@ async function submit(engagement, record, bytes, problem) {
 }
 
 async function listEngagements() {
-  const engagements = (await api('GET', `${base()}/engagements`)).items;
+  const first = await api('GET', `${base()}/engagements?limit=100`);
+  const engagements = [...first.items];
   retentions.delete(organizationId);
-  $('engagements').replaceChildren(...engagements.map(engagement => {
+  const rowOf = engagement => {
     const button = element('button', `${engagement.title} (${engagement.status})`,
       { type: 'button', 'aria-pressed': String(engagement.id === selected) });
     button.addEventListener('click', () => {
-      for (const other of $('engagements').querySelectorAll('button')) other.setAttribute('aria-pressed', String(other === button));
+      for (const other of $('engagements').querySelectorAll('button[aria-pressed]')) other.setAttribute('aria-pressed', String(other === button));
       show(engagement.id, { focus: true });
     });
     const item = element('li');
     item.append(button);
     return item;
-  }));
+  };
+  $('engagements').replaceChildren(...engagements.map(rowOf));
+  // The rest stay on the service until asked for.
+  let cursor = first.next_after;
+  if (cursor) {
+    const more = element('li');
+    const button = element('button', '', { type: 'button' });
+    const label = () => `Show more engagements (${engagements.length} of ${first.total} shown)`;
+    button.textContent = label();
+    button.addEventListener('click', () => guard(button, async () => {
+      const next = await api('GET', `${base()}/engagements?limit=100&after=${encodeURIComponent(cursor)}`);
+      cursor = next.next_after;
+      engagements.push(...next.items);
+      more.before(...next.items.map(rowOf));
+      if (cursor) button.textContent = label(); else more.remove();
+    }));
+    more.append(button);
+    $('engagements').append(more);
+  }
   return engagements;
 }
 
@@ -370,7 +389,7 @@ async function refreshBadge() {
   const button = $('navigation').querySelector('button[data-panel="notifications"]');
   if (!button) return;
   try {
-    button.textContent = countText((await loadNotices({ api, base: base() })).notices.length);
+    { const found = await loadNotices({ api, base: base() }); button.textContent = countText(found.notices.length, found.partial); }
   } catch {
     button.textContent = PANELS.notifications;
   }

@@ -1,7 +1,7 @@
 // WEB17: the change history Scan's read-only monitor recorded for an engagement's
 // programs. Monitoring never signs, sends or retests; a person decides on a retest.
 // Every value is rendered as text, and the service decides who may do what.
-import { TABLE_PAGE, element, field, select, table, when } from './engagements.mjs';
+import { TABLE_PAGE, element, field, moreOf, select, table, when } from './engagements.mjs';
 import { guard } from './kit.mjs';
 
 export const KINDS = [['metadata_changed', 'A tracked value changed'], ['unverifiable', 'A value could not be verified']];
@@ -221,9 +221,9 @@ export function monitoringSection(engagement, mine, context) {
   }
   // Scan's signed deliveries: which subscription feeds this engagement, what it last said, and the retest requests it raised for a person.
   const subscriptions = mine('monitorsubscriptions');
+  const subscriptionRow = m => [m.subscription, m.last_sequence || 'None yet', FRESHNESS[m.freshness.report_freshness] ?? 'Unknown', m.freshness.last_observed_slot ?? 'Never observed'];
   section.append(table('Delivery from Scan', ['Subscription', 'Highest sequence received', 'Saved report', 'Last observed slot'],
-    subscriptions.map(m => [m.subscription, m.last_sequence || 'None yet', FRESHNESS[m.freshness.report_freshness] ?? 'Unknown', m.freshness.last_observed_slot ?? 'Never observed']),
-    'No Scan subscription delivers to this engagement. Events are then only the ones imported above.'));
+    subscriptions.map(subscriptionRow), 'No Scan subscription delivers to this engagement. Events are then only the ones imported above.', moreOf(subscriptions, subscriptionRow)));
   if (writer && !subscriptions.length && engagement.status === 'active') {
     const form = element('form', null, { 'aria-label': 'Register a Scan subscription' });
     form.append(element('h3', 'Register a Scan subscription'));
@@ -238,7 +238,7 @@ export function monitoringSection(engagement, mine, context) {
   }
   const requests = mine('retestrequests');
   const STATE = { pending: 'Waiting for a person', approved_not_run: 'Approved: nothing was run', declined: 'Declined' };
-  section.append(table('Retest requests from monitoring', ['Event', 'State', 'Decided by', 'Decision'], requests.map(r => [r.request_id, STATE[r.state] ?? r.state, r.decided_by ?? 'No one yet',
+  const requestRow = r => [r.request_id, STATE[r.state] ?? r.state, r.decided_by ?? 'No one yet',
     r.state !== 'pending' || !writer ? 'None' : (() => {
       const wrap = element('span');
       for (const [state, label] of [['approved_not_run', 'Approve'], ['declined', 'Decline']]) {
@@ -247,7 +247,9 @@ export function monitoringSection(engagement, mine, context) {
         wrap.append(button, ' ');
       }
       return wrap;
-    })()]), 'No retest request. A request appears when a delivered event leaves the saved report stale or unknown.'));
+    })()];
+  section.append(table('Retest requests from monitoring', ['Event', 'State', 'Decided by', 'Decision'], requests.map(requestRow),
+    'No retest request. A request appears when a delivered event leaves the saved report stale or unknown.', moreOf(requests, requestRow)));
   section.append(element('p', 'Approving a retest request records that a person agreed. Scan runs nothing, and neither does this service: a retest is done by someone, then decided by a reviewer.'));
   return section;
 }
