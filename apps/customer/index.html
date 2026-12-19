@@ -39,6 +39,17 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 button.danger { border-color: #ff8f5a; }
 h1:focus, h2:focus, h3:focus, main:focus { outline: 2px solid #ff8f5a; outline-offset: 2px; }
+@media (max-width: 30rem) { header, main { padding: 0.75rem; } nav button { flex: 1 1 100%; } }
+@media (prefers-reduced-motion: no-preference) { button { transition: border-color 0.15s; } }
+@media print {
+  :root { color-scheme: light; }
+  body { background: #fff; color: #000; font-size: 11pt; }
+  body.printing * { visibility: hidden; }
+  body.printing #printable, body.printing #printable * { visibility: visible; }
+  body.printing #printable { position: absolute; left: 0; top: 0; width: 100%; }
+  #printable pre { white-space: pre-wrap; font: 10pt/1.4 ui-monospace, monospace; break-inside: avoid-page; }
+  #printable h4 { break-after: avoid; margin: 1rem 0 0.25rem; }
+}
 </style>
 </head>
 <body>

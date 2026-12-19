@@ -126,12 +126,12 @@ test.afterAll(async () => {
   service.close();
 });
 
-async function signInAs(page, role) {
+async function signInAs(page, role, ahead = 1) {
   await page.goto(`${origin}/app/`);
   await page.getByLabel('Organization ID', { exact: true }).fill(organization);
   await page.getByLabel('Email').fill(users[role].email);
   await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByLabel('One-time code').fill(code(users[role].secret, 1));
+  await page.getByLabel('One-time code').fill(code(users[role].secret, ahead));
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
@@ -583,6 +583,25 @@ test('monitoring history is imported, flags a stale report, is acknowledged and 
 });
 
 // W02 and WEB16 to WEB20 composed: refusals, empty states and revocation, in one pass.
+test('the report previews in pages and prints on its own, in every engine', async ({ page }) => {
+  await page.addInitScript(() => { window.__printed = 0; window.print = () => { window.__printed += 1; }; });
+  skew += 60_000; // a one-time code works once, and this account signed in during the previous test
+  await signInAs(page, 'memberMonitor');
+  await page.getByRole('button', { name: `${LONG_TITLE} (active)` }).click();
+  const report = page.getByRole('region', { name: 'Engagement report' });
+  await report.getByRole('button', { name: 'Show preview' }).click();
+  const printable = page.locator('#printable');
+  await expect(printable).toContainText('Consent');
+  await expect(printable).toContainText('Evidence');
+  await report.getByRole('button', { name: 'Print report' }).click();
+  await expect.poll(() => page.evaluate(() => window.__printed)).toBe(1);
+  await expect(page.locator('body')).toHaveClass(/printing/);
+  await page.emulateMedia({ media: 'print' });
+  await expect(printable).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Account settings' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Print report' })).toBeHidden();
+});
+
 test('an owner sees the audit trail, a revoked member is cut off mid-session, and empty states promise nothing', async ({ page, browser }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   // A member signs in on their own page.
