@@ -75,3 +75,28 @@ test('the other list routes are paged too, with a total and a cursor', async () 
   assert.equal(next.items.length, staff.total - 1);
   assert.equal((await w.call('GET', '/v1/staff/accounts?limit=0', all.admin.token))[0], 400);
 });
+
+test('an owner edits the organization profile; invalid values are refused, and the history names fields, never values', async () => {
+  const w = world();
+  const all = await w.twoTenants();
+  const url = all.a.base;
+  const secret = 'private.person@tenant.test';
+  const updated = await w.ok('PATCH', url, all.a.owner.token, { contact_email: secret, notification_email: 'alerts@tenant.test', locale: 'en-GB', time_zone: 'Europe/London' });
+  assert.deepEqual([updated.contact_email, updated.locale, updated.time_zone], [secret, 'en-GB', 'Europe/London']);
+  assert.equal(updated.profile_changes, undefined);
+  assert.equal((await w.ok('GET', url, all.a.viewer.token)).contact_email, secret, 'members read the profile');
+  for (const bad of [{ contact_email: 'not an address' }, { contact_email: 'x@real-company.com' }, { locale: 'English' }, { time_zone: 'Mars/Base' }, { time_zone: '../etc' }, { extra: 1 }, {}]) {
+    assert.equal((await w.call('PATCH', url, all.a.owner.token, bad))[0], 400, JSON.stringify(bad));
+  }
+  for (const who of [all.a.writer, all.a.viewer, all.b.owner]) assert.ok([403, 404].includes((await w.call('PATCH', url, who.token, { locale: 'fr' }))[0]));
+  // The same value again changes nothing and is not a history entry; null clears.
+  await w.ok('PATCH', url, all.a.owner.token, { locale: 'en-GB' });
+  const cleared = await w.ok('PATCH', url, all.a.owner.token, { notification_email: null, name: 'Profile org' });
+  assert.equal(cleared.notification_email, null);
+  const history = await w.ok('GET', `${url}/profilechanges`, all.a.owner.token);
+  assert.deepEqual(history.items.map(c => c.fields), [['notification_email', 'name'], ['contact_email', 'notification_email', 'locale', 'time_zone']]);
+  assert.ok(history.items.every(c => c.by === all.a.owner.id || typeof c.by === 'string'));
+  assert.ok(!JSON.stringify(history).includes(secret) && !JSON.stringify(history).includes('Europe/London'));
+  for (const who of [all.a.writer, all.a.viewer]) assert.ok([403, 404].includes((await w.call('GET', `${url}/profilechanges`, who.token))[0]));
+  assert.equal((await w.call('GET', `${all.b.base}/profilechanges`, all.a.owner.token))[0] >= 400, true);
+});

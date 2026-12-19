@@ -597,6 +597,9 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     return out;
   }
 
+  // The organization as a caller sees it: its profile, not the history of changes to it.
+  const profileOf = bucket => { const { profile_changes: _history, ...profile } = bucket.record; return profile; };
+
   // The events and whether the chain still verifies; reading it is itself recorded.
   function history(principal, bucket, query) {
     authorize(principal, bucket, 'audit', 'read', undefined, 'list');
@@ -1567,21 +1570,33 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
         removeOrganization(principal, bucket, checked('organization_delete'));
         return [204];
       }
-      // Renaming is the owners' act, on the record. Nothing else about the organization is editable: its identifier, creation time and
-      // retention are fixed, and an account's email is its identity and changes only through the identity lifecycle.
+      // The profile is the owners' to change: the name, two contact addresses, a locale and a time zone. Nothing else about the organization is
+      // editable (its identifier, creation time and retention are fixed; an account's email is its identity). Each change is on the record by
+      // the names of the fields it touched, never their values, and the owners read that history at /profilechanges.
       if (method === 'PATCH') {
         authorize(principal, bucket, 'organization', 'update');
-        const { name } = checked('organization_update');
-        if (!name.trim()) stop(400, 'invalid request');
-        bucket.record.name = name.trim();
+        const input = checked('organization_update');
+        if (input.name !== undefined) input.name = input.name.trim();
+        if (input.name === '') stop(400, 'invalid request');
+        if (typeof input.time_zone === 'string') {
+          try { new Intl.DateTimeFormat('en', { timeZone: input.time_zone }); } catch { stop(400, 'invalid request'); }
+        }
+        const touched = Object.keys(input).filter(field => (bucket.record[field] ?? null) !== input[field]);
+        for (const field of touched) bucket.record[field] = input[field];
+        if (touched.length) bucket.record.profile_changes = [...(bucket.record.profile_changes ?? []), { at: now(), by: principal.accountId, fields: touched }].slice(-200);
         audit(bucket, principal, 'update', 'organization', organizationId, 'allowed');
-        return [200, { ...bucket.record }];
+        return [200, profileOf(bucket)];
       }
       if (method !== 'GET') notFound();
       authorize(principal, bucket, 'organization', 'read');
       audit(bucket, principal, 'read', 'organization', organizationId, 'allowed');
       // What the customer may know of how long records are kept; no other setting.
-      return [200, { ...bucket.record, retention: { closed_engagement_ms: periods.closedEngagementMs ?? null, artifact_ms: periods.artifactMs ?? null } }];
+      return [200, { ...profileOf(bucket), retention: { closed_engagement_ms: periods.closedEngagementMs ?? null, artifact_ms: periods.artifactMs ?? null } }];
+    }
+    if (collection === 'profilechanges' && !id && method === 'GET') {
+      authorize(principal, bucket, 'organization', 'update', undefined, 'list');
+      audit(bucket, principal, 'list', 'organization', organizationId, 'allowed');
+      return [200, paged((bucket.record.profile_changes ?? []).map((c, index) => ({ id: `chg_${index}`, ...c })).reverse(), query)];
     }
     if (collection === 'export' && !id && method === 'GET') return [200, exportData(principal, bucket)];
     if (collection === 'downloads' && !id && method === 'POST') {

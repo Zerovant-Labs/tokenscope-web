@@ -497,8 +497,11 @@ test('an owner manages sessions, members and the organization’s data', async (
 
   // Renaming is an owner's act; the heading and a fresh read follow it.
   await settings.getByLabel('Name', { exact: true }).fill('  Renamed synthetic organization ');
-  await settings.getByRole('button', { name: 'Save name' }).click();
-  await expect(page.getByRole('status')).toHaveText('Organization renamed.');
+  await settings.getByLabel('Contact address').fill('owner@tenant.test');
+  await settings.getByLabel('Time zone (for example Europe/London)').fill('Europe/London');
+  await settings.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByRole('status')).toHaveText('Organization profile saved.');
+  await expect(settings.getByRole('region', { name: 'Profile changes' })).toContainText('name, contact_email, time_zone');
   await expect(page.getByRole('heading', { level: 2, name: 'Renamed synthetic organization' })).toBeVisible();
   await expect(settings.getByLabel('Name', { exact: true })).toHaveValue('Renamed synthetic organization');
 

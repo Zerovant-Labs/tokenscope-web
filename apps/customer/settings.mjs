@@ -41,18 +41,42 @@ export async function settingsView(context) {
 
   // The organization's name is the owners' to change; nothing else about it is editable here.
   const organization = await api('GET', base);
-  const rename = element('form', null, { 'aria-label': 'Organization name' });
-  rename.append(element('h3', 'Organization name'));
+  const isOwner = session.role === 'owner';
+  const rename = element('form', null, { 'aria-label': 'Organization profile' });
+  rename.append(element('h3', 'Organization profile'));
   const nameInput = field(rename, 'Name', element('input', null, { required: '', maxlength: '200', autocomplete: 'off' }));
-  nameInput.value = organization.name;
-  rename.append(element('button', 'Save name'));
+  const contact = field(rename, 'Contact address', element('input', null, { type: 'email', maxlength: '254', autocomplete: 'off' }));
+  const notify = field(rename, 'Notification address', element('input', null, { type: 'email', maxlength: '254', autocomplete: 'off' }));
+  const locale = field(rename, 'Locale (for example en-GB)', element('input', null, { maxlength: '16', pattern: '[a-z]{2,3}(-[A-Z]{2})?', autocomplete: 'off' }));
+  const zone = field(rename, 'Time zone (for example Europe/London)', element('input', null, { maxlength: '64', autocomplete: 'off' }));
+  const fill = o => {
+    nameInput.value = o.name;
+    contact.value = o.contact_email ?? '';
+    notify.value = o.notification_email ?? '';
+    locale.value = o.locale ?? '';
+    zone.value = o.time_zone ?? '';
+  };
+  fill(organization);
+  rename.append(element('p', 'Addresses are kept as typed and only recorded here: nothing is sent to them. A blank field clears it.'));
+  rename.append(element('button', 'Save profile'));
   rename.addEventListener('submit', event => {
     event.preventDefault();
     const name = nameInput.value.trim();
     if (!name) return fail('Enter a name.');
-    guard(rename, () => attempt(async () => { await api('PATCH', base, { name }); renamed?.(name); }, 'Organization renamed.'));
+    const body = { name, contact_email: contact.value.trim() || null, notification_email: notify.value.trim() || null, locale: locale.value.trim() || null, time_zone: zone.value.trim() || null };
+    guard(rename, () => attempt(async () => { fill(await api('PATCH', base, body)); renamed?.(name); }, 'Organization profile saved.'));
   });
-  view.append(rename);
+  if (isOwner) view.append(rename);
+  // Which fields changed, when and by whom. Values are never in it.
+  const changes = isOwner ? await api('GET', `${base}/profilechanges?limit=25`, undefined, undefined, false) : { items: [], total: 0 };
+  let changeCursor = changes.next_after;
+  const changeRow = c => [when(c.at), c.by === session.account_id ? 'You' : c.by, c.fields.join(', ')];
+  if (isOwner) view.append(table('Profile changes', ['When', 'By', 'Fields changed'], changes.items.map(changeRow), 'The profile has not been changed.',
+    changeCursor ? { total: changes.total, next: async () => {
+      const more = await api('GET', `${base}/profilechanges?limit=100&after=${encodeURIComponent(changeCursor)}`, undefined, undefined, false);
+      changeCursor = more.next_after;
+      return { rows: more.items.map(changeRow), total: more.total, done: !changeCursor };
+    } } : undefined));
 
   const members = (await api('GET', `${base}/memberships`)).items;
   view.append(table('Members', ['Email', 'Role', 'Status', 'Change'], members.map(member => {
