@@ -34,7 +34,11 @@ file before trusting it, and refuses an archive entry that is absolute or climbs
 Not done, and not claimed: the **signatures** (OpenBao's gpg/sigstore, Temurin's) are not verified, so the pins say "this is the file the publisher's page listed on 2026-12-19", not "signed by the publisher".
 **MinIO is not used**: the project is archived and `dl.min.io` answers `410 Gone` (checked 2026-12-19), so there is no source to verify. Backups go to the directory sink (`CUSTOMER_API_BACKUP_SINK`); the S3 adapter stays covered by `npm run test:real`, which uses a MinIO already on the machine.
 
-## Ports and endpoints (all `127.0.0.1`; override with `STAGING_PORT_*`)
+## Ports and endpoints (all `127.0.0.1`)
+
+Several stacks can run on one host, each with its own `STAGING_HOME` and ports. Set `STAGING_PORT_BASE=N` (uses N to N+5; keep 20 free) or any of `STAGING_PORT_API`, `_KEYCLOAK`, `_KEYCLOAK_MANAGEMENT`, `_OPENBAO`, `_OPENBAO_CLUSTER`, `_POSTGRES`. The ports are saved in `config/ports.json` at the first `up` and later commands use them without the variables; asking for different ones on the same home is refused. `up` starts nothing if a port it needs is held by a process this home did not start. `down` stops only processes recorded in this home's `state.json` whose command line names this home. `STAGING_CACHE_DIR` shares one verified download cache between homes. `bringup.mjs ports` prints the effective values, the monitor delivery URL and the secret file.
+
+The default ports:
 
 | Service | Port | For the monitoring stack and the TLS front |
 | --- | --- | --- |

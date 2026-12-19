@@ -1143,7 +1143,8 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
     if (storeReady && (request.method !== 'GET' || touched)) {
       try {
         await settle(request.method === 'GET' ? undefined : organizationOf(request.path));
-      } catch {
+      } catch (error) {
+        console.error(`Records not saved: ${error.message}`);
         // Memory has the change; the store does not yet. The next save sends it again.
         throw new HttpError(503, 'the record store could not be written');
       }

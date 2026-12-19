@@ -182,6 +182,7 @@ async function ensureReviewer(api) {
 }
 
 async function pilot() {
+  if (!people().read().seed) throw new Error('run `seed` and `link` first: the pilot uses the seeded organization and its people');
   const api = client();
   let all = await ensureReviewer(api);
   const { startRealm } = await import('../tests/real/keycloak-harness.mjs');

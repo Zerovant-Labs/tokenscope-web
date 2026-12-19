@@ -6,6 +6,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { homedir, cpus } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,23 +17,60 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SERVICE_DIR = fileURLToPath(new URL('..', import.meta.url));
 const MARKER = '.tokenscope-staging';
 
-// The ports other things (the monitoring stack, the TLS front) can rely on. All bound to 127.0.0.1.
-export const PORTS = {
-  api: Number(process.env.STAGING_PORT_API ?? 41901),
-  postgres: Number(process.env.STAGING_PORT_POSTGRES ?? 41432),
-  openbao: Number(process.env.STAGING_PORT_OPENBAO ?? 41200),
-  keycloak: Number(process.env.STAGING_PORT_KEYCLOAK ?? 41080),
-  keycloak_management: Number(process.env.STAGING_PORT_KEYCLOAK_MANAGEMENT ?? 41090),
-};
 export const REALM = 'tokenscope-staging';
 
 export function layout(home = process.env.STAGING_HOME ?? join(homedir(), '.tokenscope-staging')) {
   const h = resolve(home);
   const p = (...parts) => join(h, ...parts);
-  return { home: h, cache: p('cache'), tools: p('tools'), build: p('build'), config: p('config'), run: p('run'), backups: p('backups'),
+  return { home: h, cache: process.env.STAGING_CACHE_DIR ? resolve(process.env.STAGING_CACHE_DIR) : p('cache'), tools: p('tools'), build: p('build'), config: p('config'), run: p('run'), backups: p('backups'),
     data: { api: p('data', 'api'), pg: p('data', 'pg'), bao: p('data', 'bao'), keycloak: p('data', 'keycloak') }, state: p('state.json'), report: p('rehearsal-report.json'), p };
 }
 const L = layout();
+
+// The ports other things (the monitoring stack, the TLS front, Scan's sender) rely on. All bound to 127.0.0.1. Each has its own
+// STAGING_PORT_<NAME>; STAGING_PORT_BASE=N places them all at N + the offset here (keep 20 free). The choice is saved in the run's
+// config/ports.json at the first `up` and used by every later command, so several stacks with their own STAGING_HOME run side by side.
+// name: [default, offset from STAGING_PORT_BASE]
+const PORT_TABLE = {
+  api: [41901, 0], keycloak: [41080, 1], keycloak_management: [41090, 2], openbao: [41200, 3], openbao_cluster: [41201, 4], postgres: [41432, 5],
+};
+export const portVariable = name => `STAGING_PORT_${name.toUpperCase()}`;
+export function resolvePorts(env, saved = {}) {
+  const port = (text, what) => {
+    const n = Number(text);
+    if (!Number.isInteger(n) || n < 1024 || n > 65535) throw new Error(`${what} must be a port from 1024 to 65535`);
+    return n;
+  };
+  const base = env.STAGING_PORT_BASE === undefined ? undefined : port(env.STAGING_PORT_BASE, 'STAGING_PORT_BASE');
+  const ports = {};
+  for (const [name, [standard, offset]] of Object.entries(PORT_TABLE)) {
+    const variable = portVariable(name);
+    const asked = env[variable] !== undefined ? port(env[variable], variable) : base !== undefined ? port(base + offset, `STAGING_PORT_BASE + ${offset}`) : undefined;
+    // Issuers, links and configuration files carry the ports, so a home that has them does not change them.
+    if (asked !== undefined && saved[name] !== undefined && asked !== saved[name]) throw new Error(`this STAGING_HOME was set up with ${name} on ${saved[name]}, not ${asked}; use another STAGING_HOME, or \`reset\` this one`);
+    ports[name] = saved[name] ?? asked ?? (name === 'openbao_cluster' ? ports.openbao + 1 : standard);
+  }
+  const taken = Object.values(ports);
+  if (new Set(taken).size !== taken.length) throw new Error('two services of this stack are given the same port');
+  return ports;
+}
+const portsFile = join(L.config, 'ports.json');
+export const PORTS = resolvePorts(process.env, existsSync(portsFile) ? JSON.parse(readFileSync(portsFile, 'utf8')) : {});
+
+// A port held by someone else would let this stack's readiness checks succeed against their service, so nothing is started then.
+const listening = port => new Promise(done => {
+  const server = createServer().once('error', () => done(true)).once('listening', () => server.close(() => done(false)));
+  server.listen(port, '127.0.0.1');
+});
+async function requireFreePorts() {
+  const needed = { api: ['api'], keycloak: ['keycloak', 'keycloak_management'], openbao: ['openbao', 'openbao_cluster'], postgres: ['postgres'] };
+  for (const [service, names] of Object.entries(needed)) {
+    if (runningRecord(service)) continue;
+    for (const name of names) {
+      if (await listening(PORTS[name])) throw new Error(`port ${PORTS[name]} (${name}) is already in use by something this STAGING_HOME did not start; set ${portVariable(name)} or STAGING_PORT_BASE`);
+    }
+  }
+}
 
 function say(...a) { console.log(...a); }
 function ensureHome() {
@@ -188,7 +226,7 @@ async function bao(method, path, body, token) {
 async function startBao() {
   mkdirSync(L.data.bao, { recursive: true, mode: 0o700 });
   const conf = join(L.config, 'bao.hcl');
-  writeFileSync(conf, `storage "raft" {\n path = "${L.data.bao}"\n node_id = "staging-1"\n}\nlistener "tcp" {\n address = "127.0.0.1:${PORTS.openbao}"\n cluster_address = "127.0.0.1:${PORTS.openbao + 1}"\n tls_disable = true\n}\napi_addr = "${baoUrl}"\ncluster_addr = "http://127.0.0.1:${PORTS.openbao + 1}"\nui = false\n`, { mode: 0o600 });
+  writeFileSync(conf, `storage "raft" {\n path = "${L.data.bao}"\n node_id = "staging-1"\n}\nlistener "tcp" {\n address = "127.0.0.1:${PORTS.openbao}"\n cluster_address = "127.0.0.1:${PORTS.openbao_cluster}"\n tls_disable = true\n}\napi_addr = "${baoUrl}"\ncluster_addr = "http://127.0.0.1:${PORTS.openbao + 1}"\nui = false\n`, { mode: 0o600 });
   launch('openbao', toolPaths().bao, ['server', `-config=${conf}`], baseEnv(), toolPaths().bao);
   await until(async () => (await fetch(`${baoUrl}/v1/sys/health?uninitcode=200&sealedcode=200`)).status === 200, 'openbao', 120);
   const health = await (await fetch(`${baoUrl}/v1/sys/health?uninitcode=200&sealedcode=200`)).json();
@@ -249,7 +287,7 @@ async function startKeycloak() {
   const env = Object.fromEntries(readSecret('keycloak.env').split('\n').filter(Boolean).map(l => l.split('=')));
   launch('keycloak', join(t.keycloak, 'bin', 'kc.sh'), ['start-dev', '--http-host=127.0.0.1', `--http-port=${PORTS.keycloak}`, `--http-management-port=${PORTS.keycloak_management}`,
     '--health-enabled=true', '--metrics-enabled=true', '--hostname-strict=false'],
-  { ...baseEnv(), JAVA_HOME: t.jdkHome, KC_BOOTSTRAP_ADMIN_USERNAME: env.KC_ADMIN, KC_BOOTSTRAP_ADMIN_PASSWORD: env.KC_ADMIN_PW, KC_HOME_DIR: join(L.data.keycloak) }, 'keycloak');
+  { ...baseEnv(), JAVA_HOME: t.jdkHome, KC_BOOTSTRAP_ADMIN_USERNAME: env.KC_ADMIN, KC_BOOTSTRAP_ADMIN_PASSWORD: env.KC_ADMIN_PW, KC_HOME_DIR: join(L.data.keycloak) }, t.keycloak);
   await until(async () => (await fetch(`${kcUrl}/realms/master`)).ok, 'keycloak', 240, 1000);
 }
 
@@ -316,7 +354,8 @@ async function startApi({ waitMs = 120_000 } = {}) {
   mkdirSync(L.data.api, { recursive: true, mode: 0o700 });
   const log = join(L.run, 'api.log');
   const before = existsSync(log) ? readFileSync(log, 'utf8').length : 0;
-  launch('api', process.execPath, [join(SERVICE_DIR, 'src', 'server.mjs')], { ...baseEnv(), ...apiEnvironment() }, join('src', 'server.mjs'));
+  // The extra argument names this stack in the process list: every stack of one checkout runs the same file.
+  launch('api', process.execPath, [join(SERVICE_DIR, 'src', 'server.mjs'), `--staging-home=${L.home}`], { ...baseEnv(), ...apiEnvironment() }, `--staging-home=${L.home}`);
   await until(() => {
     const text = readFileSync(log, 'utf8').slice(before);
     if (/Not started\./.test(text)) throw new Error(`the API did not start: ${text.split('\n').filter(l => /Not started/.test(l) || /^ - /.test(l)).join(' ')}`);
@@ -328,6 +367,9 @@ export const apiLog = () => readFileSync(join(L.run, 'api.log'), 'utf8');
 /* ---- Commands --------------------------------------------------------------------------------- */
 
 async function up() {
+  ensureHome();
+  await requireFreePorts();
+  writeFileSync(portsFile, JSON.stringify(PORTS, null, 1), { mode: 0o600 });
   await fetchAll();
   say('Starting');
   if (!existsSync(L.data.pg)) await initPostgres(); else await startPostgres();
@@ -352,11 +394,14 @@ function reset() {
 
 function ports() {
   say('All services listen on 127.0.0.1 only.');
+  say(`  STAGING_HOME        ${L.home}`);
   say(`  customer API        http://127.0.0.1:${PORTS.api}         GET /v1/health/live, /v1/health/ready, /v1/metrics (Bearer token from config/metrics.token)`);
+  say(`  monitor deliveries  POST http://127.0.0.1:${PORTS.api}/v1/monitor/deliveries   shared secret file ${join(L.config, 'monitor.secret')}`);
   say(`  Keycloak            http://127.0.0.1:${PORTS.keycloak}        realm ${REALM}; management (health + metrics): http://127.0.0.1:${PORTS.keycloak_management}/health/ready, /metrics`);
-  say(`  OpenBao             http://127.0.0.1:${PORTS.openbao}        GET /v1/sys/health (no token)`);
+  say(`  OpenBao             http://127.0.0.1:${PORTS.openbao}        GET /v1/sys/health (no token); cluster ${PORTS.openbao_cluster}`);
   say(`  PostgreSQL          127.0.0.1:${PORTS.postgres}          TLS only (SCRAM); no exporter is run`);
   say(`  config and secrets  ${L.config} (owner-only files; not printed)`);
+  say(`  to choose           STAGING_HOME, STAGING_CACHE_DIR, STAGING_PORT_BASE, ${Object.keys(PORTS).map(portVariable).join(', ')}`);
 }
 
 async function status() {
