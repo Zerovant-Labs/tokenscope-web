@@ -252,3 +252,5 @@ What these numbers are and are not:
 - **RPO is the backup interval, not these runs.** The disaster came half a second after a backup, so few writes were at risk. A loss just before the next backup loses up to
   an interval of writes (1 hour at most under the production profile) plus the minutes a backup takes. Writes survive a database *crash* (the write-through save and WAL, shown in `postgres.real.mjs`); the backup is for losing the database.
 - Variation: provisioning ranged 2.1–4.9 s between runs (key generation, `initdb`), the other steps varied by a few percent.
+
+Revocation across key rotation (SM-W06): `tests/real/postgres.real.mjs` revokes a membership, rotates the record data key (every row sealed again, revisions moved on), loses the process and starts a new one from the database. The membership is still revoked, the member cannot sign in, records are consistent, and a later write under the new key and a further restart keep it so. Exercised against a real PostgreSQL with a stand-in key service; OpenBao Transit wrapping is covered by its own test.

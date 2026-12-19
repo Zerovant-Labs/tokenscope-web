@@ -217,6 +217,38 @@ test('restore consistency: after a restart and after the database itself is cras
   assert.deepEqual(consistent(stateOf(third.w.service)), []);
 });
 
+test('a revoked membership stays revoked across a data key rotation and a restart from the database', { skip }, async () => {
+  const db = await database();
+  const dataDir = harness.tmp('data-');
+  const keyService = standInKeyService();
+  const first = await started(db, { dataDir, keyService });
+  const all = await first.w.twoTenants();
+  const members = (await first.w.ok('GET', `${all.a.base}/memberships`, all.a.owner.token)).items;
+  const viewer = members.find(m => m.email === 'viewer@tenant.test');
+  await first.w.ok('PATCH', `${all.a.base}/memberships/${viewer.id}`, all.a.owner.token, { status: 'revoked' });
+  const [before] = await first.w.call('GET', `${all.a.base}/engagements`, all.a.viewer.token);
+  assert.equal(before, 401, 'the revoked member is cut off at once');
+
+  // The data key rotates: every row is sealed again under the new key and the revision of each row moves on.
+  assert.deepEqual(await first.store.rotateKey(), { version: 2 });
+  // The process is lost; a new one starts from the rotated rows and the surviving directory.
+  const second = await started(db, { dataDir, keyService, startAt: first.w.now() + 1000 });
+  assert.equal(second.report.quarantined, false);
+  const stored = stateOf(second.w.service).organizations.find(o => o.organization.id === all.a.id).records.membership.find(m => m.id === viewer.id);
+  assert.equal(stored.status, 'revoked', 'the revocation is in the rotated rows');
+  const [after] = await second.w.call('POST', '/v1/sessions', undefined, { organization_id: all.a.id, email: 'viewer@tenant.test', password: 'synthetic-password-only', totp: '000000' });
+  assert.notEqual(after, 201, 'the revoked member cannot sign in again');
+  await second.w.signIn(all.a.owner);
+  assert.equal((await second.w.ok('GET', `${all.a.base}/memberships`, all.a.owner.token)).items.find(m => m.id === viewer.id).status, 'revoked');
+  assert.deepEqual(consistent(stateOf(second.w.service)), []);
+
+  // Even a later write under the new key and another restart keep it so.
+  await second.w.ok('POST', `${all.a.base}/engagements`, all.a.owner.token, { title: 'after the rotation', authorization_reference: 'synthetic-auth-3',
+    target_program_id: '33333333333333333333333333333333', not_before: second.w.now() - 1000, not_after: second.w.now() + 86_400_000 });
+  const third = await started(db, { dataDir, keyService, startAt: second.w.now() + 1000 });
+  assert.equal(stateOf(third.w.service).organizations.find(o => o.organization.id === all.a.id).records.membership.find(m => m.id === viewer.id).status, 'revoked');
+});
+
 test('a withdrawal made while the database was down is applied again when records are loaded', { skip }, async () => {
   const db = await database();
   const dataDir = harness.tmp('data-');
