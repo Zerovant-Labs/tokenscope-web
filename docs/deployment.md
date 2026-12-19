@@ -121,6 +121,8 @@ been verified.
    `fonts.googleapis.com`, `fonts.gstatic.com` and `github.com`.
 5. Record the revision, digest, approver and the previous digest for rollback.
 
+`npm run build` runs the same checks (`scripts/public-check.mjs`) and fails on a credential, a local path, a reference to the private workspace or service, an origin outside that list, or any file in `dist/` beyond the page and its digest. `tests/public-bundle.spec.mjs` covers it.
+
 A pattern search does not prove that no secret is present. Review the change
 itself as well.
 

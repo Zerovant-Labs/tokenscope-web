@@ -33,6 +33,36 @@ export function remediationSection(engagement, mine, context) {
   // A label for an evidence record: the service names the ones this finding refers to; the others are the latest pages of evidence.
   // The latest evidence (a page of 100), oldest of those first, as the choices for a fix or a review.
   const labelIn = (labels, id) => labels?.[id] ?? (findings.evidence.find(e => e.id === id) ? `${findings.evidence.find(e => e.id === id).kind} ${findings.evidence.find(e => e.id === id).artifact_sha256.slice(0, 12)}` : 'None');
+  // The evidence choices are the latest page; older evidence is read a page at a time and put above the choices already listed.
+  const olderEvidence = (control, optionOf) => {
+    if (findings.evidence.length >= findings.evidence.total) return;
+    const note = element('p', '', { 'aria-live': 'polite' });
+    const button = element('button', '', { type: 'button' });
+    const say = () => { button.textContent = `Show older evidence (${findings.evidence.total - findings.evidence.length} more)`; };
+    say();
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const got = await findings.evidence.fetchNext();
+        const chosen = control.value;
+        const have = new Set(findings.evidence.map(e => e.id));
+        const fresh = got.items.filter(e => !have.has(e.id));
+        findings.evidence.push(...fresh);
+        // A record already offered on its own (the one this fix names) moves to its place among the rest.
+        for (const e of fresh) [...control.options].find(o => o.value === e.id)?.remove();
+        const first = [...control.options].find(o => o.value !== '') ?? null;
+        for (const e of fresh.reverse()) control.insertBefore(Object.assign(document.createElement('option'), { value: e.id, textContent: optionOf(e) }), first);
+        control.value = chosen;
+        note.textContent = '';
+        if (!got.next_after || findings.evidence.length >= findings.evidence.total) { button.remove(); return; }
+        say();
+      } catch (error) {
+        note.textContent = `Older evidence could not be loaded: ${error.message}`;
+      }
+      button.disabled = false;
+    });
+    control.parentElement.after(button, note);
+  };
   const addFinding = review => {
     const evidenceLabel = id => labelIn(review.evidence_labels, id);
     const block = element('section', null, { 'aria-label': `Finding: ${review.note}` });
@@ -53,10 +83,24 @@ export function remediationSection(engagement, mine, context) {
     if (fix) {
       block.append(table('History', ['When', 'After previous', 'By', 'Status', 'Assignee', 'Evidence'],
         fix.history.map((h, i) => [when(h.at), i ? elapsed(h.at - fix.history[i - 1].at) : 'First entry', name(h.actor_id), h.status, name(h.assignee_id), evidenceLabel(h.evidence_id)]), 'No history.'));
-      block.append(table('Retest decisions', ['When', 'By', 'Decision', 'Rationale', 'Evidence'],
-        retests.map(r => [when(r.created_at), name(r.reviewer_id), r.decision, r.rationale, evidenceLabel(r.evidence_id)]),
-        'No retest has been decided.'));
-      if (review.retest_count > retests.length) block.append(element('p', `Showing the latest ${retests.length} of ${review.retest_count} retest decisions.`));
+      const retestRow = r => [when(r.created_at), name(r.reviewer_id), r.decision, r.rationale, evidenceLabel(r.evidence_id)];
+      // The service sends the latest decisions with the review; the earlier ones are read a page at a time, newest first, skipping those shown.
+      const have = new Set(retests.map(r => r.id));
+      let cursor;
+      let finished = false;
+      const earlier = review.retest_count > retests.length ? { total: review.retest_count, next: async () => {
+        let rows = [];
+        while (!rows.length && !finished) {
+          const got = await context.read(`retests?remediation_id=${fix.id}&order=desc&limit=50${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`);
+          cursor = got.next_after;
+          finished = !cursor;
+          rows = got.items.filter(r => !have.has(r.id));
+          rows.forEach(r => have.add(r.id));
+        }
+        return { rows: rows.map(retestRow), total: review.retest_count, done: finished };
+      } } : undefined;
+      block.append(table('Retest decisions', ['When', 'By', 'Decision', 'Rationale', 'Evidence'], retests.map(retestRow), 'No retest has been decided.', earlier));
+
     }
 
     if (writer && engagement.status === 'active') {
@@ -76,6 +120,7 @@ export function remediationSection(engagement, mine, context) {
       assignee = field(edit.fields, 'Assignee', select([['', 'Unassigned'], ...people], fix?.assignee_id ?? ''));
       if (fix) {
         evidence = field(edit.fields, 'Remediation evidence', select([['', 'None'], ...(fix.evidence_id && !findings.evidence.some(e => e.id === fix.evidence_id) ? [[fix.evidence_id, evidenceLabel(fix.evidence_id)]] : []), ...[...findings.evidence].reverse().map(e => [e.id, evidenceLabel(e.id)])], fix.evidence_id ?? ''));
+        olderEvidence(evidence, e => labelIn(null, e.id));
         status = field(edit.fields, 'Status', select([['open', 'Open'], ['fix_submitted', 'Fix submitted'], ['closed', 'Closed without retest']], fix.status));
       } else note = field(edit.fields, 'Fix note', text());
       block.append(edit.node);
@@ -125,6 +170,7 @@ export function remediationSection(engagement, mine, context) {
         disposition: disposition.value, note: note.value, ...(severity.value && { severity: severity.value, severity_rationale: why.value }) }], 'Review recorded.');
     });
     evidence = field(add.fields, 'Evidence', select([...findings.evidence].reverse().map(e => [e.id, labelIn(null, e.id)])));
+    olderEvidence(evidence, e => labelIn(null, e.id));
     if (pilotChoices.length) finding = field(add.fields, 'Pilot finding', select([['', 'None: review the evidence file'], ...pilotChoices]));
     else finding = { value: '' };
     disposition = field(add.fields, 'Disposition', select(DISPOSITIONS));
