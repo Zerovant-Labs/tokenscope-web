@@ -48,7 +48,7 @@ test('a download that matches is kept; one that does not is deleted and refused;
     assert.equal(readFileSync(dest, 'utf8'), 'the real bytes');
     const other = join(dir, 'y.bin');
     await assert.rejects(fetchVerified(pin, other, serve(Buffer.from('substituted'))), error => error instanceof SourceError && /does not match its pinned SHA-256/.test(error.message));
-    assert.ok(!existsSync(other) && !existsSync(`${other}.part`), 'nothing is left behind');
+    assert.ok(!existsSync(other) && !existsSync(`${other}.${process.pid}.part`), 'nothing is left behind');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

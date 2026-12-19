@@ -45,7 +45,7 @@ export async function fetchVerified({ url, sha256 }, dest, fetcher = download) {
     if (await sha256File(dest) === sha256) return { path: dest, cached: true };
     rmSync(dest);
   }
-  const part = `${dest}.part`;
+  const part = `${dest}.${process.pid}.part`;
   rmSync(part, { force: true });
   await fetcher(url, part);
   const got = await sha256File(part);
