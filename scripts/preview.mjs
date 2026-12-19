@@ -1,11 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { resolvePort } from './preview-port.mjs';
 
 const page = await readFile(new URL('../dist/web.html', import.meta.url));
 const fixtures = JSON.parse(
   await readFile(new URL('../tests/http-v1.json', import.meta.url), 'utf8'),
 );
-const origin = 'http://127.0.0.1:41900';
+// PREVIEW_PORT when set, else a free port: the origin is printed on the first line and is what tools read.
+const port = await resolvePort();
+const origin = `http://127.0.0.1:${port}`;
 
 function send(response, status, contentType, body) {
   response.writeHead(status, {
@@ -27,4 +30,4 @@ createServer((request, response) => {
   } else {
     send(response, 404, 'application/json', JSON.stringify(fixtures.notFound));
   }
-}).listen(41900, '127.0.0.1', () => console.log('Mock preview at ' + origin));
+}).listen(port, '127.0.0.1', () => console.log('Mock preview at ' + origin));

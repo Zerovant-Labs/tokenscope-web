@@ -58,7 +58,7 @@ the same round of work, with its pinned links and its browser tests.
 
 ## Develop and test
 
-Run `npm run preview` and open `http://127.0.0.1:41900/` to work against
+Run `npm run preview` and open the address it prints (a free port, or `PREVIEW_PORT=N` to choose one) to work against
 synthetic JSON responses. The preview binds to loopback and returns static
 fixtures for the scanner and batch forms. It makes no upstream API calls.
 For integration against the real API, use an authorized local

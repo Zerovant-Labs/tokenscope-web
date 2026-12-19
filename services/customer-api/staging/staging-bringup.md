@@ -36,6 +36,8 @@ Not done, and not claimed: the **signatures** (OpenBao's gpg/sigstore, Temurin's
 
 ## Ports and endpoints (all `127.0.0.1`)
 
+Browser tests and the mock preview use a different mechanism: `PREVIEW_PORT=N` fixes the preview port, and without it each run asks the operating system for a free one (`scripts/preview-port.mjs`), so concurrent Playwright runs and agents never collide. The staging stack ports below are separate and stay environment-configurable.
+
 Several stacks can run on one host, each with its own `STAGING_HOME` and ports. Set `STAGING_PORT_BASE=N` (uses N to N+5; keep 20 free) or any of `STAGING_PORT_API`, `_KEYCLOAK`, `_KEYCLOAK_MANAGEMENT`, `_OPENBAO`, `_OPENBAO_CLUSTER`, `_POSTGRES`. The ports are saved in `config/ports.json` at the first `up` and later commands use them without the variables; asking for different ones on the same home is refused. `up` starts nothing if a port it needs is held by a process this home did not start. `down` stops only processes recorded in this home's `state.json` whose command line names this home. `STAGING_CACHE_DIR` shares one verified download cache between homes. `bringup.mjs ports` prints the effective values, the monitor delivery URL and the secret file.
 
 The default ports:
