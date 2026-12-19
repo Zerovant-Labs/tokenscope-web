@@ -1,5 +1,5 @@
 {
-  "_note": "Template for CUSTOMER_API_OIDC_CONFIG. Replace the issuer, the audience (the provider client's id) and the redirect address; remove this line. redirect_uris are the exact addresses of the workspace page (https in production) and must also be listed on the provider's client, which is a public client with PKCE (S256) and the standard flow enabled. development: true allows a plain-http loopback issuer and must not be used in production.",
+  "_note": "Template for CUSTOMER_API_OIDC_CONFIG. Generate your own with scripts/oidc-config.mjs, or replace the issuer, the audience (the provider client's id) and the redirect address; remove this line. redirect_uris are the exact addresses of the workspace page (https in production) and must also be listed on the provider's client, which is a public client with PKCE (S256) and the standard flow enabled. development: true allows a plain-http loopback issuer and must not be used in production.",
   "issuers": {
     "https://login.example.test/realms/customers": {
       "audience": "tokenscope-customer",
