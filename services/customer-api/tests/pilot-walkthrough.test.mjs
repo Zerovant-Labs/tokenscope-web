@@ -13,4 +13,16 @@ test('the walkthrough loads two reports, refuses the stale evidence, and closes 
   const retests = out.requests.filter(r => r.method === 'POST' && r.path.endsWith('/retests'));
   assert.deepEqual(retests.map(r => r.status), [409, 201], 'the first report as evidence is refused, the second accepted');
   assert.ok(!JSON.stringify(out).match(/token|password|secret/i), 'nothing that signs in is printed');
+  // Identifiers for Master's lifecycle checker: added fields only, each in its documented shape.
+  assert.match(out.engagement_id, /^eng_[0-9a-f]{16}$/);
+  assert.match(out.organization_id, /^org_[0-9a-f]{16}$/);
+  assert.equal(out.evidence.length, 2);
+  for (const e of out.evidence) assert.ok(/^evd_[0-9a-f]{16}$/.test(e.id) && /^[0-9a-f]{64}$/.test(e.sha256) && /^[0-9a-f]{64}$/.test(e.observed_program_sha256) && /^plt_[0-9a-f]{16}$/.test(e.pilot_report_id));
+  assert.notEqual(out.evidence[0].sha256, out.evidence[1].sha256);
+  assert.deepEqual(out.finding_keys.map(k => /^[0-9a-f]{16}$/.test(k)), [true]);
+  for (const [field, prefix] of [['review_ids', 'rvw'], ['remediation_ids', 'rem'], ['retest_ids', 'rts'], ['pilot_report_ids', 'plt']]) {
+    assert.ok(out[field].length && out[field].every(id => new RegExp(`^${prefix}_[0-9a-f]{16}$`).test(id)), field);
+  }
+  assert.deepEqual(out.findings.map(f => [f.key, f.final_status]), [[out.finding_keys[0], 'closed']]);
+  assert.deepEqual(out.findings[0].retest_id, out.retest_ids[0]);
 });

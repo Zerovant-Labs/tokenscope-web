@@ -156,12 +156,24 @@ test('a pilot report goes from load to review, remediation and a retest on a cha
   const staff = await browser.newPage();
   await staff.setViewportSize({ width: 320, height: 800 });
   await reviewerSignIn(staff);
+  // The reviewer's own page first: the finding waits for a decision.
+  await staff.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'My review work' }).click();
+  const work = staff.getByRole('region', { name: /^Assignment: Pilot synthetic engagement/ });
+  await expect(work.getByRole('row', { name: /Review of a pilot finding/ })).toContainText('Recorded amount equals the gross amount');
+  await expect(work).toContainText('No decision recorded yet.');
+  await structure(staff);
+  await staff.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Engagements' }).click();
+  await expect(staff.getByRole('region', { name: 'Pilot report 1' })).toBeVisible();
+  await expect(staff.getByRole('status')).toHaveText('Choose an engagement.');
+  await staff.waitForLoadState('networkidle');
   const form = staff.getByRole('form', { name: 'Record a review' });
   await form.getByLabel('Pilot finding').selectOption({ index: 1 });
   await form.getByLabel('Disposition', { exact: true }).selectOption('confirmed_with_qualification');
   await form.getByLabel('Severity', { exact: true }).selectOption('medium');
   await form.getByLabel('Severity rationale').fill('Impact and limits stated by the reviewer; exploitability not established.');
   await form.getByLabel('Finding note').fill('pilot finding review');
+  await expect(form.getByLabel('Disposition', { exact: true })).toHaveValue('confirmed_with_qualification');
+  await expect(form.getByLabel('Pilot finding')).not.toHaveValue('');
   await form.getByRole('button', { name: 'Record review' }).click();
   await expect(staff.getByRole('status')).toHaveText('Review recorded.');
   await expect(staff.getByRole('region', { name: 'Finding: pilot finding review' })).toContainText('Confirmed with qualification');
@@ -203,6 +215,20 @@ test('a pilot report goes from load to review, remediation and a retest on a cha
   await expect(theirs).toContainText('Retest passed');
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(one.getByRole('row', { name: /Recorded amount equals the gross amount/ })).toContainText('Retest passed');
+  // The page now shows nothing waiting and both decisions, with when, by whom and why, and no score.
+  await staff.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'My review work' }).click();
+  await expect(work).toContainText('Nothing is waiting for your decision.');
+  const decided = work.getByRole('table', { name: 'Decisions recorded' });
+  await expect(decided.getByRole('row')).toHaveCount(3);
+  await expect(decided).toContainText('Review: Confirmed with qualification');
+  await expect(decided).toContainText('Retest: Passed');
+  await expect(decided).toContainText('reviewer@staff.test');
+  await expect(decided).toContainText('pilot finding review');
+  expect(await work.innerText()).not.toMatch(/%|\bscore\b|coverage/i);
+  await structure(staff);
+  // Open this engagement goes to the same engagement page.
+  await work.getByRole('button', { name: /^Open engagement/ }).click();
+  await expect(staff.getByRole('region', { name: 'Finding: pilot finding review' })).toContainText('Retest passed');
   await staff.close();
   // The one console line is the browser noting the 400 the service gave the file that is not a pilot report.
   expect(errors).toEqual(['Failed to load resource: the server responded with a status of 400 (Bad Request)']);

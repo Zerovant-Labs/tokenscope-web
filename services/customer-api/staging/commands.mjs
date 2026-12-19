@@ -1,5 +1,6 @@
 // The commands that need the stack to be up: seed, link, check, and the fresh-host restore rehearsal.
-import { readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { apiClient, peopleFile, readBack, seedCustomer } from './api-client.mjs';
@@ -9,6 +10,7 @@ import { openBaoTransit } from '../src/key-service.mjs';
 import { directorySink, recoverFromSink } from '../src/production.mjs';
 import { connect } from '../src/postgres.mjs';
 import { createService } from '../src/server.mjs';
+import { pilotFlow } from '../pilot/flow.mjs';
 
 const people = () => peopleFile(join(L.config, 'people.json'));
 const client = () => apiClient({ port: PORTS.api, outbox: join(L.config, 'outbox.jsonl'), people: people() });
@@ -28,9 +30,11 @@ async function link() {
   if (!all.seed || !all.keycloak) throw new Error('run `up` and `seed` first');
   writeFileSync(join(L.config, 'links.json'), JSON.stringify({ links: [
     { issuer, subject: all.keycloak.owner.id, organization_id: all.seed.organization_id, email: all.owner.email },
-    { issuer, subject: all.keycloak.staff.id, organization_id: null, email: all.admin.email }] }), { mode: 0o600 });
+    { issuer, subject: all.keycloak.staff.id, organization_id: null, email: all.admin.email },
+    ...(all.reviewer && all.keycloak.reviewer ? [{ issuer, subject: all.keycloak.reviewer.id, organization_id: null, email: all.reviewer.email }] : [])] }), { mode: 0o600 });
   await restartApi();
-  assertion(/Identity links: 2 applied/.test(apiLog().slice(-2000)), 'the API applied 2 identity links');
+  const expected = all.reviewer && all.keycloak.reviewer ? 3 : 2;
+  assertion(new RegExp(`Identity links: ${expected} applied`).test(apiLog().slice(-2000)), `the API applied ${expected} identity links`);
 }
 
 async function check() {
@@ -139,4 +143,125 @@ async function rehearse() {
     before: before.engagements, after: after.engagements }, api_log: report.api_log }, null, 1));
 }
 
-export const commands = { seed, link, check, rehearse };
+
+const REVIEWER_EMAIL = 'reviewer@staff.synthetic.test';
+const option = (name, fallback) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
+const fixtureFile = name => fileURLToPath(new URL(`../pilot/fixtures/${name}`, import.meta.url));
+
+// A staff reviewer through the authorization model: the staff administrator invites (POST /v1/staff/accounts), the reviewer enrolls with
+// a password and a TOTP, and a Keycloak user is linked to that account. Run again, it finds all of it in place.
+async function ensureReviewer(api) {
+  if (!people().read().reviewer) {
+    const admin = await api.signIn('admin');
+    const [status, made] = await api.call('POST', '/v1/staff/accounts', admin, { email: REVIEWER_EMAIL, role: 'staff_reviewer' });
+    if (status !== 201) throw new Error(`the staff administrator could not invite the reviewer (${status} ${made?.error})`);
+    await api.enroll('reviewer', REVIEWER_EMAIL, hex(12));
+    const token = await api.signIn('reviewer');
+    const me = await api.ok('GET', '/v1/session', token);
+    const all = people().read();
+    all.reviewer.id = me.account_id;
+    people().write(all);
+    say('  staff reviewer: invited by the staff administrator, enrolled with a password and a TOTP');
+  }
+  const { startRealm } = await import('../tests/real/keycloak-harness.mjs');
+  const open = existing => startRealm({ url: `http://127.0.0.1:${PORTS.keycloak}`, envFile: join(L.config, 'keycloak.env'), name: REALM, existing });
+  let all = people().read();
+  if (!all.keycloak.reviewer) {
+    const realm = await open(all.keycloak);
+    await realm.user('reviewer', { otpSecret: hex(10) });
+    all = people().read();
+    all.keycloak = realm.users;
+    people().write(all);
+    say('  keycloak: user reviewer created (password and OTP)');
+  }
+  const linked = existsSync(join(L.config, 'links.json')) && JSON.parse(readFileSync(join(L.config, 'links.json'), 'utf8')).links.some(l => l.subject === all.keycloak.reviewer.id);
+  if (!linked) await link();
+  return people().read();
+}
+
+async function pilot() {
+  const api = client();
+  let all = await ensureReviewer(api);
+  const { startRealm } = await import('../tests/real/keycloak-harness.mjs');
+  const realm = await startRealm({ url: `http://127.0.0.1:${PORTS.keycloak}`, envFile: join(L.config, 'keycloak.env'), name: REALM, existing: all.keycloak });
+  const first = JSON.parse(readFileSync(option('--first', fixtureFile('pilot-report-1.json')), 'utf8'));
+  const second = JSON.parse(readFileSync(option('--second', fixtureFile('pilot-report-2.json')), 'utf8'));
+  const organizationId = all.seed.organization_id;
+  const checks = [];
+  const check = (ok, what) => { checks.push({ ok: !!ok, what }); say(`  ${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) throw new Error(`check failed: ${what}`); };
+
+  // Real Keycloak sign-in for the customer, and for staff with the OTP step-up (a code works once, so each is a new step).
+  const nonce = async () => (await api.ok('POST', '/v1/oidc/nonces')).nonce;
+  async function customer() {
+    const n = await nonce();
+    const got = await realm.login('owner', { nonce: n });
+    if (!got.idToken) throw new Error(got.refused);
+    return (await api.ok('POST', '/v1/sessions/oidc', undefined, { id_token: got.idToken, nonce: n, organization_id: organizationId })).token;
+  }
+  // Keycloak accepts a one-time code once, so each step-up uses a window after the last one used (and waits for the clock if needed).
+  async function staff(name, { stepUp = true } = {}) {
+    for (let attempt = 0; ; attempt += 1) {
+      const n = await nonce();
+      let otpAt;
+      if (stepUp) {
+        const stored = people().read();
+        const window = Math.max(Math.floor(Date.now() / 30_000) + 1, (stored.keycloak[name].lastOtpWindow ?? 0) + 1);
+        while (window > Math.floor(Date.now() / 30_000) + 1) await sleep(1000);
+        stored.keycloak[name].lastOtpWindow = window;
+        people().write(stored);
+        otpAt = window * 30_000 + 1000;
+      }
+      const got = await realm.login(name, { nonce: n, ...(stepUp && { acr: '2', otpAt }) });
+      // A code already used by an earlier command in that window is refused once; the next window works.
+      if (!got.idToken && stepUp && attempt < 1) { await sleep(31_000); continue; }
+      if (!got.idToken) return [0, { error: got.refused }];
+      return api.call('POST', '/v1/staff/sessions/oidc', undefined, { id_token: got.idToken, nonce: n });
+    }
+  }
+
+  say('Sign-ins (the customer and the reviewer through Keycloak; the staff administrator with password and TOTP)');
+  const owner = await customer();
+  const [reviewerStatus, reviewerSession] = await staff('reviewer');
+  check(reviewerStatus === 201, 'the reviewer signs in through Keycloak with the OTP step-up');
+  const admin = await api.signIn('admin');
+  const reviewer = reviewerSession.token;
+  const reviewerId = people().read().reviewer.id;
+  check((await api.ok('GET', '/v1/session', reviewer)).role === 'staff_reviewer', 'the session is a staff reviewer\'s');
+  check([0, 401].includes((await staff('reviewer', { stepUp: false }))[0]), 'a password-only Keycloak sign-in of the reviewer is refused (no OTP step-up)');
+  check((await api.call('POST', '/v1/staff/accounts', owner, { email: 'x@staff.synthetic.test', role: 'staff_reviewer' }))[0] === 403, 'a customer cannot invite staff');
+  check((await api.call('POST', '/v1/staff/accounts', reviewer, { email: 'x@staff.synthetic.test', role: 'staff_reviewer' }))[0] === 403, 'a reviewer cannot invite staff');
+
+  say('\nThe flow, against the running stack');
+  const log = [];
+  const { summary, ids } = await pilotFlow({ http: (m, p, t, b) => api.call(m, p, t, b), say, log, organizationId, reviewerId, first, second,
+    title: `Pilot staging ${new Date().toISOString().slice(0, 16)}Z`, tokens: { admin, owner, reviewer } });
+
+  say('\nIsolation, live');
+  const base = `/v1/organizations/${organizationId}`;
+  const mine = (await api.ok('GET', `${base}/engagements`, reviewer)).items.map(e => e.id);
+  check(mine.includes(ids.engagement_id) && mine.length < (await api.ok('GET', `${base}/engagements`, owner)).items.length, 'the reviewer lists only the engagement(s) assigned to them, not the seeded one');
+  const page = (await api.ok('GET', '/v1/staff/assignments', reviewer)).items.find(i => i.engagement.id === ids.engagement_id);
+  check(page && page.waiting.length === 0 && page.decisions.length === ids.review_ids.length + ids.retest_ids.length
+    && page.decisions.every(d => d.by === reviewerId && d.why), 'the reviewer\'s page shows this engagement, nothing waiting, and each decision with who, when and why');
+  check((await api.call('GET', '/v1/staff/assignments', owner))[0] === 403, 'a customer session cannot read the reviewer\'s page');
+  const consents = (await api.ok('GET', `${base}/consents`, owner)).items.filter(c => c.engagement_id === ids.engagement_id && c.purpose === 'staff_review' && c.status === 'active');
+  for (const c of consents) await api.ok('PATCH', `${base}/consents/${c.id}`, owner, { status: 'revoked' });
+  const readable = async () => { const [status, body] = await api.call('GET', `${base}/pilotreports`, reviewer); return status === 200 ? body.items.filter(r => r.engagement_id === ids.engagement_id).length : 0; };
+  check(await readable() === 0, 'with the staff_review consent revoked the reviewer reads no report of this engagement');
+  check((await api.call('GET', `${base}/pilotreports/${ids.pilot_report_ids[0]}`, reviewer))[0] === 404, 'nor by identifier');
+  await api.ok('POST', `${base}/consents`, owner, { engagement_id: ids.engagement_id, purpose: 'staff_review', expires_at: Date.now() + 86_400_000 });
+  check(await readable() === 2, 'a new consent restores it');
+
+  say('\nPersistence: the API is restarted and the records are read again from PostgreSQL');
+  await restartApi();
+  const owner2 = await customer();
+  const read = async path => (await api.ok('GET', `${base}/${path}`, owner2)).items.filter(r => r.engagement_id === ids.engagement_id);
+  const after = { pilotreports: (await read('pilotreports')).length, reviews: (await read('reviews')).length, remediations: (await read('remediations')).map(r => r.status), retests: (await read('retests')).map(r => r.decision) };
+  check(after.pilotreports === 2 && after.reviews === ids.review_ids.length && after.retests.length === ids.retest_ids.length && after.remediations.every(s => s === 'closed'), 'both reports, the review, the remediation and the retest survive the restart');
+  const result = { ...summary, ...ids, live_checks: checks, after_restart: after };
+  writeFileSync(join(L.home, 'pilot-result.json'), JSON.stringify(result, null, 1), { mode: 0o600 });
+  say(`\nResult (identifiers and digests, no credentials): ${join(L.home, 'pilot-result.json')}`);
+  if (process.argv.includes('--json')) console.log(JSON.stringify(result, null, 1));
+}
+
+export const commands = { seed, link, check, rehearse, pilot };

@@ -211,7 +211,16 @@ async function configureBao(root) {
   // The keys the service reads: audit-chain key(s) and the backup key. Created once; never overwritten.
   let present = true;
   try { await bao('GET', 'secret/data/tokenscope/keys', undefined, root); } catch { present = false; }
-  if (!present) await bao('POST', 'secret/data/tokenscope/keys', { data: { audit: { keys: { k1: hex(32) }, current: 'k1' }, backup: hex(32) } }, root);
+  // A new key-value mount upgrades itself for a moment after it is mounted and answers 400 meanwhile (seen on a fresh host): wait for it.
+  for (let tries = 0; !present; tries += 1) {
+    try {
+      await bao('POST', 'secret/data/tokenscope/keys', { data: { audit: { keys: { k1: hex(32) }, current: 'k1' }, backup: hex(32) } }, root);
+      present = true;
+    } catch (error) {
+      if (tries >= 30) throw error;
+      await sleep(500);
+    }
+  }
   await bao('PUT', 'sys/policies/acl/tokenscope', { policy: [
     'path "secret/data/tokenscope/keys" { capabilities = ["read"] }',
     'path "transit/encrypt/artifacts" { capabilities = ["update"] }',

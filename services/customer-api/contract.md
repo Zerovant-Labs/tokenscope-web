@@ -314,7 +314,20 @@ engagement (`404`). Dispositions now also include `confirmed_with_qualification`
 the fix evidence to be a pilot report loaded after the reviewed one (`409` otherwise), for a different observed program digest (`409`: a retest is a new assessment of a changed build), and `passed` is refused
 (`409`) while that report still lists the finding. The reviewer still decides and gives a rationale; a passed retest says nothing about items the report did not assess.
 
-Not done: the report is not verified against Scan (no signature exists); a staff-side page of its own (reviewers use the workspace forms); notification of any state; legal or customer
+### Reviewer provisioning and the reviewer's page (WEB23)
+
+- `POST /v1/staff/accounts` `{email, role: 'staff_reviewer'}`: staff administrators only, with a second factor. A staff administrator cannot be created here (`400`), an existing address is `409`,
+  an address that is not synthetic is `400`. The invitation goes out of band like every invitation (never back to the inviter); the reviewer enrolls with a password and TOTP. The event is on the system chain (`create staffaccount`).
+  Reaching an engagement still takes an assignment by a staff administrator (`PUT .../reviewers`, second factor) and the customer's `staff_review` consent in force.
+- `GET /v1/staff/assignments`: staff reviewers only, with a second factor (`403` otherwise, `401` unauthenticated). For each engagement the caller is assigned to, open, with review consent in force:
+  `organization_id`, `organization_name`, `engagement{id,title,status}`, `pilot_reports` (a count), `waiting[]` (`kind: review` with `pilot_report_id`, `finding_key`, `rule_id`, `title`; `kind: retest` with
+  `remediation_id`, `evidence_id`) and `decisions[]` (newest first: `kind`, `id`, `at`, `by`, `reviewer_email`, `disposition` or `decision`, `why`, record identifiers). No score, total or rate.
+  Withdrawn consent, a closed engagement or an ended assignment takes the engagement and its decisions off the page at once; the records stay with the customer.
+- The workspace has a "My review work" page for reviewers (the chooser stays the first page).
+- `pilot/walkthrough.mjs --json` carries, besides the earlier fields, `organization_id`, `engagement_id`, `evidence[]` (`report`, `id`, `sha256` of the canonical report, `observed_program_sha256`, `pilot_report_id`),
+  `pilot_report_ids`, `finding_keys`, `review_ids`, `remediation_ids`, `retest_ids`, `findings[]` (`key`, `rule_id`, `title`, `review_id`, `remediation_id`, `retest_id`, `final_status`) and `program_digests{first,second}`.
+
+Not done: the report is not verified against Scan (no signature exists); notification of any state; legal or customer
 review of the wording; a screen-reader pass; a finding present in neither report is not tracked. The existing `evidence` upload and download routes do not apply to these evidence records (no file is stored).
 
 ## Account settings (WEB19)
