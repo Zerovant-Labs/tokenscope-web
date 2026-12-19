@@ -497,10 +497,10 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
    *   order=desc             newest first (the default is the order records were made)
    * monitor events also take kind=, address=, acknowledged=true|false, expand=acknowledgment (each event carries its acknowledgment or null)
    * and summary=1 (highest sequence, gaps, per-program totals and unacknowledged counts by kind, over the engagement's events before q, kind,
-   * address and acknowledged narrowed them). The audit trail takes view=all|changes|refused and order=desc. An unknown name is a 400.
+   * address and acknowledged narrowed them). Engagements also take notices=unset (those the caller has no notice settings for). The audit trail takes view=all|changes|refused and order=desc. An unknown name is a 400.
    */
   const REFINEMENTS = ['limit', 'after', 'engagement_id', 'status', 'q', 'order'];
-  const EXTRA = { monitorevent: ['kind', 'address', 'acknowledged', 'expand', 'summary'], evidence: ['expand', 'summary', 'reviewed'], review: ['expand', 'summary', 'retest_status', 'latest', 'pilot'], pilotreport: ['expand'] };
+  const EXTRA = { monitorevent: ['kind', 'address', 'acknowledged', 'expand', 'summary'], evidence: ['expand', 'summary', 'reviewed'], review: ['expand', 'summary', 'retest_status', 'latest', 'pilot'], pilotreport: ['expand'], engagement: ['notices'] };
   // Exact-match filters on a record's own fields, for the kinds of record that have them.
   const MATCHES = { consent: ['purpose'], evidence: ['kind', 'revision_id'], review: ['disposition', 'evidence_id', 'pilot_report_id', 'finding_key', 'severity'],
     remediation: ['review_id', 'assignee_id'], retest: ['remediation_id', 'decision'], monitorsubscription: ['subscription'], pilotreport: ['revision_id'], retestrequest: ['state'] };
@@ -517,6 +517,12 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       items = items.filter(item => item.status === query.status);
     }
     const extra = {};
+    // notices=unset: the engagements this caller has chosen no notice settings for (their own preferences only), so a count is exact.
+    if (type === 'engagement' && query.notices !== undefined) {
+      if (query.notices !== 'unset') bad();
+      const chosen = new Set([...bucket.preference.values()].filter(p => p.account_id === principal.accountId).map(p => p.engagement_id));
+      items = items.filter(item => !chosen.has(item.id));
+    }
     const acks = type === 'monitorevent' && (query.acknowledged !== undefined || query.expand !== undefined || query.summary !== undefined)
       ? new Map([...bucket.acknowledgment.values()].map(a => [a.monitor_event_id, a])) : null;
     if (type === 'monitorevent' && query.expand !== undefined && query.expand !== 'acknowledgment') bad();

@@ -31,10 +31,12 @@ export async function loadNotices({ api, base }) {
   const page = async path => api('GET', `${base}/${path}`);
   // The service sends the newest unacknowledged events (a page of 500), the pending retest requests and the engagements' names; a count that
   // stops at a page says so with a plus sign rather than claiming to be exact.
-  const [engagements, events, preferences, requests] = await Promise.all([page('engagements?limit=500'), page('monitorevents?acknowledged=false&order=desc&limit=500'),
-    page('preferences?limit=500'), page('retestrequests?state=pending&limit=500')]);
+  // The count of active engagements with no notice settings is the service's own total, so it is exact however many engagements exist.
+  const [engagements, events, preferences, requests, unsetList] = await Promise.all([page('engagements?limit=500'), page('monitorevents?acknowledged=false&order=desc&limit=500'),
+    page('preferences?limit=500'), page('retestrequests?state=pending&limit=500'),
+    page('engagements?status=active&notices=unset&limit=1')]);
   const result = collectNotices({ engagements: engagements.items, monitorevents: events.items, acknowledgments: [], preferences: preferences.items, retestrequests: requests.items });
-  return { ...result, partial: [engagements, events, preferences, requests].some(p => p.next_after) };
+  return { ...result, unset: unsetList.total, partial: [engagements, events, preferences, requests].some(p => p.next_after) };
 }
 
 export async function notificationsView(context) {

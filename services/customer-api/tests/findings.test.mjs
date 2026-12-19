@@ -127,3 +127,16 @@ test('the latest review of each pilot finding, one per finding', async () => {
   assert.equal(latest.total, 2, 'reviews without a finding key each stand alone');
   assert.ok(latest.items.some(r => r.id === again.id));
 });
+
+test('engagements?notices=unset counts exactly the active engagements the caller has chosen no notice settings for', async () => {
+  const w = world();
+  const all = await w.twoTenants();
+  const t = all.a;
+  const unset = async who => w.ok('GET', `${t.base}/engagements?notices=unset&limit=1`, who.token);
+  const before = await unset(t.writer);
+  assert.equal(before.total, 1);
+  await w.ok('POST', `${t.base}/preferences`, t.writer.token, { engagement_id: t.records.engagements.id, kinds: [] });
+  assert.equal((await unset(t.writer)).total, 0);
+  const refused = await w.call('GET', `${t.base}/engagements?notices=set`, t.writer.token);
+  assert.equal(refused[0], 400);
+});

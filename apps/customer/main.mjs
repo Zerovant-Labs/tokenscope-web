@@ -182,7 +182,7 @@ async function show(engagementId, { focus = false, quiet = false } = {}) {
       else fail(`${done} It was saved, but the page could not be refreshed. Use Refresh to see the current state.`);
     };
     const post = (path, body) => api('POST', `${base()}/${path}`, body);
-    const view = engagementView(engagement, records, Date.now(), { monitor, findings, liveConsents, session, members, act, post, announce, fail, retention: retained,
+    const view = engagementView(engagement, records, Date.now(), { monitor, findings, liveConsents, session, members, act, post, announce, fail, retention: retained, read: path => api('GET', `${base()}/${path}`),
       refresh: () => show(engagement.id, { quiet: true }) });
     const revisions = records.revisions;
     if (session.role !== 'staff_reviewer') view.append(reportSection(engagement, { fetch: () => api('GET', `${base()}/engagements/${engagement.id}/report`), announce, fail }));
