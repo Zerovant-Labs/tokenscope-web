@@ -20,6 +20,7 @@ import { createArtifactAccess, createArtifactStore, IntegrityError, MAX_ARTIFACT
 import { createAuditTrail } from './audit-events.mjs';
 import { abandonInterruptedRestore, DEFAULT_BACKUP_MS, RESTORE_MARKER, dumpTrail, openBackup, RecoveryError, restoreTrail, sealBackup, writeBackup } from './recovery.mjs';
 import { consentActive, decide, reviewable, roleIn } from './authorization.mjs';
+import { clientSource, parseTrusted } from './source.mjs';
 import { AuthError, createIdentity, newId, POLICY } from './identity.mjs';
 import { connect as connectPostgres } from './postgres.mjs';
 import { postgresRecordStore } from './record-store.mjs';
@@ -65,9 +66,9 @@ export function valid(node, value) {
 /* ---- Service --------------------------------------------------------- */
 const COLLECTIONS = { memberships: 'membership', engagements: 'engagement', consents: 'consent', revisions: 'revision',
   profiles: 'profile', evidence: 'evidence', reviews: 'review', remediations: 'remediation', subscriptions: 'subscription', grants: 'grant', retests: 'retest',
-  monitorevents: 'monitorevent', acknowledgments: 'acknowledgment', preferences: 'preference', pilotreports: 'pilotreport', audit: 'audit' };
+  monitorevents: 'monitorevent', acknowledgments: 'acknowledgment', preferences: 'preference', pilotreports: 'pilotreport', supportrequests: 'supportrequest', audit: 'audit' };
 const PREFIX = { membership: 'mem', engagement: 'eng', consent: 'con', revision: 'rev', profile: 'prf', evidence: 'evd',
-  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts', monitorevent: 'mev', acknowledgment: 'ack', preference: 'ntf', pilotreport: 'plt' };
+  review: 'rvw', remediation: 'rem', subscription: 'sub', grant: 'grt', retest: 'rts', monitorevent: 'mev', acknowledgment: 'ack', preference: 'ntf', pilotreport: 'plt', supportrequest: 'sup' };
 const MAX_BODY = 64 * 1024;
 const STEP_UP = new Set(['export.read', 'data.delete', 'membership.create', 'membership.update', 'reviewers.update',
   'subscription.create', 'subscription.update']);
@@ -358,6 +359,11 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       if (same) stop(409, isDeepStrictEqual(same.event, body.event) ? 'event already imported' : 'conflicting event for this sequence');
       return { engagement_id: body.engagement_id, imported_by: principal.accountId, event: body.event };
     },
+    // A request for help: what the customer wrote, who wrote it, and nothing attached. Staff answer it; they gain no other access by it.
+    supportrequest: (principal, bucket, body) => {
+      if (body.engagement_id && !bucket.engagement.has(body.engagement_id)) stop(400, 'unknown engagement');
+      return { ...body, status: 'open', response: null, requested_by: principal.accountId, answered_by: null, answered_at: null };
+    },
     // Scan's pilot report, imported as recorded. Nothing here runs a scan, scores or retests; see src/pilot-report.mjs.
     pilotreport: (principal, bucket, body) => {
       const engagement = openEngagement(bucket, body.engagement_id);
@@ -455,6 +461,15 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
           && m.status === 'active' && identity.isActive(m.account_id));
         if (losesOwner && !another) stop(409, 'the last usable owner cannot be removed');
         if (body.status === 'revoked') identity.disable(item.account_id);
+      }
+      if (type === 'supportrequest') {
+        const staff = principal.realm === 'staff';
+        // The customer closes their own request; staff answer it. Neither does the other's part.
+        if (!staff && (body.response !== undefined || body.status !== 'closed')) stop(403, 'a customer can only close a request');
+        if (staff && body.response === undefined && body.status !== 'closed') stop(400, 'an answer needs its text');
+        if (staff && body.status === 'answered' && body.response === undefined) stop(400, 'an answer needs its text');
+        if (item.status === 'closed') stop(409, 'the request is closed');
+        if (staff && body.response !== undefined) Object.assign(body, { status: body.status ?? 'answered', answered_by: principal.accountId, answered_at: now() });
       }
       if (type === 'engagement' && item.status === 'closed') stop(409, 'engagement is closed');
       if (type === 'grant' && item.status !== 'active') stop(409, 'grant is no longer active');
@@ -723,6 +738,7 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
   function applyWithdrawal(entry) {
     const bucket = organizations.get(entry.organization_id);
     if (entry.type === 'credentials') return identity.operatorReset(entry.id);
+    if (entry.type === 'staffaccount') return identity.disable(entry.id);
     if (!bucket) return;
     const item = map => bucket[map].get(entry.id);
     // Deletions made since the backup get their deletion records again.
@@ -1166,6 +1182,35 @@ export function createService({ now = Date.now, deliver, maxThrottled, maxOrgani
       if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
       return [200, assignments(principal)];
     }
+    if (path === '/v1/staff/accounts' && method === 'GET') {
+      if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
+      if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
+      record('system', { principal, action: 'list', type: 'staffaccount', outcome: 'allowed' });
+      return [200, { items: identity.staffAccounts() }];
+    }
+    const staffAccount = /^\/v1\/staff\/accounts\/(acc_[0-9a-f]{16})$/.exec(path);
+    if (staffAccount && method === 'PATCH') {
+      if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
+      if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
+      checked('staff_account_update');
+      const target = identity.staffAccounts().find(a => a.account_id === staffAccount[1]) || notFound();
+      if (target.account_id === principal.accountId) stop(409, 'an administrator cannot disable their own account');
+      if (target.role === 'staff_admin' && target.status === 'active'
+        && identity.staffAccounts().filter(a => a.role === 'staff_admin' && a.status === 'active').length < 2) stop(409, 'the last active administrator cannot be disabled');
+      identity.disable(target.account_id);
+      withdraw('staffaccount', null, { id: target.account_id });
+      record('system', { principal, action: 'update', type: 'staffaccount', id: target.account_id, outcome: 'allowed' });
+      return [200, { ...target, status: 'disabled' }];
+    }
+    // Requests for help from every organization, newest first: what the customer wrote and where it stands, nothing else of theirs.
+    if (method === 'GET' && path === '/v1/staff/support') {
+      if (principal.realm !== 'staff' || principal.staffRole !== 'staff_admin') stop(403, 'not permitted');
+      if (principal.assurance !== 'mfa') stop(403, 'multi-factor assurance required');
+      const items = [...organizations.values()].flatMap(b => [...b.supportrequest.values()].map(r => ({ organization_id: b.record.id, organization_name: b.record.name, ...r })))
+        .sort((x, y) => y.created_at - x.created_at);
+      record('system', { principal, action: 'list', type: 'supportrequest', outcome: 'allowed' });
+      return [200, { items }];
+    }
     // A staff administrator invites a staff reviewer (never another administrator). The invitation is delivered out of band, as every
     // invitation is; the reviewer enrolls with a password and a second factor, and reaches an engagement only once assigned to it.
     if (method === 'POST' && path === '/v1/staff/accounts') {
@@ -1296,11 +1341,11 @@ async function readJson(request) {
 const APP = new Map([['/app/', ['index.html', 'text/html']], ['/app/main.mjs', ['main.mjs', 'text/javascript']],
   ['/app/engagements.mjs', ['engagements.mjs', 'text/javascript']], ['/app/remediation.mjs', ['remediation.mjs', 'text/javascript']],
   ['/app/monitoring.mjs', ['monitoring.mjs', 'text/javascript']], ['/app/settings.mjs', ['settings.mjs', 'text/javascript']], ['/app/readiness.mjs', ['readiness.mjs', 'text/javascript']],
-  ['/app/kit.mjs', ['kit.mjs', 'text/javascript']], ['/app/intake.mjs', ['intake.mjs', 'text/javascript']], ['/app/pilot.mjs', ['pilot.mjs', 'text/javascript']], ['/app/reviewer.mjs', ['reviewer.mjs', 'text/javascript']]]);
+  ['/app/kit.mjs', ['kit.mjs', 'text/javascript']], ['/app/intake.mjs', ['intake.mjs', 'text/javascript']], ['/app/pilot.mjs', ['pilot.mjs', 'text/javascript']], ['/app/reviewer.mjs', ['reviewer.mjs', 'text/javascript']], ['/app/support.mjs', ['support.mjs', 'text/javascript']]]);
 const APP_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-export function createHttpServer(service, { tls } = {}) {
+export function createHttpServer(service, { tls, trustedProxies = [] } = {}) {
   // Expiry and cleanup also happen while no request arrives.
   const timer = setInterval(() => {
     service.identity.sweep();
@@ -1329,7 +1374,7 @@ export function createHttpServer(service, { tls } = {}) {
         if (!service.identity.authenticate(token)) stop(401, 'authentication required');
         body = await readBody(request, MAX_ARTIFACT_BYTES, /^application\/octet-stream$/i);
       } else body = await readJson(request);
-      [status, payload] = await service.handle({ method: request.method, path, token, body, source: request.socket.remoteAddress });
+      [status, payload] = await service.handle({ method: request.method, path, token, body, source: clientSource(request.socket.remoteAddress, request.headers['x-forwarded-for'], trustedProxies) });
     } catch (error) {
       status = error instanceof AuthError ? 401 : error instanceof HttpError ? error.status : 500;
       payload = { error: status === 500 ? 'internal error' : error.message };
@@ -1510,7 +1555,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const tls = env.CUSTOMER_API_TLS_CERT || env.CUSTOMER_API_TLS_KEY
     ? tlsOptions({ cert: env.CUSTOMER_API_TLS_CERT, key: env.CUSTOMER_API_TLS_KEY, dataDir, backupDir: env.CUSTOMER_API_BACKUP_SINK || env.CUSTOMER_API_BACKUP_DIR }) : undefined;
   const port = Number(env.CUSTOMER_API_PORT || 41901);
-  createHttpServer(service, { tls }).listen(port, LOOPBACK,
+  createHttpServer(service, { tls, trustedProxies: parseTrusted(env.CUSTOMER_API_TRUSTED_PROXIES) }).listen(port, LOOPBACK,
     () => console.log(`Synthetic customer API on ${tls ? 'https' : 'http'}://${LOOPBACK}:${port}. No accounts exist; no invitation is delivered.`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await service.settle().catch(() => {}); service.close(); process.exit(0); });
 }

@@ -54,6 +54,37 @@ export async function operationsView({ api, announce, report, fail, refresh }) {
   view.append(table('Deletions', ['When', 'Scope', 'Organization ID'],
     deletions.map(d => [when(d.created_at), d.scope, d.organization_id]), 'Nothing has been deleted.'));
 
+  // Who can sign in as staff, and requests for help from customers: names, states and what the customer wrote for staff, no tenant records.
+  const staff = (await api('GET', '/staff/accounts')).items;
+  const requests = (await api('GET', '/staff/support')).items;
+  const act = async (run, done) => {
+    try {
+      await run();
+    } catch (error) {
+      return report('Not done: ', error);
+    }
+    if (await refresh()) announce(done);
+    else fail(`${done} It was saved, but the page could not be refreshed. Use Retry to see the current state.`);
+  };
+  const ROLE = { staff_admin: 'Administrator', staff_reviewer: 'Reviewer' };
+  view.append(table('Staff accounts', ['Email', 'Role', 'State', 'Account ID', 'Action'], staff.map(a => [a.email, ROLE[a.role] ?? a.role,
+    { active: 'Active', invited: 'Invited, not enrolled', disabled: 'Disabled', enrolling: 'Enrolling', quarantined: 'Waiting for an operator' }[a.status] ?? a.status, a.account_id,
+    a.status === 'disabled' ? 'None' : (() => {
+      const button = element('button', 'Disable', { type: 'button', 'aria-label': `Disable staff account ${a.email}` });
+      button.addEventListener('click', () => guard(button, () => act(() => api('PATCH', `/staff/accounts/${a.account_id}`, { status: 'disabled' }), 'Staff account disabled.')));
+      return button;
+    })()]), 'No staff account.'));
+  view.append(table('Requests for help', ['Asked', 'Organization', 'Topic', 'Subject', 'Request', 'State', 'Answer'], requests.map(r => [when(r.created_at), r.organization_name,
+    r.category, r.subject, r.message, r.status, r.status === 'closed' ? (r.response ?? 'None') : (() => {
+      const wrap = element('form', null, { 'aria-label': `Answer: ${r.subject}` });
+      const text = field(wrap, `Answer to ${r.subject}`, element('input', null, { required: '', maxlength: '2000', autocomplete: 'off', value: '' }));
+      wrap.append(element('button', 'Answer'));
+      wrap.addEventListener('submit', event => {
+        event.preventDefault();
+        guard(wrap, () => act(() => api('PATCH', `/organizations/${r.organization_id}/supportrequests/${r.id}`, { response: text.value.trim() }), 'Answer sent.'));
+      });
+      return wrap;
+    })()]), 'No request for help.'));
   const attempt = async (run, done) => {
     let made;
     try {
@@ -72,6 +103,8 @@ export async function operationsView({ api, announce, report, fail, refresh }) {
       () => 'Invitation recorded. None is delivered.')));
   view.append(form('Start an evaluation subscription', 'Start subscription', [['Organization for the subscription', {}]],
     ([id]) => attempt(() => api('POST', `/organizations/${encodeURIComponent(id)}/subscriptions`, { plan: 'evaluation' }), () => 'Subscription recorded.')));
+  view.append(form('Invite a staff reviewer', 'Invite reviewer', [['Reviewer email', { type: 'email' }]],
+    ([email]) => attempt(() => api('POST', '/staff/accounts', { email, role: 'staff_reviewer' }), () => 'Invitation recorded. None is delivered.')));
   view.append(form('Assign a reviewer', 'Assign', [['Organization of the engagement', {}], ['Engagement ID', {}], ['Reviewer account ID', {}]],
     ([organization, engagement, reviewer]) => attempt(() => api('PUT',
       `/organizations/${encodeURIComponent(organization)}/engagements/${encodeURIComponent(engagement)}/reviewers`, { reviewer_ids: [reviewer] }),

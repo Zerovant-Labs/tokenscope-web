@@ -6,6 +6,7 @@ import { ApiError, exclusive, guard, httpError, rememberFocus, retryable, transp
 import { operationsView } from './readiness.mjs';
 import { reviewWorkView } from './reviewer.mjs';
 import { settingsView } from './settings.mjs';
+import { supportView } from './support.mjs';
 
 const COLLECTIONS = ['consents', 'revisions', 'evidence', 'reviews', 'remediations', 'retests', 'monitorevents', 'acknowledgments', 'preferences', 'pilotreports'];
 const $ = id => document.getElementById(id);
@@ -75,7 +76,7 @@ function signedOut(message, { problem = true } = {}) {
   opening += 1;
   $('workspace').hidden = true;
   $('signIn').hidden = false;
-  for (const id of ['engagements', 'intake', 'engagement', 'reviewWork', 'settings', 'operations', 'navigation']) $(id).replaceChildren();
+  for (const id of ['engagements', 'intake', 'engagement', 'reviewWork', 'support', 'settings', 'operations', 'navigation']) $(id).replaceChildren();
   document.title = 'TokenScope engagement workspace (synthetic data)';
   (problem ? fail : announce)(message);
   // Focus moves only if it was in the workspace that has just gone.
@@ -236,7 +237,7 @@ async function listEngagements() {
   return engagements;
 }
 
-const PANELS = { engagementsPanel: 'Engagements', reviewWork: 'My review work', settings: 'Settings', operations: 'Operations' };
+const PANELS = { engagementsPanel: 'Engagements', reviewWork: 'My review work', support: 'Help from staff', settings: 'Settings', operations: 'Operations' };
 const loading = new Map();
 // Builds a panel's content. The old content stays, marked out of date, if a refresh fails.
 async function loadInto(target, build) {
@@ -289,6 +290,10 @@ async function open(panel, { focus = false } = {}) {
     } }));
     await render();
     heading = $('reviewWork').querySelector('h2');
+  } else if (panel === 'support') {
+    const render = () => loadInto($('support'), () => supportView({ session, api, base: base(), announce, fail, report, refresh: render }));
+    await render();
+    heading = $('support').querySelector('h2');
   } else if (panel === 'operations') {
     const render = () => loadInto($('operations'), () => operationsView({ api, announce, fail, report, refresh: render }));
     await render();
@@ -317,7 +322,7 @@ async function open(panel, { focus = false } = {}) {
 }
 
 async function enter() {
-  const panels = session.role === 'staff_admin' ? ['operations'] : session.role === 'staff_reviewer' ? ['engagementsPanel', 'reviewWork'] : ['engagementsPanel', 'settings'];
+  const panels = session.role === 'staff_admin' ? ['operations'] : session.role === 'staff_reviewer' ? ['engagementsPanel', 'reviewWork'] : ['engagementsPanel', 'support', 'settings'];
   $('navigation').replaceChildren(...panels.map(panel => {
     const button = element('button', PANELS[panel], { type: 'button', 'data-panel': panel });
     button.addEventListener('click', () => open(panel, { focus: true }));

@@ -73,10 +73,11 @@ Bodies are JSON, at most 64 KiB, except file content. Authenticated requests sen
 | `GET /v1/audit` | Staff administrator: events outside any organization |
 | `GET`, `POST /v1/organizations/{org}/monitorevents`; `acknowledgments`; `preferences` | Monitoring history, acknowledgments and a person's own notice settings (WEB17) |
 | `GET`, `POST /v1/organizations/{org}/pilotreports` | Scan's pilot report, loaded into an engagement and read back with its comparison (WEB22) |
+| `POST /v1/organizations/{org}/supportrequests` | A request for help (WEB24; the staff routes are listed in that section) |
 
 Collections: `memberships`, `engagements`, `consents`, `revisions`, `profiles`,
 `evidence`, `reviews`, `remediations`, `retests`, `subscriptions`, `grants`,
-`pilotreports` and `audit` (read only).
+`pilotreports`, `supportrequests` and `audit` (read only).
 
 Errors are `{"error": "..."}` with `400`, `401`, `403`, `404`, `409`, `413`,
 `415`, `421` or `500`.
@@ -97,6 +98,7 @@ C is create, R is read, U is update. An empty cell is denied.
 | Remediation | C R U | C R U | R | R | |
 | Retest decision | R | R | R | C R | |
 | Pilot report | C R | C R | R | R | |
+| Request for help | C R U (close) | C R U (close) | R | | R U (answer) |
 | Operational status | | | | | R |
 | Subscription | R | | | | C R U |
 | Audit | R | | | | R |
@@ -330,6 +332,36 @@ the fix evidence to be a pilot report loaded after the reviewed one (`409` other
 Not done: the report is not verified against Scan (no signature exists); notification of any state; legal or customer
 review of the wording; a screen-reader pass; a finding present in neither report is not tracked. The existing `evidence` upload and download routes do not apply to these evidence records (no file is stored).
 
+## Identity, access and support (WEB24)
+
+Staff routes added in WEB23 and WEB24:
+
+| Route | What it does |
+| --- | --- |
+| `GET`, `POST /v1/organizations/{org}/supportrequests`; `PATCH .../{id}` | A request for help written by the customer, answered by a staff administrator, closed by the customer (WEB24) |
+| `GET`, `POST /v1/staff/accounts`; `PATCH /v1/staff/accounts/{id}` | Staff administrator: list staff accounts, invite a reviewer, disable an account (WEB23, WEB24) |
+| `GET /v1/staff/assignments` | Staff reviewer: assigned engagements, what waits, decisions (WEB23) |
+| `GET /v1/staff/support` | Staff administrator: requests for help from every organization |
+
+
+- **Staff accounts.** `GET /v1/staff/accounts` (staff administrator, second factor): `account_id`, `email`, `role`, `status` of every staff account, never a credential. `PATCH /v1/staff/accounts/{id}`
+  `{status: 'disabled'}`: ends the account's sessions at once, is refused for oneself and for the last active administrator (`409`), is `404` for a customer account, and is written to the recovery ledger
+  so a restore from an older backup applies it again. A disabled address is invited afresh as a new account (`POST /v1/staff/accounts`). A disabled reviewer cannot be assigned. Every staff action needs a second factor.
+- **A staff administrator is not a reviewer.** The administrator reads the organization record, the operational page, and requests for help; no evidence, review, report, file, engagement, consent or
+  member list, and `GET /v1/staff/assignments` is `403`. Reaching an engagement takes the administrator's assignment of a reviewer *and* the customer's `staff_review` consent (tests: `consent-withdrawal`, `reviewer-access`).
+- **Withdrawing consent** removes a reviewer's access to that engagement's records and files at once, including a download grant the reviewer had already asked for (`redeem` re-checks).
+- **Requests for help.** `POST /v1/organizations/{org}/supportrequests` `{category: question|access|data_request|incident, subject (≤120), message (≤2000), engagement_id?}`; owner or member. Nothing is attached. The
+  record has `status` (`open`, `answered`, `closed`), `response`, `requested_by`, `answered_by`, `answered_at`. A staff administrator answers with `PATCH {response}` (second factor; status becomes `answered`) and
+  reads all organizations' requests at `GET /v1/staff/support`; the customer closes with `PATCH {status: 'closed'}`; a closed request is final (`409`). The administrator reads support requests and no other customer record.
+  Requests are in the organization's export and go with the organization.
+- **Proxy-aware limits.** Sign-in limits are per source. By default the source is the socket peer. With `CUSTOMER_API_TRUSTED_PROXIES` (a comma-separated list of addresses and IPv4 ranges, e.g. `127.0.0.1,10.1.0.0/16`)
+  a request from one of those peers takes its source from `X-Forwarded-For`, read from the right, skipping trusted proxies; a header from any other peer, or one that does not parse, is ignored. The listener stays on loopback,
+  so the proxy is a local one (a TLS terminator); it must keep a loopback `Host` header.
+- Workspace: "Help from staff" for customers; the administrator's Operations page lists staff accounts (with Disable), the invitation of a reviewer, and requests for help with an answer form.
+
+Not done: a staff invitation e-mail channel (delivery is still out of band), a customer-facing session list for an administrator, SMS or other factors, reviewer removal from assignments when disabled (the assignment stays but the account cannot sign in),
+a human review of the wording shown to customers.
+
 ## Account settings (WEB19)
 
 A user lists and ends their own sessions. An owner invites members, changes
@@ -422,7 +454,7 @@ synthetic, and a test checks that digest.
 | Workspace review (WEB16 to WEB20) | Tested by the implementer in Chromium only; no screen-reader pass |
 | Production acceptance (WEB18 to WEB20) | **Not met.** WEB19 and WEB20 rest on partial O08 and O09, and WEB20 on partial O18 |
 | Durability | Records survive a restart only by restoring a backup (`CUSTOMER_API_RECOVER=latest` does this from a sink; see [recovery.md](recovery.md)). After a crash, unreadable encrypted files remain on disk |
-| Abuse limits | The source is the socket's peer address, so behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |
+| Abuse limits | The source is the socket's peer address unless `CUSTOMER_API_TRUSTED_PROXIES` names the proxy in front (WEB24); without it, behind a proxy all callers share one source and its waits. A caller sharing the owner's source can delay the owner, and one who knows the password can delay them from anywhere, by up to 5 minutes at a time. Many sources are not limited in total, and each new one spends CPU on password hashing |
 | Audit limits (O17) | By default the key sits beside the log, so anyone who can read the directory can forge a chain; a supplied key and an anchor on other storage close this only if the operator keeps them out of the same reach. Rollback is detected only with an anchor (which now covers the recovery ledger too). Keys rotate with continuity, but every old key must be kept as long as events under it remain. A crash between an event and its head is repaired only when exactly one sealed event is ahead. Events dropped by the growth limit are gone |
 | Partial requests | An invalid request body is not recorded |
 | Transport | No TLS. Loopback only |
