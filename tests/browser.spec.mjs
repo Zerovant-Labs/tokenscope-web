@@ -1309,7 +1309,7 @@ test('rejects malformed input in every saved-file reader without a page error', 
   await openEvidence(page);
   await page.getByLabel('Expected SHA-256').fill('');
   const kinds = await page.getByLabel('Read as').locator('option').evaluateAll(options => options.map(o => o.value));
-  expect(kinds.length).toBe(17);
+  expect(kinds.length).toBe(18);
   const textKinds = ['text_report', 'markdown_report'];
   const bodies = ['', '{', '[]', 'null', '{}', '{"schema_version":1}', '{"schema_version":1,"runs":[null],"steps":[null]}', 'PK\u0000\u0001'];
   for (const kind of kinds) {
