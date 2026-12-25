@@ -1,0 +1,2309 @@
+{
+  "schema": "tokenscope.operation.v1",
+  "schema_version": 1,
+  "note": "Each case must be refused with its code. Records start from a named valid record: remove deletes JSON Pointers, then set replaces or adds values.",
+  "records": [
+    {
+      "name": "newer-version",
+      "from": "event-queued",
+      "code": "unsupported",
+      "set": {
+        "/schema_version": 2
+      }
+    },
+    {
+      "name": "other-schema",
+      "from": "request",
+      "code": "unsupported",
+      "set": {
+        "/schema": "tokenscope.operation.v2"
+      }
+    },
+    {
+      "name": "missing-version",
+      "from": "request",
+      "code": "invalid",
+      "remove": [
+        "/schema_version"
+      ]
+    },
+    {
+      "name": "missing-nullable-field",
+      "from": "event-queued",
+      "code": "invalid",
+      "remove": [
+        "/parent_id"
+      ]
+    },
+    {
+      "name": "unknown-field",
+      "from": "request",
+      "code": "invalid",
+      "set": {
+        "/path": "/etc/passwd"
+      }
+    },
+    {
+      "name": "path-as-reference",
+      "from": "request",
+      "code": "invalid",
+      "set": {
+        "/input/reference": "../../etc/passwd"
+      }
+    },
+    {
+      "name": "absolute-path-as-target",
+      "from": "request",
+      "code": "invalid",
+      "set": {
+        "/target_id": "/etc/passwd"
+      }
+    },
+    {
+      "name": "url-as-backend",
+      "from": "request",
+      "code": "invalid",
+      "set": {
+        "/backend": "https://example.com"
+      }
+    },
+    {
+      "name": "upper-case-digest",
+      "from": "request",
+      "code": "invalid",
+      "set": {
+        "/input/digest": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+      }
+    },
+    {
+      "name": "unknown-kind",
+      "from": "request",
+      "code": "invalid",
+      "set": {
+        "/kind": "shell"
+      }
+    },
+    {
+      "name": "zero-budget",
+      "from": "request",
+      "code": "invalid",
+      "set": {
+        "/budget/max_elapsed_ms": "0"
+      }
+    },
+    {
+      "name": "numeric-decimal",
+      "from": "request",
+      "code": "invalid",
+      "set": {
+        "/budget/max_elapsed_ms": 60000
+      }
+    },
+    {
+      "name": "long-identifier",
+      "from": "request",
+      "code": "invalid",
+      "set": {
+        "/project_id": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+      }
+    },
+    {
+      "name": "zero-sequence",
+      "from": "event-queued",
+      "code": "invalid",
+      "set": {
+        "/sequence": "0"
+      }
+    },
+    {
+      "name": "leading-zero",
+      "from": "event-queued",
+      "code": "invalid",
+      "set": {
+        "/sequence": "01"
+      }
+    },
+    {
+      "name": "sequence-overflow",
+      "from": "event-queued",
+      "code": "invalid",
+      "set": {
+        "/sequence": "18446744073709551616"
+      }
+    },
+    {
+      "name": "zero-attempt",
+      "from": "event-queued",
+      "code": "invalid",
+      "set": {
+        "/attempt": 0
+      }
+    },
+    {
+      "name": "bad-job-id",
+      "from": "event-queued",
+      "code": "invalid",
+      "set": {
+        "/job_id": "job-1"
+      }
+    },
+    {
+      "name": "own-parent",
+      "from": "event-queued",
+      "code": "invalid",
+      "set": {
+        "/parent_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10"
+      }
+    },
+    {
+      "name": "impossible-date",
+      "from": "event-queued",
+      "code": "invalid",
+      "set": {
+        "/emitted_at": "2026-02-29T09:00:00.000Z"
+      }
+    },
+    {
+      "name": "local-time",
+      "from": "event-queued",
+      "code": "invalid",
+      "set": {
+        "/emitted_at": "2026-12-25T09:00:00.000+01:00"
+      }
+    },
+    {
+      "name": "unknown-state",
+      "from": "event-queued",
+      "code": "invalid",
+      "set": {
+        "/state": "stale"
+      }
+    },
+    {
+      "name": "failed-without-error",
+      "from": "event-failed",
+      "code": "invalid",
+      "set": {
+        "/error": null
+      }
+    },
+    {
+      "name": "error-without-failure",
+      "from": "event-failed",
+      "code": "invalid",
+      "set": {
+        "/state": "running"
+      }
+    },
+    {
+      "name": "paused-assessment",
+      "from": "event-metrics",
+      "code": "invalid",
+      "set": {
+        "/state": "paused"
+      }
+    },
+    {
+      "name": "control-character",
+      "from": "event-preparing",
+      "code": "invalid",
+      "set": {
+        "/message": "line\u001b[2J"
+      }
+    },
+    {
+      "name": "long-message",
+      "from": "event-preparing",
+      "code": "invalid",
+      "set": {
+        "/message": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+      }
+    },
+    {
+      "name": "empty-metrics-event",
+      "from": "event-metrics",
+      "code": "invalid",
+      "set": {
+        "/metrics": []
+      }
+    },
+    {
+      "name": "empty-evidence-event",
+      "from": "event-evidence",
+      "code": "invalid",
+      "set": {
+        "/evidence": []
+      }
+    },
+    {
+      "name": "too-many-evidence",
+      "from": "event-evidence",
+      "code": "invalid",
+      "set": {
+        "/evidence": [
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        ]
+      }
+    },
+    {
+      "name": "value-while-unavailable",
+      "from": "event-metrics",
+      "code": "invalid",
+      "set": {
+        "/metrics/1/value": "5"
+      }
+    },
+    {
+      "name": "counter-over-total",
+      "from": "event-metrics",
+      "code": "invalid",
+      "set": {
+        "/metrics/0/value": "41"
+      }
+    },
+    {
+      "name": "event-over-16-kib",
+      "from": "event-metrics",
+      "code": "too-large",
+      "set": {
+        "/metrics": [
+          {
+            "name": "cases-000",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-001",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-002",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-003",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-004",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-005",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-006",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-007",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-008",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-009",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-010",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-011",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-012",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-013",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-014",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-015",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-016",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-017",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-018",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-019",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-020",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-021",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-022",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-023",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-024",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-025",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-026",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-027",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-028",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-029",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-030",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-031",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-032",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-033",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-034",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-035",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-036",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-037",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-038",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-039",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-040",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-041",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-042",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-043",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-044",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-045",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-046",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-047",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-048",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-049",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-050",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-051",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-052",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-053",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-054",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-055",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-056",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-057",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-058",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-059",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-060",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-061",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-062",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-063",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-064",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-065",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-066",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-067",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-068",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-069",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-070",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-071",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-072",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-073",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-074",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-075",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-076",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-077",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-078",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-079",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-080",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-081",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-082",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-083",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-084",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-085",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-086",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-087",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-088",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-089",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-090",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-091",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-092",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-093",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-094",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-095",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-096",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-097",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-098",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-099",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-100",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-101",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-102",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-103",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-104",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-105",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-106",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-107",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-108",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-109",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-110",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-111",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-112",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-113",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-114",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-115",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-116",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-117",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-118",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-119",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-120",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-121",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-122",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-123",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-124",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-125",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-126",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-127",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-128",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-129",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-130",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-131",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-132",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-133",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-134",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-135",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-136",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-137",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-138",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-139",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-140",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-141",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-142",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-143",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-144",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-145",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-146",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-147",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-148",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-149",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-150",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-151",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-152",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-153",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-154",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-155",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-156",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-157",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-158",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-159",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-160",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-161",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-162",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-163",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-164",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-165",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-166",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-167",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-168",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-169",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-170",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-171",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-172",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-173",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-174",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-175",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-176",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-177",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-178",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          },
+          {
+            "name": "cases-179",
+            "kind": "counter",
+            "unit": "count",
+            "value": "1",
+            "total": null,
+            "status": "measured"
+          }
+        ]
+      }
+    },
+    {
+      "name": "high-water-behind",
+      "from": "snapshot-running",
+      "code": "invalid",
+      "set": {
+        "/high_water": "6"
+      }
+    },
+    {
+      "name": "control-in-wrong-state",
+      "from": "snapshot-completed",
+      "code": "invalid",
+      "set": {
+        "/controls": [
+          "cancel"
+        ]
+      }
+    },
+    {
+      "name": "checkpoint-control-on-assessment",
+      "from": "snapshot-running",
+      "code": "invalid",
+      "set": {
+        "/controls": [
+          "checkpoint"
+        ]
+      }
+    },
+    {
+      "name": "repeated-control",
+      "from": "snapshot-running",
+      "code": "invalid",
+      "set": {
+        "/controls": [
+          "cancel",
+          "cancel"
+        ]
+      }
+    },
+    {
+      "name": "completed-without-result",
+      "from": "snapshot-completed",
+      "code": "invalid",
+      "set": {
+        "/result": null
+      }
+    },
+    {
+      "name": "completed-but-partial",
+      "from": "snapshot-completed",
+      "code": "invalid",
+      "set": {
+        "/partial": true
+      }
+    },
+    {
+      "name": "running-with-result",
+      "from": "snapshot-running",
+      "code": "invalid",
+      "set": {
+        "/result": {
+          "format": "tokenscope-report",
+          "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "size_bytes": "18446744073709551615"
+        }
+      }
+    },
+    {
+      "name": "paused-without-checkpoint",
+      "from": "snapshot-paused",
+      "code": "invalid",
+      "set": {
+        "/checkpoint": null
+      }
+    },
+    {
+      "name": "checkpoint-on-assessment",
+      "from": "snapshot-running",
+      "code": "invalid",
+      "set": {
+        "/checkpoint": {
+          "kind": "checkpoint",
+          "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      }
+    },
+    {
+      "name": "list-with-invalid-job",
+      "from": "list",
+      "code": "invalid",
+      "set": {
+        "/jobs/0/latest/attempt": 0
+      }
+    },
+    {
+      "name": "result-before-end",
+      "from": "result",
+      "code": "invalid",
+      "set": {
+        "/state": "running"
+      }
+    },
+    {
+      "name": "limit-over-contract",
+      "from": "capabilities",
+      "code": "invalid",
+      "set": {
+        "/limits/replay_events": 513
+      }
+    },
+    {
+      "name": "unavailable-without-reason",
+      "from": "capabilities",
+      "code": "invalid",
+      "set": {
+        "/kinds/1/unavailable_reason": null
+      }
+    },
+    {
+      "name": "repeated-kind",
+      "from": "capabilities",
+      "code": "invalid",
+      "set": {
+        "/kinds/1/kind": "assessment",
+        "/kinds/1/controls": [
+          "cancel"
+        ]
+      }
+    },
+    {
+      "name": "unlisted-version",
+      "from": "capabilities",
+      "code": "invalid",
+      "set": {
+        "/supported_versions": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "unknown-error-code",
+      "from": "error",
+      "code": "invalid",
+      "set": {
+        "/code": "internal"
+      }
+    }
+  ],
+  "raw": [
+    {
+      "name": "duplicate-field",
+      "record": "control_request",
+      "text": "{\"schema\":\"tokenscope.operation.v1\",\"schema_version\":1,\"attempt\":1,\"pause\":false,\"checkpoint\":null,\"attempt\":2}",
+      "code": "invalid"
+    },
+    {
+      "name": "trailing-data",
+      "record": "control_request",
+      "text": "{\"schema\":\"tokenscope.operation.v1\",\"schema_version\":1,\"attempt\":1,\"pause\":false,\"checkpoint\":null}{}",
+      "code": "invalid"
+    },
+    {
+      "name": "not-json",
+      "record": "control_request",
+      "text": "attempt=1",
+      "code": "invalid"
+    }
+  ],
+  "events": [
+    {
+      "name": "after-the-end",
+      "previous": "event-completed",
+      "next": "event-heartbeat",
+      "set": {
+        "/sequence": "11",
+        "/elapsed_ms": "11200"
+      },
+      "code": "conflict"
+    },
+    {
+      "name": "skipped-state",
+      "previous": "event-queued",
+      "next": "event-metrics",
+      "code": "conflict"
+    },
+    {
+      "name": "repeated-sequence",
+      "previous": "event-metrics",
+      "next": "event-heartbeat",
+      "set": {
+        "/sequence": "7"
+      },
+      "code": "conflict"
+    },
+    {
+      "name": "time-went-back",
+      "previous": "event-metrics",
+      "next": "event-heartbeat",
+      "set": {
+        "/elapsed_ms": "1"
+      },
+      "code": "conflict"
+    },
+    {
+      "name": "other-project",
+      "previous": "event-metrics",
+      "next": "event-heartbeat",
+      "set": {
+        "/project_id": "project-other"
+      },
+      "code": "conflict"
+    },
+    {
+      "name": "changed-runtime",
+      "previous": "event-metrics",
+      "next": "event-heartbeat",
+      "set": {
+        "/runtime": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      "code": "conflict"
+    },
+    {
+      "name": "attempt-without-resume",
+      "previous": "event-metrics",
+      "next": "event-heartbeat",
+      "set": {
+        "/attempt": 2
+      },
+      "code": "conflict"
+    },
+    {
+      "name": "resume-without-attempt",
+      "previous": "event-paused",
+      "next": "event-resuming",
+      "set": {
+        "/attempt": 1
+      },
+      "code": "conflict"
+    }
+  ],
+  "access": [
+    {
+      "name": "rebound-host",
+      "host": "attacker.example",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs",
+      "code": "prohibited"
+    },
+    {
+      "name": "missing-host",
+      "host": null,
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs",
+      "code": "prohibited"
+    },
+    {
+      "name": "other-origin",
+      "host": "127.0.0.1:8080",
+      "origin": "https://attacker.example",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs",
+      "code": "prohibited"
+    },
+    {
+      "name": "origin-prefix",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:80801",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs",
+      "code": "prohibited"
+    },
+    {
+      "name": "null-origin",
+      "host": "127.0.0.1:8080",
+      "origin": "null",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs",
+      "code": "prohibited"
+    },
+    {
+      "name": "no-session",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": null,
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs",
+      "code": "expired"
+    },
+    {
+      "name": "idle-session",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 900
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs",
+      "code": "expired"
+    },
+    {
+      "name": "origin-before-session",
+      "host": "127.0.0.1:8080",
+      "origin": "https://attacker.example",
+      "session": null,
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs",
+      "code": "prohibited"
+    },
+    {
+      "name": "create-disabled",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": false,
+      "method": "POST",
+      "path": "/api/v2/jobs",
+      "code": "prohibited"
+    },
+    {
+      "name": "resume-disabled",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": false,
+      "method": "POST",
+      "path": "/api/v2/jobs/0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10/resume",
+      "code": "prohibited"
+    },
+    {
+      "name": "foreign-job",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs/0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+      "job_project": "project-other",
+      "code": "not-found"
+    },
+    {
+      "name": "wrong-method",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "DELETE",
+      "path": "/api/v2/jobs/0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+      "code": "not-found"
+    },
+    {
+      "name": "bad-job-id",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs/1",
+      "code": "not-found"
+    },
+    {
+      "name": "unknown-control",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "POST",
+      "path": "/api/v2/jobs/0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10/pause",
+      "code": "not-found"
+    },
+    {
+      "name": "http-v1-route",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/scan",
+      "code": "not-found"
+    }
+  ],
+  "cursors": [
+    {
+      "name": "missing",
+      "last_event_id": null,
+      "oldest": "89",
+      "latest": "600",
+      "code": "invalid"
+    },
+    {
+      "name": "not-a-number",
+      "last_event_id": "abc",
+      "oldest": "89",
+      "latest": "600",
+      "code": "invalid"
+    },
+    {
+      "name": "negative",
+      "last_event_id": "-1",
+      "oldest": "89",
+      "latest": "600",
+      "code": "invalid"
+    },
+    {
+      "name": "expired",
+      "last_event_id": "87",
+      "oldest": "89",
+      "latest": "600",
+      "code": "stale-cursor"
+    },
+    {
+      "name": "ahead",
+      "last_event_id": "601",
+      "oldest": "89",
+      "latest": "600",
+      "code": "stale-cursor"
+    }
+  ],
+  "controls": [
+    {
+      "name": "checkpoint-assessment",
+      "snapshot": "snapshot-running",
+      "control": "checkpoint",
+      "body": "control-cancel",
+      "code": "unsupported"
+    },
+    {
+      "name": "resume-running",
+      "snapshot": "snapshot-campaign",
+      "control": "resume",
+      "body": "control-resume",
+      "code": "conflict"
+    },
+    {
+      "name": "pause-on-cancel",
+      "snapshot": "snapshot-running",
+      "control": "cancel",
+      "body": "control-pause",
+      "code": "invalid"
+    },
+    {
+      "name": "resume-without-checkpoint",
+      "snapshot": "snapshot-paused",
+      "control": "resume",
+      "body": "control-cancel",
+      "code": "invalid"
+    },
+    {
+      "name": "other-attempt",
+      "snapshot": "snapshot-running",
+      "control": "cancel",
+      "body": "control-cancel",
+      "set": {
+        "/attempt": 2
+      },
+      "code": "conflict"
+    },
+    {
+      "name": "other-checkpoint",
+      "snapshot": "snapshot-paused",
+      "control": "resume",
+      "body": "control-resume",
+      "set": {
+        "/checkpoint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      "code": "incompatible-checkpoint"
+    }
+  ],
+  "idempotency": [
+    {
+      "name": "other-request",
+      "from": "request",
+      "set": {
+        "/budget/max_cases": "41"
+      },
+      "code": "conflict"
+    }
+  ]
+}

@@ -1,0 +1,1203 @@
+{
+  "schema": "tokenscope.operation.v1",
+  "schema_version": 1,
+  "note": "Synthetic. No fixture records a real run.",
+  "records": [
+    {
+      "name": "event-queued",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": null,
+        "sequence": "1",
+        "elapsed_ms": "0",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "state",
+        "state": "queued",
+        "stage": null,
+        "message": null,
+        "error": null,
+        "metrics": [],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-preparing",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "2",
+        "elapsed_ms": "40",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "state",
+        "state": "preparing",
+        "stage": "setup",
+        "message": "Loading fixture programs",
+        "error": null,
+        "metrics": [],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-metrics",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "7",
+        "elapsed_ms": "5040",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "metrics",
+        "state": "running",
+        "stage": "execution",
+        "message": null,
+        "error": null,
+        "metrics": [
+          {
+            "name": "cases",
+            "kind": "counter",
+            "unit": "count",
+            "value": "12",
+            "total": "40",
+            "status": "measured"
+          },
+          {
+            "name": "resident_memory",
+            "kind": "gauge",
+            "unit": "bytes",
+            "value": null,
+            "total": null,
+            "status": "unavailable"
+          }
+        ],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-heartbeat",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "8",
+        "elapsed_ms": "10040",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "heartbeat",
+        "state": "running",
+        "stage": "execution",
+        "message": null,
+        "error": null,
+        "metrics": [],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-evidence",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "9",
+        "elapsed_ms": "11000",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "evidence",
+        "state": "running",
+        "stage": "collect",
+        "message": null,
+        "error": null,
+        "metrics": [],
+        "evidence": [
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        ]
+      }
+    },
+    {
+      "name": "event-completed",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "10",
+        "elapsed_ms": "11200",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "state",
+        "state": "completed",
+        "stage": "persist",
+        "message": null,
+        "error": null,
+        "metrics": [],
+        "evidence": [
+          {
+            "kind": "report",
+            "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        ]
+      }
+    },
+    {
+      "name": "event-failed",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "3",
+        "elapsed_ms": "40",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "state",
+        "state": "failed",
+        "stage": "setup",
+        "message": null,
+        "error": {
+          "code": "missing-program",
+          "message": "A declared program is not available",
+          "retryable": false
+        },
+        "metrics": [],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-cancel-requested",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "10",
+        "elapsed_ms": "11100",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "state",
+        "state": "cancel-requested",
+        "stage": "execution",
+        "message": null,
+        "error": null,
+        "metrics": [],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-stopping",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "11",
+        "elapsed_ms": "11100",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "state",
+        "state": "stopping",
+        "stage": "execution",
+        "message": null,
+        "error": null,
+        "metrics": [],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-cancelled",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "12",
+        "elapsed_ms": "11100",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "state",
+        "state": "cancelled",
+        "stage": "execution",
+        "message": null,
+        "error": null,
+        "metrics": [],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-resync",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "parent_id": null,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "90",
+        "elapsed_ms": "5040",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "resync",
+        "state": "running",
+        "stage": "execution",
+        "message": null,
+        "error": null,
+        "metrics": [
+          {
+            "name": "cases",
+            "kind": "counter",
+            "unit": "count",
+            "value": "12",
+            "total": "40",
+            "status": "measured"
+          },
+          {
+            "name": "resident_memory",
+            "kind": "gauge",
+            "unit": "bytes",
+            "value": null,
+            "total": null,
+            "status": "unavailable"
+          }
+        ],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-campaign",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "7d1e9c42-33ab-4c55-8b0e-91f4a6c2d003",
+        "parent_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "campaign",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "600",
+        "elapsed_ms": "60000",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "metrics",
+        "state": "running",
+        "stage": "execution",
+        "message": null,
+        "error": null,
+        "metrics": [
+          {
+            "name": "cases",
+            "kind": "counter",
+            "unit": "count",
+            "value": "9007199254740993",
+            "total": null,
+            "status": "measured"
+          }
+        ],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-paused",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "7d1e9c42-33ab-4c55-8b0e-91f4a6c2d003",
+        "parent_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "campaign",
+        "attempt": 1,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "601",
+        "elapsed_ms": "60000",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "state",
+        "state": "paused",
+        "stage": "execution",
+        "message": null,
+        "error": null,
+        "metrics": [],
+        "evidence": []
+      }
+    },
+    {
+      "name": "event-resuming",
+      "record": "envelope",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "7d1e9c42-33ab-4c55-8b0e-91f4a6c2d003",
+        "parent_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "campaign",
+        "attempt": 2,
+        "source": {
+          "component": "tokenscope-cli",
+          "version": "0.3.0",
+          "revision": "synthetic"
+        },
+        "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sequence": "602",
+        "elapsed_ms": "60000",
+        "emitted_at": "2026-12-25T09:00:00.000Z",
+        "event_type": "state",
+        "state": "resuming",
+        "stage": "execution",
+        "message": null,
+        "error": null,
+        "metrics": [],
+        "evidence": []
+      }
+    },
+    {
+      "name": "snapshot-running",
+      "record": "snapshot",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "latest": {
+          "schema": "tokenscope.operation.v1",
+          "schema_version": 1,
+          "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+          "parent_id": null,
+          "project_id": "project-escrow",
+          "target_id": "escrow-fixed",
+          "kind": "assessment",
+          "attempt": 1,
+          "source": {
+            "component": "tokenscope-cli",
+            "version": "0.3.0",
+            "revision": "synthetic"
+          },
+          "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sequence": "7",
+          "elapsed_ms": "5040",
+          "emitted_at": "2026-12-25T09:00:00.000Z",
+          "event_type": "metrics",
+          "state": "running",
+          "stage": "execution",
+          "message": null,
+          "error": null,
+          "metrics": [
+            {
+              "name": "cases",
+              "kind": "counter",
+              "unit": "count",
+              "value": "12",
+              "total": "40",
+              "status": "measured"
+            },
+            {
+              "name": "resident_memory",
+              "kind": "gauge",
+              "unit": "bytes",
+              "value": null,
+              "total": null,
+              "status": "unavailable"
+            }
+          ],
+          "evidence": []
+        },
+        "high_water": "7",
+        "controls": [
+          "cancel"
+        ],
+        "checkpoint": null,
+        "last_heartbeat_at": "2026-12-25T09:00:05.000Z",
+        "result": null,
+        "partial": true
+      }
+    },
+    {
+      "name": "snapshot-completed",
+      "record": "snapshot",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "latest": {
+          "schema": "tokenscope.operation.v1",
+          "schema_version": 1,
+          "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+          "parent_id": null,
+          "project_id": "project-escrow",
+          "target_id": "escrow-fixed",
+          "kind": "assessment",
+          "attempt": 1,
+          "source": {
+            "component": "tokenscope-cli",
+            "version": "0.3.0",
+            "revision": "synthetic"
+          },
+          "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sequence": "10",
+          "elapsed_ms": "11200",
+          "emitted_at": "2026-12-25T09:00:00.000Z",
+          "event_type": "state",
+          "state": "completed",
+          "stage": "persist",
+          "message": null,
+          "error": null,
+          "metrics": [],
+          "evidence": [
+            {
+              "kind": "report",
+              "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        "high_water": "10",
+        "controls": [],
+        "checkpoint": null,
+        "last_heartbeat_at": null,
+        "result": {
+          "format": "tokenscope-report",
+          "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "size_bytes": "18446744073709551615"
+        },
+        "partial": false
+      }
+    },
+    {
+      "name": "snapshot-stopping",
+      "record": "snapshot",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "latest": {
+          "schema": "tokenscope.operation.v1",
+          "schema_version": 1,
+          "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+          "parent_id": null,
+          "project_id": "project-escrow",
+          "target_id": "escrow-fixed",
+          "kind": "assessment",
+          "attempt": 1,
+          "source": {
+            "component": "tokenscope-cli",
+            "version": "0.3.0",
+            "revision": "synthetic"
+          },
+          "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sequence": "11",
+          "elapsed_ms": "11100",
+          "emitted_at": "2026-12-25T09:00:00.000Z",
+          "event_type": "state",
+          "state": "stopping",
+          "stage": "execution",
+          "message": null,
+          "error": null,
+          "metrics": [],
+          "evidence": []
+        },
+        "high_water": "11",
+        "controls": [],
+        "checkpoint": null,
+        "last_heartbeat_at": null,
+        "result": null,
+        "partial": true
+      }
+    },
+    {
+      "name": "snapshot-cancelled",
+      "record": "snapshot",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "latest": {
+          "schema": "tokenscope.operation.v1",
+          "schema_version": 1,
+          "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+          "parent_id": null,
+          "project_id": "project-escrow",
+          "target_id": "escrow-fixed",
+          "kind": "assessment",
+          "attempt": 1,
+          "source": {
+            "component": "tokenscope-cli",
+            "version": "0.3.0",
+            "revision": "synthetic"
+          },
+          "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sequence": "12",
+          "elapsed_ms": "11100",
+          "emitted_at": "2026-12-25T09:00:00.000Z",
+          "event_type": "state",
+          "state": "cancelled",
+          "stage": "execution",
+          "message": null,
+          "error": null,
+          "metrics": [],
+          "evidence": []
+        },
+        "high_water": "12",
+        "controls": [],
+        "checkpoint": null,
+        "last_heartbeat_at": null,
+        "result": {
+          "format": "tokenscope-report",
+          "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "size_bytes": "2048"
+        },
+        "partial": true
+      }
+    },
+    {
+      "name": "snapshot-campaign",
+      "record": "snapshot",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "latest": {
+          "schema": "tokenscope.operation.v1",
+          "schema_version": 1,
+          "job_id": "7d1e9c42-33ab-4c55-8b0e-91f4a6c2d003",
+          "parent_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+          "project_id": "project-escrow",
+          "target_id": "escrow-fixed",
+          "kind": "campaign",
+          "attempt": 1,
+          "source": {
+            "component": "tokenscope-cli",
+            "version": "0.3.0",
+            "revision": "synthetic"
+          },
+          "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sequence": "600",
+          "elapsed_ms": "60000",
+          "emitted_at": "2026-12-25T09:00:00.000Z",
+          "event_type": "metrics",
+          "state": "running",
+          "stage": "execution",
+          "message": null,
+          "error": null,
+          "metrics": [
+            {
+              "name": "cases",
+              "kind": "counter",
+              "unit": "count",
+              "value": "9007199254740993",
+              "total": null,
+              "status": "measured"
+            }
+          ],
+          "evidence": []
+        },
+        "high_water": "700",
+        "controls": [
+          "cancel",
+          "checkpoint"
+        ],
+        "checkpoint": null,
+        "last_heartbeat_at": null,
+        "result": null,
+        "partial": true
+      }
+    },
+    {
+      "name": "snapshot-paused",
+      "record": "snapshot",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "latest": {
+          "schema": "tokenscope.operation.v1",
+          "schema_version": 1,
+          "job_id": "7d1e9c42-33ab-4c55-8b0e-91f4a6c2d003",
+          "parent_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+          "project_id": "project-escrow",
+          "target_id": "escrow-fixed",
+          "kind": "campaign",
+          "attempt": 1,
+          "source": {
+            "component": "tokenscope-cli",
+            "version": "0.3.0",
+            "revision": "synthetic"
+          },
+          "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sequence": "601",
+          "elapsed_ms": "60000",
+          "emitted_at": "2026-12-25T09:00:00.000Z",
+          "event_type": "state",
+          "state": "paused",
+          "stage": "execution",
+          "message": null,
+          "error": null,
+          "metrics": [],
+          "evidence": []
+        },
+        "high_water": "601",
+        "controls": [
+          "cancel",
+          "resume"
+        ],
+        "checkpoint": {
+          "kind": "checkpoint",
+          "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "last_heartbeat_at": null,
+        "result": null,
+        "partial": true
+      }
+    },
+    {
+      "name": "list",
+      "record": "job_list",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "jobs": [
+          {
+            "schema": "tokenscope.operation.v1",
+            "schema_version": 1,
+            "latest": {
+              "schema": "tokenscope.operation.v1",
+              "schema_version": 1,
+              "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+              "parent_id": null,
+              "project_id": "project-escrow",
+              "target_id": "escrow-fixed",
+              "kind": "assessment",
+              "attempt": 1,
+              "source": {
+                "component": "tokenscope-cli",
+                "version": "0.3.0",
+                "revision": "synthetic"
+              },
+              "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "sequence": "7",
+              "elapsed_ms": "5040",
+              "emitted_at": "2026-12-25T09:00:00.000Z",
+              "event_type": "metrics",
+              "state": "running",
+              "stage": "execution",
+              "message": null,
+              "error": null,
+              "metrics": [
+                {
+                  "name": "cases",
+                  "kind": "counter",
+                  "unit": "count",
+                  "value": "12",
+                  "total": "40",
+                  "status": "measured"
+                },
+                {
+                  "name": "resident_memory",
+                  "kind": "gauge",
+                  "unit": "bytes",
+                  "value": null,
+                  "total": null,
+                  "status": "unavailable"
+                }
+              ],
+              "evidence": []
+            },
+            "high_water": "7",
+            "controls": [
+              "cancel"
+            ],
+            "checkpoint": null,
+            "last_heartbeat_at": "2026-12-25T09:00:05.000Z",
+            "result": null,
+            "partial": true
+          },
+          {
+            "schema": "tokenscope.operation.v1",
+            "schema_version": 1,
+            "latest": {
+              "schema": "tokenscope.operation.v1",
+              "schema_version": 1,
+              "job_id": "7d1e9c42-33ab-4c55-8b0e-91f4a6c2d003",
+              "parent_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+              "project_id": "project-escrow",
+              "target_id": "escrow-fixed",
+              "kind": "campaign",
+              "attempt": 1,
+              "source": {
+                "component": "tokenscope-cli",
+                "version": "0.3.0",
+                "revision": "synthetic"
+              },
+              "runtime": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "sequence": "601",
+              "elapsed_ms": "60000",
+              "emitted_at": "2026-12-25T09:00:00.000Z",
+              "event_type": "state",
+              "state": "paused",
+              "stage": "execution",
+              "message": null,
+              "error": null,
+              "metrics": [],
+              "evidence": []
+            },
+            "high_water": "601",
+            "controls": [
+              "cancel",
+              "resume"
+            ],
+            "checkpoint": {
+              "kind": "checkpoint",
+              "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "last_heartbeat_at": null,
+            "result": null,
+            "partial": true
+          }
+        ],
+        "next_cursor": "page-2"
+      }
+    },
+    {
+      "name": "list-empty",
+      "record": "job_list",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "jobs": [],
+        "next_cursor": null
+      }
+    },
+    {
+      "name": "result",
+      "record": "job_result",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "attempt": 1,
+        "state": "completed",
+        "partial": false,
+        "result": {
+          "format": "tokenscope-report",
+          "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "size_bytes": "18446744073709551615"
+        }
+      }
+    },
+    {
+      "name": "result-partial",
+      "record": "job_result",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "job_id": "0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+        "attempt": 1,
+        "state": "cancelled",
+        "partial": true,
+        "result": {
+          "format": "tokenscope-report",
+          "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "size_bytes": "2048"
+        }
+      }
+    },
+    {
+      "name": "request",
+      "record": "operation_request",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "project_id": "project-escrow",
+        "target_id": "escrow-fixed",
+        "kind": "assessment",
+        "input": {
+          "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "reference": "escrow-declaration"
+        },
+        "profile": {
+          "name": "escrow-core",
+          "version": "1"
+        },
+        "backend": "mollusk",
+        "budget": {
+          "max_elapsed_ms": "60000",
+          "max_cases": "40",
+          "max_memory_bytes": null
+        }
+      }
+    },
+    {
+      "name": "control-cancel",
+      "record": "control_request",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "attempt": 1,
+        "pause": false,
+        "checkpoint": null
+      }
+    },
+    {
+      "name": "control-pause",
+      "record": "control_request",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "attempt": 1,
+        "pause": true,
+        "checkpoint": null
+      }
+    },
+    {
+      "name": "control-resume",
+      "record": "control_request",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "attempt": 1,
+        "pause": false,
+        "checkpoint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    },
+    {
+      "name": "capabilities",
+      "record": "capabilities",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "supported_versions": [
+          1
+        ],
+        "execution_enabled": true,
+        "kinds": [
+          {
+            "kind": "assessment",
+            "controls": [
+              "cancel"
+            ],
+            "profiles": [
+              {
+                "name": "escrow-core",
+                "version": "1"
+              }
+            ],
+            "unavailable_reason": null
+          },
+          {
+            "kind": "campaign",
+            "controls": [
+              "cancel",
+              "checkpoint",
+              "resume"
+            ],
+            "profiles": [],
+            "unavailable_reason": "No campaign backend is installed"
+          }
+        ],
+        "limits": {
+          "request_bytes": 1048576,
+          "event_bytes": 16384,
+          "replay_events": 512,
+          "subscriber_queue": 64,
+          "page_jobs": 50,
+          "active_jobs": 4,
+          "queued_jobs": 16
+        }
+      }
+    },
+    {
+      "name": "error",
+      "record": "error_body",
+      "document": {
+        "schema": "tokenscope.operation.v1",
+        "schema_version": 1,
+        "code": "stale-cursor",
+        "message": "read the snapshot and subscribe again",
+        "retryable": false,
+        "request_id": "req-1"
+      }
+    }
+  ],
+  "request_digest": {
+    "record": "request",
+    "sha256": "eedb5d15b4fb4277d9659e0fe448b3e5dfac3b3680d801e5ff6ee604c26b9b73"
+  },
+  "sequences": [
+    [
+      "event-queued",
+      "event-preparing",
+      "event-metrics",
+      "event-heartbeat",
+      "event-evidence",
+      "event-completed"
+    ],
+    [
+      "event-preparing",
+      "event-failed"
+    ],
+    [
+      "event-evidence",
+      "event-cancel-requested",
+      "event-stopping",
+      "event-cancelled"
+    ],
+    [
+      "event-campaign",
+      "event-paused",
+      "event-resuming"
+    ]
+  ],
+  "access": [
+    {
+      "name": "browser",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs"
+    },
+    {
+      "name": "client-without-origin",
+      "host": "127.0.0.1:8080",
+      "origin": null,
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs"
+    },
+    {
+      "name": "create",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "POST",
+      "path": "/api/v2/jobs"
+    },
+    {
+      "name": "read-with-execution-disabled",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": false,
+      "method": "GET",
+      "path": "/api/v2/jobs"
+    },
+    {
+      "name": "cancel-with-execution-disabled",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": false,
+      "method": "POST",
+      "path": "/api/v2/jobs/0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10/cancel"
+    },
+    {
+      "name": "own-job",
+      "host": "127.0.0.1:8080",
+      "origin": "http://127.0.0.1:8080",
+      "session": {
+        "project_id": "project-escrow",
+        "idle_seconds": 10
+      },
+      "execution": true,
+      "method": "GET",
+      "path": "/api/v2/jobs/0b6f2a54-6c1f-4f7e-9a3d-2f1c5d8e7a10",
+      "job_project": "project-escrow"
+    }
+  ],
+  "cursors": [
+    {
+      "name": "latest",
+      "last_event_id": "600",
+      "oldest": "89",
+      "latest": "600"
+    },
+    {
+      "name": "oldest-kept",
+      "last_event_id": "88",
+      "oldest": "89",
+      "latest": "600"
+    },
+    {
+      "name": "fresh-job",
+      "last_event_id": "0",
+      "oldest": "1",
+      "latest": "1"
+    }
+  ],
+  "controls": [
+    {
+      "name": "cancel-running",
+      "snapshot": "snapshot-running",
+      "control": "cancel",
+      "body": "control-cancel",
+      "outcome": "accepted"
+    },
+    {
+      "name": "cancel-again",
+      "snapshot": "snapshot-stopping",
+      "control": "cancel",
+      "body": "control-cancel",
+      "outcome": "accepted"
+    },
+    {
+      "name": "cancel-ended",
+      "snapshot": "snapshot-completed",
+      "control": "cancel",
+      "body": "control-cancel",
+      "outcome": "already-ended"
+    },
+    {
+      "name": "checkpoint-and-pause",
+      "snapshot": "snapshot-campaign",
+      "control": "checkpoint",
+      "body": "control-pause",
+      "outcome": "accepted"
+    },
+    {
+      "name": "resume",
+      "snapshot": "snapshot-paused",
+      "control": "resume",
+      "body": "control-resume",
+      "outcome": "accepted"
+    }
+  ]
+}

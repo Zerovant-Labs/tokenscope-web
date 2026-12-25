@@ -22,7 +22,6 @@
 	--ink: #f3ead8;
 	--muted: #b3a492;
 	--green: #14f195;
-	--purple: #9945ff;
 	--red: #f87171;
 	--amber: #fbbf24;
 	--blue: #38bdf8;
@@ -172,7 +171,7 @@ section.stage {
 		inset 0 1px 0 rgba(243, 234, 216, 0.08);
 }
 .search-row { display: flex; flex-wrap: wrap; gap: 10px; }
-input[type="text"], select {
+input[type="text"], input[type="password"], select {
 	background: rgba(8, 6, 4, 0.9);
 	color: var(--ink);
 	border: 1px solid var(--border);
@@ -182,8 +181,8 @@ input[type="text"], select {
 	outline: none;
 	transition: border-color 0.2s, box-shadow 0.2s;
 }
-input[type="text"] { flex: 1 1 360px; font-family: var(--mono); }
-input[type="text"]:focus, select:focus {
+input[type="text"], input[type="password"] { flex: 1 1 360px; min-width: 0; font-family: var(--mono); }
+input[type="text"]:focus, input[type="password"]:focus, select:focus {
 	border-color: var(--accent);
 	box-shadow: 0 0 0 3px rgba(255, 143, 90, 0.16);
 }
@@ -247,7 +246,7 @@ label.check {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .results-wrap { margin-top: 20px; }
-.hidden { display: none !important; }
+.hidden, [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 label.tab-btn { position: relative; }
 label.tab-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -360,6 +359,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; font
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
+/* Local operations */
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { progress:indeterminate { display: none; } }
+
 /* Catalog, scope and contact */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-top: 1.25rem; }
 .tile { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-solid); padding: 18px; display: flex; flex-direction: column; gap: 8px; }
@@ -388,6 +391,7 @@ footer {
 		<nav class="nav" aria-label="Main">
 			<a href="#capabilities">Capabilities</a>
 			<a href="#scanner">Scanner</a>
+			<a href="#jobs">Jobs</a>
 			<a href="#evidence">Evidence</a>
 			<a href="#scope">Scope</a>
 			<a href="#trust">Trust</a>
@@ -585,6 +589,44 @@ footer {
 		</div>
 	</section>
 
+	<section id="jobs" class="stage">
+		<div class="container">
+			<div class="scanner-header">
+				<h2>Local operations</h2>
+				<p>Follow and control jobs on the TokenScope server that serves this page. It must offer the version 2 job API and give you an access token.</p>
+			</div>
+			<div class="glow-panel">
+				<form id="jobsForm" class="search-row">
+					<input id="jobsToken" type="password" aria-label="Local access token" placeholder="Local access token" autocomplete="off" spellcheck="false" />
+					<button type="submit" class="primary">Connect</button>
+				</form>
+				<p class="muted" style="margin-top:8px">The token stays in this tab's memory and goes only to this server.</p>
+				<div id="jobsStatus" class="muted" role="status" style="margin-top:12px">Not connected.</div>
+				<div id="jobsPanel" class="hidden" style="margin-top:12px">
+					<div class="controls-row">
+						<label class="check">Show
+							<select id="jobsFilter">
+								<option value="">All jobs</option>
+								<option value="active">Active jobs</option>
+								<option value="ended">Ended jobs</option>
+							</select>
+						</label>
+						<div class="samples">
+							<button type="button" class="tab-btn" id="jobsRefresh">Refresh</button>
+							<button type="button" class="tab-btn" id="jobsDisconnect">Disconnect</button>
+						</div>
+					</div>
+					<div id="jobsReady" style="margin-top:12px"></div>
+					<ul id="jobsList" class="items" aria-label="Jobs" style="margin-top:12px"></ul>
+					<p id="jobsEmpty" class="muted"></p>
+					<button type="button" class="tab-btn hidden" id="jobsMore" style="margin-top:8px">Load more jobs</button>
+				</div>
+				<div id="jobHead" style="margin:14px 0"></div>
+				<div id="jobBody" class="grid"></div>
+			</div>
+		</div>
+	</section>
+
 	<section id="evidence" class="stage">
 		<div class="container">
 			<div class="scanner-header">
@@ -612,6 +654,7 @@ footer {
 							<option value="junit_report">JUnit XML</option>
 							<option value="sarif">SARIF 2.1.0</option>
 							<option value="portable_evidence">Portable evidence package</option>
+							<option value="operation_snapshot">Job snapshot (OPS-1)</option>
 						</select>
 					</label>
 					<label class="tab-btn">Open saved files <input id="evidenceFile" type="file" multiple accept=".json,.sarif,.xml,.txt,.md"></label>
@@ -768,30 +811,31 @@ footer {
 
 	<script>
 /* Scanner API wiring */
-const form = document.getElementById('scanForm');
-const specForm = document.getElementById('specForm');
-const specEditor = document.getElementById('specEditor');
-const specClusterSel = document.getElementById('specClusterSel');
-const specRunBtn = document.getElementById('specRunBtn');
-const specFileInput = document.getElementById('specFileInput');
-const toggleIdlBtn = document.getElementById('toggleIdlBtn');
-const customIdlBox = document.getElementById('customIdlBox');
-const customIdlInput = document.getElementById('customIdlInput');
-const idlFileInput = document.getElementById('idlFileInput');
-const clearIdlBtn = document.getElementById('clearIdlBtn');
-const inputBox = document.getElementById('inputBox');
-const clusterSel = document.getElementById('clusterSel');
-const profileOnly = document.getElementById('profileOnly');
-const scanBtn = document.getElementById('scanBtn');
-const loadingBox = document.getElementById('loadingBox');
-const resultsWrap = document.getElementById('resultsWrap');
-const bannerEl = document.getElementById('banner');
-const tabVisual = document.getElementById('tabVisual');
-const tabJson = document.getElementById('tabJson');
-const tabText = document.getElementById('tabText');
-const tabSarif = document.getElementById('tabSarif');
-const sarifTabBtn = document.getElementById('sarifTabBtn');
-const downloadSarifBtn = document.getElementById('downloadSarifBtn');
+const byId = id => document.getElementById(id);
+const form = byId('scanForm');
+const specForm = byId('specForm');
+const specEditor = byId('specEditor');
+const specClusterSel = byId('specClusterSel');
+const specRunBtn = byId('specRunBtn');
+const specFileInput = byId('specFileInput');
+const toggleIdlBtn = byId('toggleIdlBtn');
+const customIdlBox = byId('customIdlBox');
+const customIdlInput = byId('customIdlInput');
+const idlFileInput = byId('idlFileInput');
+const clearIdlBtn = byId('clearIdlBtn');
+const inputBox = byId('inputBox');
+const clusterSel = byId('clusterSel');
+const profileOnly = byId('profileOnly');
+const scanBtn = byId('scanBtn');
+const loadingBox = byId('loadingBox');
+const resultsWrap = byId('resultsWrap');
+const bannerEl = byId('banner');
+const tabVisual = byId('tabVisual');
+const tabJson = byId('tabJson');
+const tabText = byId('tabText');
+const tabSarif = byId('tabSarif');
+const sarifTabBtn = byId('sarifTabBtn');
+const downloadSarifBtn = byId('downloadSarifBtn');
 let lastSarif = null;
 let rawViews = {};
 const PAGE_SIZE = 25;
@@ -1313,7 +1357,7 @@ function formatPlainText(r) {
 	 Scans and batches share one result panel, so only the newest request may
 	 write to it. Each has a deadline, and its progress is announced. */
 const DEADLINE_MS = 3 * 60 * 1000;
-const announcer = document.getElementById('announcer');
+const announcer = byId('announcer');
 const announce = text => { announcer.textContent = text.replace(/\s+/g, ' ').trim(); };
 let pending = null;
 
@@ -1913,6 +1957,159 @@ function checkViewExecution(field, redacted) {
 	positions?.forEach(p => need(COUNTS.includes(p.status), 'unknown position status'));
 }
 
+/* ---- Job records (OPS-1) ------------------------------------------
+	 Contract digest f6a6c2c1613e94491580b9c74c6c94f8551516603596e257b436d32d945a33c2.
+	 Every record is checked before use, live or imported. */
+const OPS = 'tokenscope.operation.v1';
+const JOB_KINDS = 'setup discovery assessment campaign differential replay minimize compatibility pack analysis upgrade monitor export'.split(' ');
+const JOB_STAGES = 'discovery setup execution evaluation reduction collect validate format persist'.split(' ');
+const EVENT_TYPES = 'state metrics evidence heartbeat resync'.split(' ');
+// Permitted next states. A state without one has ended.
+const NEXT_STATES = {
+	queued: 'preparing cancel-requested',
+	preparing: 'running cancel-requested interrupted failed',
+	running: 'paused cancel-requested interrupted completed failed',
+	paused: 'resuming cancel-requested interrupted failed',
+	resuming: 'running cancel-requested interrupted failed',
+	'cancel-requested': 'stopping interrupted failed',
+	stopping: 'interrupted failed cancelled',
+	interrupted: 'resuming cancel-requested',
+	completed: '', failed: '', cancelled: ''
+};
+const CONTROL_STATES = { cancel: 'queued preparing running paused resuming interrupted', checkpoint: 'running', resume: 'paused interrupted' };
+const OPS_LIMITS = { request_bytes: 1048576, event_bytes: 16384, replay_events: 512, subscriber_queue: 64, page_jobs: 50, active_jobs: 4, queued_jobs: 16 };
+const among = (words, word) => words.split(' ').includes(word);
+const byteLength = text => new TextEncoder().encode(text).length;
+const isOpsId = v => TYPES.s(v) && /^[A-Za-z0-9][\w.:-]{0,127}$/.test(v);
+const isUuid = v => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
+const isDecimal = v => TYPES.s(v) && /^(0|[1-9]\d{0,19})$/.test(v) && BigInt(v) < 1n << 64n;
+const isOpsText = v => TYPES.s(v) && v !== '' && byteLength(v) <= 512 && !/[\0-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/.test(v);
+const isInstant = v => { const d = new Date(v); return !isNaN(d) && d.toISOString() === v; };
+
+// Like check, but every listed field must be present and no other field may be.
+function exact(value, spec, at) {
+	check(value, spec, at);
+	const keys = spec.split(' ').map(pair => pair.split(':')[0]);
+	need(Object.keys(value).length === keys.length && keys.every(k => k in value), `${at} has a missing or unknown field`);
+}
+function opsRecord(d, spec, at) {
+	need(TYPES.o(d) && d.schema === OPS && d.schema_version === 1, `${at} is not an OPS-1 version 1 record`);
+	exact(d, `schema:s schema_version:u ${spec}`, at);
+}
+function checkReference(ref, at) {
+	exact(ref, 'kind:s digest:s', at);
+	need(isOpsId(ref.kind), `${at}.kind is invalid`);
+	isDigest(ref.digest, `${at}.digest`);
+}
+function checkEnvelope(e) {
+	opsRecord(e, 'job_id:s parent_id:s? project_id:s target_id:s kind:s attempt:u source:o runtime:s? sequence:s elapsed_ms:s emitted_at:s event_type:s state:s stage:s? message:s? error:o? metrics:a evidence:a', 'job event');
+	exact(e.source, 'component:s version:s revision:s', 'source');
+	need(isUuid(e.job_id) && (e.parent_id === null || (isUuid(e.parent_id) && e.parent_id !== e.job_id))
+		&& [e.project_id, e.target_id, ...Object.values(e.source)].every(isOpsId), 'invalid identifier');
+	need(JOB_KINDS.includes(e.kind) && EVENT_TYPES.includes(e.event_type) && Object.hasOwn(NEXT_STATES, e.state)
+		&& (e.stage === null || JOB_STAGES.includes(e.stage)), 'unknown job kind, event type, state or stage');
+	need(e.kind === 'campaign' || !among('paused resuming', e.state), 'only a campaign can pause or resume');
+	need(e.attempt >= 1 && e.attempt < 2 ** 32 && isDecimal(e.sequence) && e.sequence !== '0' && isDecimal(e.elapsed_ms) && isInstant(e.emitted_at), 'invalid attempt, sequence or time');
+	if (e.runtime !== null) isDigest(e.runtime, 'runtime');
+	need(e.message === null || isOpsText(e.message), 'invalid message');
+	need((e.error !== null) === (e.state === 'failed'), 'an error is present exactly when the job failed');
+	if (e.error) {
+		exact(e.error, 'code:s message:s retryable:b', 'error');
+		need(isOpsId(e.error.code) && isOpsText(e.error.message), 'invalid error');
+	}
+	e.metrics.forEach(m => {
+		exact(m, 'name:s kind:s unit:s value:s? total:s? status:s', 'metric');
+		need(isOpsId(m.name) && isOpsId(m.unit) && among('counter gauge', m.kind) && among('measured sampled unavailable truncated', m.status)
+			&& [m.value, m.total].every(v => v === null || isDecimal(v)), 'invalid metric');
+		need((m.value === null) === (m.status === 'unavailable') && (m.kind === 'gauge' || m.total === null || m.value === null || BigInt(m.value) <= BigInt(m.total)), 'a metric value contradicts its status or total');
+	});
+	e.evidence.forEach(ref => checkReference(ref, 'evidence'));
+	need(e.evidence.length <= 16 && byteLength(JSON.stringify(e)) <= OPS_LIMITS.event_bytes
+		&& (!['metrics', 'evidence'].includes(e.event_type) || e[e.event_type].length), 'an event is empty or too large');
+}
+function checkSnapshot(s) {
+	opsRecord(s, 'latest:o high_water:s controls:a checkpoint:o? last_heartbeat_at:s? result:o? partial:b', 'snapshot');
+	checkEnvelope(s.latest);
+	const { kind, state, sequence } = s.latest;
+	need(isDecimal(s.high_water) && BigInt(s.high_water) >= BigInt(sequence), 'high water is behind the latest event');
+	need(new Set(s.controls).size === s.controls.length && s.controls.every(c => Object.hasOwn(CONTROL_STATES, c)
+		&& among(CONTROL_STATES[c], state) && (c === 'cancel' || kind === 'campaign')), 'a control does not apply to this state');
+	if (s.checkpoint) checkReference(s.checkpoint, 'checkpoint');
+	need(s.checkpoint ? kind === 'campaign' : state !== 'paused' && !s.controls.includes('resume'), 'the checkpoint does not fit this job');
+	need(s.last_heartbeat_at === null || isInstant(s.last_heartbeat_at), 'invalid heartbeat time');
+	if (s.result) {
+		exact(s.result, 'format:s digest:s size_bytes:s', 'result');
+		need(isOpsId(s.result.format) && isDecimal(s.result.size_bytes), 'invalid result');
+		isDigest(s.result.digest, 'result.digest');
+		need(!NEXT_STATES[state], 'a job that has not ended has no result');
+	}
+	need(state !== 'completed' || (s.result && !s.partial), 'a completed job has a complete result');
+}
+function checkJobList(d) {
+	opsRecord(d, 'jobs:a next_cursor:s?', 'job list');
+	need(d.jobs.length <= OPS_LIMITS.page_jobs && (d.next_cursor === null || isOpsId(d.next_cursor)), 'invalid job list page');
+	d.jobs.forEach(checkSnapshot);
+}
+function checkCapabilities(d) {
+	opsRecord(d, 'supported_versions:a execution_enabled:b kinds:a limits:o', 'capabilities');
+	d.kinds.forEach(k => {
+		exact(k, 'kind:s controls:a profiles:a unavailable_reason:s?', 'kind');
+		need(JOB_KINDS.includes(k.kind) && k.controls.every(c => c === 'cancel' || (k.kind === 'campaign' && Object.hasOwn(CONTROL_STATES, c))), 'invalid kind');
+		k.profiles.forEach(p => { exact(p, 'name:s version:s', 'profile'); need(isOpsId(p.name) && isOpsId(p.version), 'invalid profile'); });
+		need((k.unavailable_reason !== null) === !k.profiles.length && (k.unavailable_reason === null || isOpsText(k.unavailable_reason)), 'a kind needs profiles or a reason');
+	});
+	exact(d.limits, Object.keys(OPS_LIMITS).map(k => `${k}:u`).join(' '), 'limits');
+	need(d.supported_versions.includes(1) && new Set(d.kinds.map(k => k.kind)).size === d.kinds.length
+		&& Object.entries(OPS_LIMITS).every(([k, most]) => d.limits[k] >= 1 && d.limits[k] <= most), 'invalid versions, kinds or limits');
+}
+// Whether b may directly follow a in one job's journal.
+function follows(a, b) {
+	const resumed = a.state !== 'resuming' && b.state === 'resuming';
+	return ['job_id', 'parent_id', 'project_id', 'target_id', 'kind'].every(k => a[k] === b[k])
+		&& (a.runtime === null || a.runtime === b.runtime)
+		&& BigInt(b.sequence) === BigInt(a.sequence) + 1n && BigInt(b.elapsed_ms) >= BigInt(a.elapsed_ms)
+		&& !!NEXT_STATES[a.state] && (a.state === b.state || among(NEXT_STATES[a.state], b.state))
+		&& b.attempt === a.attempt + (resumed ? 1 : 0);
+}
+
+/* ---- Job view: one renderer for live and imported jobs ------------- */
+const isWorking = state => among('preparing running resuming cancel-requested stopping', state);
+const jobTone = state => ({ completed: 'green', failed: 'red', interrupted: 'amber' }[state] || 'blue');
+const seconds = ms => `${BigInt(ms) / 1000n}.${BigInt(ms) % 1000n / 100n} s`;
+const percentOf = m => m.value !== null && m.total !== null && m.total !== '0' && BigInt(m.value) <= BigInt(m.total) ? Number(BigInt(m.value) * 100n / BigInt(m.total)) : null;
+function metricText(m) {
+	const percent = percentOf(m);
+	return `${m.value}${m.total === null ? '' : ` of ${m.total}`} ${m.unit}${percent === null ? '' : ` (${percent}%)`}${m.status === 'measured' ? '' : `, ${m.status}`}`;
+}
+function jobNodes({ snapshot, latest: e, metrics, evidence, link }) {
+	const state = sectionNode({ title: 'Job State', rows: [
+		link ? observed('Data source', 'Live: reported by this server, not independently verified') : unknown('Data source', 'Imported file: static, not live'),
+		observed('State', e.state),
+		e.stage === null ? absent('Stage', 'Not started') : observed('Stage', e.stage),
+		observed('Active time', seconds(e.elapsed_ms)),
+		...(e.message ? [observed('Message', e.message)] : []),
+		...(e.error ? [observed('Error', `${e.error.code}: ${e.error.message}${e.error.retryable ? ' (another attempt can succeed)' : ''}`)] : []),
+		observed('Evidence', snapshot.partial ? 'Partial: incomplete' : 'Complete as recorded'),
+		...Object.entries({ Kind: e.kind, Target: e.target_id, Project: e.project_id, 'Job ID': e.job_id, 'Parent job': e.parent_id ?? 'None', Attempt: e.attempt })
+			.map(([k, v]) => observed(k, v)),
+		optional('Runtime', e.runtime, 'Not known yet'),
+		observed('Reported by', Object.values(e.source).join(' ')), observed('Reported at', e.emitted_at)
+	] });
+	const known = metrics.filter(m => percentOf(m) !== null).map(m => `<progress max="100" value="${percentOf(m)}" aria-label="${esc(m.name)}"></progress>`);
+	if (link && isWorking(e.state)) state.append(...(known.length ? known : ['<progress aria-label="Working, total unknown"></progress>']).map(fromHtml));
+	const refs = [
+		...evidence.map(ref => observed(ref.kind, ref.digest)),
+		...(snapshot.checkpoint ? [observed('Checkpoint', snapshot.checkpoint.digest)] : []),
+		...(snapshot.result ? [observed('Result', snapshot.result.digest), observed('Result format', snapshot.result.format), observed('Result size', `${snapshot.result.size_bytes} bytes`)] : [])
+	];
+	return [
+		state,
+		metrics.length ? sectionNode({ title: 'Metrics', caption: 'Last reported values.', rows: metrics.map(m => m.value === null ? unknown(m.name, 'Unavailable') : observed(m.name, metricText(m))) })
+			: note('The latest record holds no metrics.'),
+		refs.length ? sectionNode({ title: 'Evidence References', caption: 'SHA-256 of stored artifacts.', rows: refs }) : note('No evidence reference yet.')
+	];
+}
+
 // tagged: the document must declare this kind. legacy: may omit its version.
 // ids: identity fields shown for the kind.
 const MEMBER_KINDS = ['campaign', 'trace', 'report', 'redacted_campaign_report', 'batch'];
@@ -1953,6 +2150,7 @@ const READERS = {
 			return { suites: suites.map(x => ['name', 'tests', 'failures', 'errors', 'skipped'].map(a => `${a} ${x.getAttribute(a) ?? 'not recorded'}`).join(' · ')) };
 		}
 	},
+	operation_snapshot: { check: checkSnapshot },
 	sarif: {
 		unversioned: true,
 		check(d) {
@@ -1970,7 +2168,7 @@ const READERS = {
 		check(d) {
 			check(d, 'audience:s entries:a', 'package');
 			need(d.audience === 'private' || d.audience === 'shareable', 'unknown package audience');
-			need(d.audience !== 'private' || document.getElementById('privateAccess').checked,
+			need(d.audience !== 'private' || byId('privateAccess').checked,
 				'this package is private: confirm that you are authorized to open private evidence');
 			need(d.entries.length > 0 && d.entries.length <= 64, 'a package has 1 to 64 members');
 			const names = new Set();
@@ -2164,8 +2362,8 @@ function actionButton(label, run) {
 	return button;
 }
 
-const evidenceView = document.getElementById('evidenceView');
-const evidenceError = document.getElementById('evidenceError');
+const evidenceView = byId('evidenceView');
+const evidenceError = byId('evidenceError');
 const originalNode = entry => lazyDetails(READERS[entry.kind].parse ? 'Original file' : 'Original JSON', body => {
 	const pre = fromHtml('<pre class="raw"></pre>');
 	pre.textContent = entry.text;
@@ -2839,6 +3037,8 @@ const VIEWS = {
 		return [card, originalNode(entry)];
 	},
 	portable_evidence: entry => [packageNode(entry.data), originalNode(entry)],
+	operation_snapshot: entry => [note('Imported and static. It shows the job as it was when saved: it does not update and has no controls.'),
+		...jobNodes({ snapshot: entry.data, latest: entry.data.latest, metrics: entry.data.latest.metrics, evidence: entry.data.latest.evidence }), originalNode(entry)],
 	evidence_view: entry => [projectionNode(entry.data), originalNode(entry)],
 	campaign_compatibility_assessment: entry => [...reportNodes(entry.data), originalNode(entry)],
 	compatibility_report: entry => [...reportNodes(entry.data), originalNode(entry)],
@@ -2861,7 +3061,7 @@ const VIEWS = {
 
 /* ---- Library: held in memory, cleared on reload ------------------- */
 const library = new Map();
-const evidenceList = document.getElementById('evidenceList');
+const evidenceList = byId('evidenceList');
 let shownView = 0;
 function showEntry(entry) {
 	shownView++;
@@ -2873,6 +3073,7 @@ function summaryText(entry) {
 	if (entry.kind === 'corpus_case') return `${d.id} · ${d.scenario.target} · expects ${d.expect.outcome}`;
 	if (entry.kind === 'sarif') return `${d.runs.length} run(s)`;
 	if (entry.kind === 'portable_evidence') return `${d.audience} · ${d.entries.length} member(s)`;
+	if (entry.kind === 'operation_snapshot') return `${d.latest.kind} · ${d.latest.target_id} · ${d.latest.state} when saved`;
 	if (entry.kind === 'trace') return `${d.scenario_id} · ${d.target} · ${d.steps.length} step(s)`;
 	if (entry.kind === 'evidence_view') return `VIEW-1 · ${d.source.kind} · ${d.source.sha256}`;
 	if (entry.kind === 'campaign_compatibility_assessment') return `Recorded ${d.assessment.disposition} · ${d.catalog.campaign_id}`;
@@ -3075,14 +3276,14 @@ function showEvidenceError(message) {
 	evidenceError.textContent = message;
 	evidenceError.classList.toggle('hidden', !message);
 }
-document.getElementById('evidenceFile').addEventListener('change', async e => {
-	const kind = document.getElementById('evidenceKind').value;
+byId('evidenceFile').addEventListener('change', async e => {
+	const kind = byId('evidenceKind').value;
 	const mine = ++shownView;
 	const errors = [];
 	let last;
 	for (const file of [...e.target.files]) {
 		try {
-			last = await openSource(kind, file, document.getElementById('expectedDigest').value.trim().toLowerCase());
+			last = await openSource(kind, file, byId('expectedDigest').value.trim().toLowerCase());
 			library.set(`${kind} ${last.digest || last.name}`, last);
 		} catch (err) {
 			errors.push(`${file.name}: ${err.message}`);
@@ -3098,9 +3299,309 @@ document.getElementById('evidenceFile').addEventListener('change', async e => {
 	} else evidenceView.replaceChildren();
 });
 
+/* ---- Local operations: live jobs -----------------------------------
+	 The access token stays in the session object: never in storage, a URL or
+	 the page. Controls come from a snapshot, never from an event. */
+const RETRY_SECONDS = [1, 2, 4, 8, 15];
+const STALE_MS = 15000;
+const MAX_STREAMS = 4; // browsers open at most 6 connections to one HTTP/1.1 server
+const LINKS = {
+	idle: ['Not followed: refresh to update'], connecting: ['Connecting', 'amber'], live: ['Live', 'green'], stale: ['Stale: no update for over 15 s', 'amber'],
+	reconnecting: ['Reconnecting', 'amber'], disconnected: ['Disconnected', 'red'], ended: ['Final']
+};
+const [jobsForm, jobsToken, jobsStatus, jobsPanel, jobsFilter, jobsRefresh, jobsDisconnect, jobsReady, jobsList, jobsEmpty, jobsMore, jobHead, jobBody] = document.querySelectorAll('#jobs [id]');
+let ops = null;
+const hasEnded = job => !NEXT_STATES[job.latest.state];
+const jobName = job => `${job.latest.kind} job ${job.latest.target_id} ${job.id.slice(0, 8)}`;
+
+function endJobs(message) {
+	if (ops) {
+		ops.abort.abort();
+		clearInterval(ops.timer);
+	}
+	ops = null;
+	[jobsList, jobHead, jobBody, jobsReady].forEach(el => el.replaceChildren());
+	if (jobsPanel.contains(document.activeElement)) jobsToken.focus();
+	jobsPanel.classList.add('hidden');
+	jobsForm.classList.remove('hidden');
+	jobsStatus.textContent = message;
+}
+async function opsFetch(session, path, { headers, body, signal }) {
+	const res = await fetch(`/api/v2/${path}`, {
+		method: body ? 'POST' : 'GET', body, signal, cache: 'no-store', credentials: 'omit', redirect: 'error',
+		headers: { Authorization: `Bearer ${session.token}`, ...(body && { 'Content-Type': 'application/json' }), ...headers }
+	});
+	if (res.ok) return res;
+	const reply = await res.json().catch(() => null);
+	const message = TYPES.o(reply) && reply.schema === OPS && isOpsText(reply.message) && isOpsId(reply.code) ? `${reply.message} (${reply.code})` : res.status === 404 ? 'this server does not offer live jobs' : `HTTP ${res.status}`;
+	if (res.status === 401 && ops === session) endJobs(`Session ended: ${message}. Enter a current access token.`);
+	throw Object.assign(new Error(message), { status: res.status });
+}
+async function opsJson(session, path, options = {}) {
+	const signal = AbortSignal.any([options.signal || session.abort.signal, AbortSignal.timeout(30000)]);
+	return parseJson(await (await opsFetch(session, path, { ...options, signal })).text());
+}
+
+// Replaces a job's state from a snapshot. Without replace, one older than the applied events is ignored.
+function useSnapshot(job, snapshot, replace) {
+	checkSnapshot(snapshot);
+	need(snapshot.latest.job_id === job.id, 'another job');
+	if (!replace && job.latest && BigInt(snapshot.latest.sequence) < BigInt(job.latest.sequence)) return;
+	if (replace) job.metrics.clear(), job.evidence.clear();
+	job.snapshot = snapshot;
+	job.current = true;
+	useEnvelope(job, snapshot.latest);
+}
+function useEnvelope(job, e) {
+	const before = job.latest;
+	job.latest = e;
+	e.metrics.forEach(m => job.metrics.set(m.name, m));
+	e.evidence.forEach(ref => job.evidence.set(ref.digest, ref));
+	// shortcut: shows the newest 64 references, page them if a job needs more.
+	while (job.evidence.size > 64) job.evidence.delete(job.evidence.keys().next().value);
+	if (before && ops && (hasEnded(job) || job === ops.open) && (before.state !== e.state || before.stage !== e.stage))
+		announce(`${jobName(job)}: ${e.state}${e.stage && !hasEnded(job) ? `, ${e.stage}` : ''}.`);
+	drawJob(job);
+}
+async function loadJob(session, job, replace, signal) {
+	useSnapshot(job, await opsJson(session, `jobs/${job.id}`, { signal }), replace);
+}
+function setLink(job, link, problem = '') {
+	drawJob(Object.assign(job, { link, problem }));
+}
+
+// Reads events until the stream closes, or returns true when only a new snapshot can continue.
+async function readEvents(session, job, res, signal) {
+	need((res.headers.get('Content-Type') || '').startsWith('text/event-stream'), 'the server did not send an event stream');
+	const reader = res.body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader();
+	let buffer = '';
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return false;
+		buffer += value;
+		const frames = buffer.split('\n\n');
+		buffer = frames.pop();
+		need(buffer.length <= 2 * OPS_LIMITS.event_bytes, 'an event is over its limit');
+		for (const frame of frames) {
+			const field = Object.fromEntries(frame.split('\n').map(line => [line.split(':', 1)[0], line.slice(line.indexOf(':') + 1).trimStart()]));
+			if (!field.data) continue;
+			const e = parseJson(field.data);
+			checkEnvelope(e);
+			need(field.id === e.sequence && field.event === e.event_type && e.job_id === job.id, 'an event does not match its frame');
+			job.heard = performance.now();
+			if (job.link !== 'live') setLink(job, 'live');
+			if (BigInt(e.sequence) <= BigInt(job.latest.sequence)) continue;
+			if (e.event_type === 'resync' || !follows(job.latest, e)) return true;
+			if (e.state !== job.latest.state) job.current = false;
+			job.applied++;
+			useEnvelope(job, e);
+			if (hasEnded(job)) return true;
+			if (!job.current && !job.loading) {
+				job.loading = true;
+				loadJob(session, job, false, signal).catch(() => {}).finally(() => { job.loading = false; });
+			}
+		}
+	}
+}
+// Snapshot, then subscribe after it. A gap, a resync or a lost connection starts again from the snapshot.
+async function followJob(session, job) {
+	const run = job.run = new AbortController();
+	const stopped = AbortSignal.any([session.abort.signal, run.signal]);
+	setLink(job, 'connecting');
+	for (let fails = 0; !stopped.aborted;) {
+		const stream = new AbortController();
+		const signal = AbortSignal.any([stopped, stream.signal]);
+		const applied = job.applied;
+		let resync = false, problem = 'the connection closed';
+		try {
+			await loadJob(session, job, true, signal);
+			if (hasEnded(job)) { setLink(job, 'ended'); break; }
+			const res = await opsFetch(session, `jobs/${job.id}/events`, { signal, headers: { Accept: 'text/event-stream', 'Last-Event-ID': job.latest.sequence } });
+			job.heard = performance.now();
+			setLink(job, 'live');
+			resync = await readEvents(session, job, res, signal);
+		} catch (err) {
+			problem = err.message || String(err);
+			// Retrying cannot fix a refusal, except a stale cursor or a quota.
+			if (!stopped.aborted && err.status < 500 && ![409, 429].includes(err.status)) {
+				job.refused = true;
+				setLink(job, 'disconnected', problem);
+				break;
+			}
+		} finally { stream.abort(); }
+		if (stopped.aborted) break;
+		if (job.applied > applied) fails = 0;
+		if (resync && job.applied > applied) continue;
+		setLink(job, 'reconnecting', resync ? '' : problem);
+		await new Promise(resolve => setTimeout(resolve, RETRY_SECONDS[Math.min(fails++, 4)] * 1000));
+	}
+	if (job.run === run) job.run = null;
+	if (ops === session) followJobs(session);
+}
+// The open job first, then listed jobs that have not ended, within the connection limit.
+function followJobs(session) {
+	const jobs = [...session.jobs.values()];
+	const wanted = [...new Set([session.open, ...jobs])].filter(job => job && !hasEnded(job) && !job.refused).slice(0, MAX_STREAMS);
+	jobs.filter(job => job.run && !wanted.includes(job)).forEach(job => {
+		job.run.abort();
+		job.run = null;
+		setLink(job, 'idle');
+	});
+	wanted.filter(job => !job.run).forEach(job => followJob(session, job));
+}
+
+function drawJob(job) {
+	const e = job.latest, [linkText, linkTone] = LINKS[job.link];
+	const pills = pill(e.state, jobTone(e.state)) + pill(linkText, linkTone);
+	const [head, text] = job.row.querySelectorAll('[data-part]');
+	head.innerHTML = pills;
+	const metrics = [...job.metrics.values()], first = metrics.find(m => m.value !== null);
+	text.textContent = `${jobName(job)} · ${e.stage || 'not started'} · ${seconds(e.elapsed_ms)}${first ? ` · ${first.name} ${metricText(first)}` : ''}`;
+	filterJobs();
+	if (!ops || ops.open !== job) return;
+	jobHead.querySelector('[data-part]').innerHTML = pills;
+	jobHead.querySelector('[data-problem]').textContent = job.problem;
+	jobBody.replaceChildren(...jobNodes({ ...job, metrics, evidence: [...job.evidence.values()] }));
+	drawControls(ops, job);
+}
+function drawControls(session, job) {
+	const box = jobHead.querySelector('[role="group"]');
+	const controls = job.current ? job.snapshot.controls : [];
+	const key = `${controls} ${!!job.snapshot.result}`;
+	if (box.dataset.key === key) return;
+	const focused = box.contains(document.activeElement);
+	box.dataset.key = key;
+	box.replaceChildren(
+		...[['Cancel job', 'cancel'], ['Save checkpoint', 'checkpoint'], ['Pause at checkpoint', 'checkpoint', true], ['Resume job', 'resume']]
+			.filter(([, action]) => controls.includes(action)).map(([label, action, pause = false]) => actionButton(label, () => controlJob(session, job, action, pause))),
+		...(job.snapshot.result ? [actionButton('Check a saved result', () => {
+			byId('expectedDigest').value = job.snapshot.result.digest;
+			byId('evidenceKind').focus();
+			announce('Expected SHA-256 filled in. Open your saved copy.');
+		})] : []),
+		actionButton('Save job snapshot', () => saveFile(toJson(job.snapshot), `job-${job.id}-${job.snapshot.latest.sequence}.json`)),
+		actionButton('Close job', () => {
+			openJob(session, null);
+			(job.row.isConnected && !job.row.hidden ? job.row.querySelector('button') : jobsFilter).focus();
+		})
+	);
+	if (focused) jobHead.querySelector('h3').focus();
+}
+async function controlJob(session, job, action, pause) {
+	const { latest, checkpoint } = job.snapshot;
+	if (job.sending || (action === 'cancel' && !confirm(`Cancel ${jobName(job)}? A cancelled job cannot be resumed.`))) return;
+	const say = text => { if (ops === session) jobsStatus.textContent = `${jobName(job)}: ${text}.`; };
+	job.sending = true;
+	say(`sending ${action}`);
+	try {
+		useSnapshot(job, await opsJson(session, `jobs/${job.id}/${action}`, {
+			body: JSON.stringify({ schema: OPS, schema_version: 1, attempt: latest.attempt, pause, checkpoint: action === 'resume' ? checkpoint.digest : null })
+		}), false);
+		say(hasEnded(job) ? 'already ended' : `${action} accepted`);
+	} catch (err) {
+		say(`${action} not confirmed: ${err.message}`);
+		if (ops === session) loadJob(session, job, false).catch(() => {});
+	} finally { job.sending = false; }
+}
+function openJob(session, job) {
+	session.open = job;
+	jobHead.replaceChildren();
+	jobBody.replaceChildren();
+	if (job) {
+		job.refused = false;
+		jobHead.append(fromHtml(`<div class="card"><h3 tabindex="-1">${esc(jobName(job))}</h3><div class="finding-head" data-part></div>
+			<div class="muted" data-problem></div><div class="samples" role="group" aria-label="Job controls"></div></div>`));
+		drawJob(job);
+		jobHead.querySelector('h3').focus();
+	}
+	followJobs(session);
+}
+function filterJobs() {
+	if (!ops) return;
+	const jobs = [...ops.jobs.values()], want = jobsFilter.value;
+	jobs.forEach(job => { job.row.hidden = !!want && hasEnded(job) !== (want === 'ended'); });
+	jobsEmpty.textContent = !jobs.length ? 'This project has no jobs yet.' : jobs.every(job => job.row.hidden) ? 'No loaded job matches this filter.' : '';
+}
+function listJob(session, snapshot) {
+	const id = snapshot.latest.job_id;
+	let job = session.jobs.get(id);
+	if (!job) {
+		job = { id, link: 'idle', problem: '', applied: 0, metrics: new Map(), evidence: new Map() };
+		job.row = fromHtml(`<li class="finding"><div class="finding-head"><span class="finding-head" data-part></span><button type="button" class="chip" aria-label="Open ${esc(jobName({ id, latest: snapshot.latest }))}">Open</button></div><div class="finding-msg" data-part></div></li>`);
+		job.row.querySelector('button').addEventListener('click', () => openJob(session, job));
+	}
+	job.refused = false;
+	session.jobs.set(id, job);
+	useSnapshot(job, snapshot, false);
+	if (hasEnded(job)) setLink(job, 'ended');
+	jobsList.append(job.row);
+}
+async function loadJobs(session, cursor) {
+	const page = await opsJson(session, `jobs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+	checkJobList(page);
+	if (ops !== session) return;
+	if (!cursor) {
+		const listed = new Set(page.jobs.map(s => s.latest.job_id));
+		session.jobs.forEach((job, id) => {
+			if (listed.has(id) || job === session.open) return;
+			if (job.run) job.run.abort();
+			job.row.remove();
+			session.jobs.delete(id);
+		});
+	}
+	page.jobs.forEach(s => listJob(session, s));
+	session.cursor = page.next_cursor;
+	jobsMore.classList.toggle('hidden', !page.next_cursor);
+	filterJobs();
+	followJobs(session);
+	jobsStatus.textContent = `Connected. ${session.jobs.size} job(s) loaded.`;
+}
+function readinessNode(d) {
+	return lazyDetails(`Server readiness: starting jobs is ${d.execution_enabled ? 'on' : 'off'}`, body => body.append(sectionNode({
+		title: 'Server Readiness',
+		rows: [observed('Starting and resuming jobs', d.execution_enabled ? 'Enabled' : 'Disabled'),
+			...d.kinds.map(k => k.unavailable_reason ? unknown(k.kind, `Unavailable: ${k.unavailable_reason}`) : observed(k.kind, k.profiles.map(p => `${p.name} ${p.version}`).join(', ')))]
+	})));
+}
+async function connectJobs(token) {
+	endJobs('Connecting.');
+	const session = ops = { token, jobs: new Map(), abort: new AbortController() };
+	try {
+		const ready = await opsJson(session, 'capabilities');
+		checkCapabilities(ready);
+		await loadJobs(session);
+		if (ops !== session) return;
+		jobsReady.append(readinessNode(ready));
+		jobsPanel.classList.remove('hidden');
+		jobsForm.classList.add('hidden');
+		jobsFilter.focus();
+		session.timer = setInterval(() => session.jobs.forEach(job => {
+			if (job.link === 'live' && isWorking(job.latest.state) && performance.now() - job.heard > STALE_MS) setLink(job, 'stale');
+		}), 1000);
+	} catch (err) {
+		if (ops === session) endJobs(`Could not connect: ${err.message}.`);
+	}
+}
+const reloadJobs = cursor => {
+	const session = ops;
+	loadJobs(session, cursor).catch(err => { if (ops === session) jobsStatus.textContent = `Jobs not loaded: ${err.message}.`; });
+};
+jobsForm.addEventListener('submit', e => {
+	e.preventDefault();
+	const token = jobsToken.value.trim();
+	jobsToken.value = '';
+	if (/^[\x21-\x7e]+$/.test(token)) connectJobs(token);
+	else jobsStatus.textContent = 'Enter the access token that your local server gave you.';
+});
+jobsFilter.addEventListener('change', filterJobs);
+jobsMore.addEventListener('click', () => reloadJobs(ops.cursor));
+jobsRefresh.addEventListener('click', () => reloadJobs());
+jobsDisconnect.addEventListener('click', () => endJobs('Disconnected.'));
+window.addEventListener('pagehide', () => endJobs('Not connected.'));
+
 // X25 inventory in ExtensionType order at Framework c263de2; "-" is unsupported.
 const EXTENSIONS = 'TransferFeeConfig TransferFeeAmount MintCloseAuthority -ConfidentialTransferMint -ConfidentialTransferAccount DefaultAccountState ImmutableOwner MemoTransfer NonTransferable InterestBearingConfig CpiGuard PermanentDelegate NonTransferableAccount TransferHook TransferHookAccount -ConfidentialTransferFeeConfig -ConfidentialTransferFeeAmount MetadataPointer TokenMetadata GroupPointer TokenGroup GroupMemberPointer TokenGroupMember -ConfidentialMintBurn ScaledUiAmount Pausable PausableAccount -PermissionedBurn'.split(' ');
-document.getElementById('matrix').append(lazyDetails('All 28 extensions, version c263de2', body => {
+byId('matrix').append(lazyDetails('All 28 extensions, version c263de2', body => {
 	body.append(tableNode(['Extension', 'Disposition'], EXTENSIONS, x => x[0] === '-' ? [x.slice(1), 'Unsupported'] : [x, 'Supported']),
 		note('Supported covers only the tested behavior. X26: InterestBearingConfig with ScaledUiAmount, and TransferFeeConfig with ConfidentialTransferMint, are prohibited; NonTransferable with ConfidentialTransferMint is inconclusive; most larger combinations are untested.'));
 }));
@@ -3186,7 +3687,7 @@ if (pre) {
 	if (params.get('cluster')) clusterSel.value = params.get('cluster');
 	profileOnly.checked = params.get('profile_only') === 'true' || params.get('profile_only') === '1';
 	runScan(pre, clusterSel.value, profileOnly.checked);
-	setTimeout(() => document.getElementById('scanner').scrollIntoView(), 0);
+	setTimeout(() => byId('scanner').scrollIntoView(), 0);
 }
 	</script>
 </body>
