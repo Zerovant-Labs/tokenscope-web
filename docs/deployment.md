@@ -41,6 +41,7 @@ Nothing in this policy supplies them.
 | Open a saved evidence file | Nothing |
 | Run a scan | The address or URL, cluster and any custom IDL, to the same origin. The provider then queries Solana RPC |
 | Run a batch spec | The whole spec, to the same origin, which executes it |
+| Connect under Local operations | The access token that the user typed and job controls, to the same origin |
 | Load the page | An optional font stylesheet request to Google Fonts |
 | Follow an explorer or source link | A normal navigation to that site |
 
@@ -75,8 +76,13 @@ None may contain credentials, private keys, RPC keys, access tokens, customer
 records, engagement evidence, findings or private hostnames. Fixtures are
 synthetic. Engagement evidence stays in the approved private system.
 
-The page holds no token and must never be given one. When the provider has a
-token set, the page's own API calls receive `401`.
+The bundle holds no token and must never be given one. When the provider has a
+token set, the page's HTTP v1 calls receive `401`.
+
+Local operations asks the user for the access token of their own local provider.
+The page keeps it in memory, sends it only to the same origin and drops it on
+disconnect. It never enters storage, a cookie or a URL. Type a token only into a
+page that your own local provider serves, never into a public copy.
 
 ## Local provider
 

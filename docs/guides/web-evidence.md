@@ -34,6 +34,7 @@ Open only evidence you are authorized to view.
 | Text report, Markdown report | Report export | Text content only |
 | JUnit XML | Report export | Well-formed XML without a document type declaration |
 | SARIF 2.1.0 | Report export | Version, runs and results |
+| Job snapshot (OPS-1) | Snapshot saved under Local operations | Exact fields and the rules between them. Static: no updates and no controls |
 | Portable evidence package | PROVENANCE-1 archive | Trusted digest, audience, member names, sizes and digests |
 
 A file is limited to 32 MiB. The checks cover the fields the page reads. They

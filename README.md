@@ -26,6 +26,13 @@ The HTML, CSS, JavaScript, and favicon are available from the embedded page
 without a network asset download. The scanner and batch forms call the
 same-origin [HTTP contract](docs/http-contract-v1.md).
 
+## R3 / Local operations
+
+The **Local operations** section follows and controls jobs on the local server that serves the page
+([guide](docs/r3/w01.md), [HTTP contract v2](docs/http-contract-v2.md)). The user types an access token,
+which stays in the tab's memory. No released server offers this API yet, so the section is verified against
+a synthetic stand-in only.
+
 ## Releases and adoption
 
 The product embeds one pinned revision of this page.
@@ -49,6 +56,9 @@ the same round of work, with its pinned links and its browser tests.
   to read the results, and limits.
 - [Browser HTTP contract v1](docs/http-contract-v1.md): requests, response
   fields and comparison outcomes.
+- [Browser HTTP contract v2](docs/http-contract-v2.md): live local jobs.
+- [Local operations](docs/r3/w01.md): following jobs, controls and limits.
+- [Changes](CHANGELOG.md)
 - [Deployment policy](docs/deployment.md): what may be served and how to verify
   it.
 - [Execution plan](docs/planning/README.md): planned work and its gates.
